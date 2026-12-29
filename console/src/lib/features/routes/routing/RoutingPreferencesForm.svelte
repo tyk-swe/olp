@@ -1,9 +1,12 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { routingTargetOptions } from '#lib/domain/options.js';
   import { parseJsonObject } from '#lib/editing/json.js';
   import { parseManualModelNames } from '#lib/features/providers/models/modelNames.js';
   import type { components } from '#lib/management/schema.js';
@@ -20,12 +23,14 @@
     id = 'routing-preferences',
     disabled = false,
     constraintsOnly = false,
+    showJsonEditor = true,
     onChange = () => {}
   }: {
     value?: string;
     id?: string;
     disabled?: boolean;
     constraintsOnly?: boolean;
+    showJsonEditor?: boolean;
     onChange?: (value: string) => void;
   } = $props();
   function read(): Record<string, unknown> {
@@ -48,6 +53,13 @@
   function joined(key: string) {
     const field = current[key];
     return Array.isArray(field) ? field.join(', ') : '';
+  }
+  function tokenList(key: string): string[] {
+    const field = current[key];
+    return Array.isArray(field) ? field.filter((item): item is string => typeof item === 'string') : [];
+  }
+  function setTokenList(key: string, items: string[]) {
+    set(key, items.length > 0 ? items : undefined);
   }
   /** The price ceiling is one nested object, so it is read and written whole. */
   function ceiling(): Record<string, unknown> {
@@ -72,29 +84,21 @@
     const parsed = Number(field.trim());
     set(key, field.trim() && Number.isInteger(parsed) && parsed > 0 ? parsed : undefined);
   }
-  const customised = Object.keys(read()).some((key) => key !== 'strategy' && key !== 'allow_fallbacks');
-  const selectorHint = 'Comma-separated vendor:<slug> or provider:<uuid> tokens.';
-  const listFields = $derived([
-    {
-      key: 'only',
-      label: 'Only these vendors or connections',
-      placeholder: 'vendor:deepseek, provider:UUID',
-      hint: selectorHint
-    },
-    {
-      key: 'ignore',
-      label: 'Exclude vendors or connections',
-      placeholder: 'vendor:deepseek, provider:UUID',
-      hint: selectorHint
-    },
-    ...(constraintsOnly
-      ? []
-      : [
-          { key: 'order', label: 'Preferred order', placeholder: 'vendor:deepseek, provider:UUID', hint: selectorHint }
-        ]),
-    { key: 'regions', label: 'Allowed regions', placeholder: 'us-east, eu-west', hint: undefined },
-    { key: 'quantizations', label: 'Allowed quantizations', placeholder: 'fp8, int4', hint: undefined }
+  const customised = $derived(Object.keys(current).some((key) => key !== 'strategy' && key !== 'allow_fallbacks'));
+  let moreOpen = $state(false);
+  $effect(() => {
+    if (customised) moreOpen = true;
+  });
+  const selectorHint = 'Search by name or enter vendor:<slug> / provider:<uuid> tokens.';
+  const targetFields = $derived([
+    { key: 'only', label: 'Only these vendors or connections', hint: selectorHint, reorderable: false },
+    { key: 'ignore', label: 'Exclude vendors or connections', hint: selectorHint, reorderable: false },
+    ...(constraintsOnly ? [] : [{ key: 'order', label: 'Preferred order', hint: selectorHint, reorderable: true }])
   ]);
+  const listFields = [
+    { key: 'regions', label: 'Allowed regions', placeholder: 'us-east, eu-west' },
+    { key: 'quantizations', label: 'Allowed quantizations', placeholder: 'fp8, int4' }
+  ] as const;
   const priceFields = [
     {
       key: 'input_per_million',
@@ -113,13 +117,34 @@
 </script>
 
 {#snippet more()}
+  <div class="target-fields">
+    {#each targetFields as field (field.key)}
+      <FormField id="{id}-{field.key}" label={field.label} hint={field.hint}>
+        {#snippet control(attributes)}
+          <EntityPicker
+            {...attributes}
+            multiple
+            allowCustom
+            reorderable={field.reorderable}
+            source={routingTargetOptions}
+            emptyLabel="Search vendors or connections…"
+            placeholder="Search vendors or connections…"
+            manualLabel="Enter tokens manually"
+            manualPlaceholder="vendor:deepseek, provider:UUID"
+            {disabled}
+            values={tokenList(field.key)}
+            onvalueschange={(next) => setTokenList(field.key, next)}
+          />
+        {/snippet}
+      </FormField>
+    {/each}
+  </div>
   <div class="fields">
     {#each listFields as field (field.key)}
       <InputField
         label={field.label}
         value={joined(field.key)}
         placeholder={field.placeholder}
-        hint={field.hint}
         oninput={(e) => list(field.key, e.currentTarget.value)}
       />
     {/each}
@@ -187,20 +212,22 @@
       </div>
     </div>
   {/if}
-  <Advanced label="Edit as JSON">
-    <JsonField
-      label="Preferences JSON"
-      rootType="object"
-      template={'{\n  "strategy": "latency",\n  "allow_fallbacks": true\n}'}
-      bind:value
-      onValueChange={(next) => onChange(next)}
-      rows={8}
-    />
-  </Advanced>
+  {#if showJsonEditor}
+    <Advanced label="Edit as JSON">
+      <JsonField
+        label="Preferences JSON"
+        rootType="object"
+        template={'{\n  "strategy": "latency",\n  "allow_fallbacks": true\n}'}
+        bind:value
+        onValueChange={(next) => onChange(next)}
+        rows={8}
+      />
+    </Advanced>
+  {/if}
 {/snippet}
 
 <fieldset {disabled}>
-  <legend>
+  <legend class:sr-only={constraintsOnly}>
     {constraintsOnly ? 'Required constraints' : 'Routing preferences'}
   </legend>
   {#if !constraintsOnly}
@@ -227,7 +254,7 @@
   {#if constraintsOnly}
     {@render more()}
   {:else}
-    <Advanced label="More routing options" open={customised}>
+    <Advanced label="More routing options" open={moreOpen}>
       {@render more()}
     </Advanced>
   {/if}
@@ -235,6 +262,10 @@
 
 <style>
   fieldset {
+    display: grid;
+    gap: var(--space);
+  }
+  .target-fields {
     display: grid;
     gap: var(--space);
   }

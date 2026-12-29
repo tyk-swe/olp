@@ -31,6 +31,16 @@ values fail with HTTP 400 (`invalid_query`) rather than falling back to `false`.
 A revision never changes after creation, so a stored cost stays explicable in
 the terms it was charged under.
 
+### Reading revision prices
+
+`GET /api/v1/pricing/revisions` and
+`GET /api/v1/rate-cards/{rate_card_id}/revisions` return paged summaries with
+`price_count` and `currency` by default. Add `include_prices=true` to either
+list request to include each revision's `prices` array. An invalid boolean
+returns `400 invalid_query`. To fetch prices for a single revision, use
+`GET /api/v1/pricing/revisions/{pricing_revision_id}` or
+`GET /api/v1/rate-cards/{rate_card_id}/revisions/{rate_card_revision_id}`.
+
 ## Price components
 
 Every rate, fee and multiplier is a non-negative decimal string with up to 12
@@ -246,8 +256,9 @@ is a UTC calendar `hour`, `day` or `month`. The option is part of the provider
 configuration, so it travels with provider revisions and configuration export.
 
 A committed attempt has zero marginal cost. The admission bound reserves
-nothing, the settled cost and the `X-OLP-Cost` response header report zero,
-and the business cost metric records zero. The attempt still prices against
+nothing and the settled cost and business cost metric record zero.
+For a priced unary success, the [opt-in `X-OLP-Cost` header](../use/access.md#key-response-metadata)
+also reports zero. The attempt still prices against
 the list price. Its list cost becomes `commitment_weight`, the share of the
 commitment it consumed, and `commitment` joins its `pricing_components`. An
 attempt whose usage cannot be priced is unpriced as usual and gets no weight.

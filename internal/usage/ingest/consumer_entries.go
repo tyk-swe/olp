@@ -3,8 +3,10 @@ package ingest
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 )
@@ -16,24 +18,94 @@ type entrySummary struct {
 	stopped    bool
 }
 
+// A non-empty streamID is proof that the event or its gap has committed.
+// Failed or unsupported entries remain pending for recovery.
+type entryResult struct {
+	streamID  string
+	persisted Persisted
+}
+
 func (r *consumerRun) processEntries(ctx context.Context, entries []StreamEntry) entrySummary {
 	var summary entrySummary
+	if len(entries) == 0 || ctx.Err() != nil {
+		return entrySummary{stopped: ctx.Err() != nil}
+	}
+	if len(entries) == 1 {
+		r.settle(ctx, &summary, []entryResult{r.processEntry(ctx, entries[0])})
+		summary.stopped = ctx.Err() != nil
+		return summary
+	}
+
+	// Keep independent transactions: a locked receipt must not hold up
+	// settlement for unrelated requests. Leave capacity for gateway traffic.
+	workers := min(len(entries), 4, max(1, int(r.pool.Stat().MaxConns())/2))
+	jobs := make(chan StreamEntry, len(entries))
 	for _, entry := range entries {
-		if ctx.Err() != nil {
-			summary.stopped = true
-			break
+		jobs <- entry
+	}
+	close(jobs)
+	results := make(chan entryResult, workers)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for entry := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				results <- r.processEntry(ctx, entry)
+			}
+		})
+	}
+	go func() { wg.Wait(); close(results) }()
+
+	// Only the consumer loop touches Valkey, activity and recovery state.
+	// Coalesce all ready results without waiting on a slow transaction.
+	batch := make([]entryResult, 0, workers+1)
+	for result := range results {
+		batch = append(batch[:0], result)
+		for range len(results) {
+			batch = append(batch, <-results)
 		}
-		switch r.processEntry(ctx, entry) {
-		case entryRetry:
+		r.settle(ctx, &summary, batch)
+	}
+	summary.stopped = ctx.Err() != nil
+	return summary
+}
+
+func (r *consumerRun) settle(ctx context.Context, summary *entrySummary, batch []entryResult) {
+	ids := make([]string, 0, len(batch))
+	var snapshots []limits.Snapshot
+	var duplicates int64
+	for _, entry := range batch {
+		if entry.streamID == "" {
 			summary.retry = true
-		case entryCompleted:
-			summary.completed++
-		case entryDuplicate:
-			summary.completed++
-			summary.duplicates++
+			continue
+		}
+		ids = append(ids, entry.streamID)
+		switch entry.persisted.Outcome {
+		case PersistOutcomeDuplicate:
+			duplicates++
+		case PersistOutcomePersisted:
+			snapshots = append(snapshots, entry.persisted.CostSnapshots...)
 		}
 	}
-	return summary
+	if len(ids) == 0 {
+		return
+	}
+	if r.limiter != nil && len(snapshots) > 0 {
+		// Durable spend is authoritative. Counter failures are repaired by
+		// reconciliation and do not prevent acknowledgement.
+		if err := r.limiter.InstallSnapshots(ctx, snapshots); err != nil {
+			r.log.Warn("cost snapshot application failed; reconciliation will repair it", "count", len(snapshots), "error", err)
+		}
+	}
+	if err := r.acknowledge(ctx, ids); err != nil {
+		r.log.Warn("request metadata deliveries were not acknowledged", "count", len(ids), "error", err)
+		summary.retry = true
+		return
+	}
+	summary.completed += int64(len(ids))
+	summary.duplicates += duplicates
 }
 
 func (r *consumerRun) reportActivity(ctx context.Context, summary entrySummary, recovered, flushNow bool) {
@@ -65,8 +137,6 @@ func (r *consumerRun) flushActivity(ctx context.Context) {
 	r.activityDue = time.Now().Add(r.policy.healthInterval)
 }
 
-type entryOutcome uint8
-
 func (r *consumerRun) streamGapKey(id, kind string) string {
 	if r.region == "" {
 		return "request-metadata-stream:" + id + ":" + kind
@@ -74,7 +144,7 @@ func (r *consumerRun) streamGapKey(id, kind string) string {
 	return "request-metadata-stream:" + r.region + ":" + id + ":" + kind
 }
 
-func (r *consumerRun) processEntry(ctx context.Context, entry StreamEntry) entryOutcome {
+func (r *consumerRun) processEntry(ctx context.Context, entry StreamEntry) entryResult {
 	switch {
 	case entry.DeletedPendingID != "":
 		// The reclaim scan found a pending delivery the server had already
@@ -92,7 +162,7 @@ func (r *consumerRun) processEntry(ctx context.Context, entry StreamEntry) entry
 	accepted, err := usage.DecodeAccountingEvent(entry.Payload)
 	if errors.Is(err, usage.ErrUnsupportedVersion) {
 		r.log.Warn("request metadata awaits a compatible consumer", "stream_id", entry.ID, "error", err)
-		return entryRetry
+		return entryResult{}
 	}
 	if invalid, ok := errors.AsType[*usage.InvalidAccountingEvent](err); ok {
 		r.log.Error("discarding permanently invalid request metadata event", "stream_id", entry.ID, "error", err)
@@ -116,40 +186,19 @@ func (r *consumerRun) processEntry(ctx context.Context, entry StreamEntry) entry
 		if ctx.Err() == nil {
 			r.log.Warn("request metadata persistence will retry", "stream_id", entry.ID, "error", err)
 		}
-		return entryRetry
+		return entryResult{}
 	}
-	return r.settle(ctx, entry.ID, result)
-}
-
-func (r *consumerRun) settle(ctx context.Context, streamID string, result Persisted) entryOutcome {
 	if result.Outcome == PersistOutcomeRejectedOutsideReplayWindow {
 		r.log.Warn("request metadata event outside the replay window was recorded as a gap",
-			"stream_id", streamID)
+			"stream_id", entry.ID)
 	}
-	if result.Outcome == PersistOutcomePersisted && r.limiter != nil {
-		// Spend is already durable; the counters are a cache of it. A failure
-		// here is repaired by the reconciliation pass, so it never blocks the
-		// delivery from being acknowledged.
-		if err := r.limiter.InstallSnapshots(ctx, result.CostSnapshots); err != nil {
-			r.log.Warn("cost snapshot application failed; reconciliation will repair it",
-				"stream_id", streamID, "error", err)
-		}
-	}
-	if err := r.acknowledge(ctx, streamID); err != nil {
-		r.log.Warn("request metadata delivery was not acknowledged",
-			"stream_id", streamID, "error", err)
-		return entryRetry
-	}
-	if result.Outcome == PersistOutcomeDuplicate {
-		return entryDuplicate
-	}
-	return entryCompleted
+	return entryResult{streamID: entry.ID, persisted: result}
 }
 
-// finishGap records a loss once and retires the delivery that reported it. If
+// finishGap records a loss before returning its delivery for settlement. If
 // the gap cannot be written the delivery stays pending: an unrecorded loss must
 // never be acknowledged away.
-func (r *consumerRun) finishGap(ctx context.Context, streamID, reason, dedupeKey string) entryOutcome {
+func (r *consumerRun) finishGap(ctx context.Context, streamID, reason, dedupeKey string) entryResult {
 	now := time.Now().UTC()
 	gap := completeness.Gap{GatewayInstance: r.consumer, EventCount: 1, Reason: reason,
 		FirstObservedAt: now, LastObservedAt: now}
@@ -158,14 +207,9 @@ func (r *consumerRun) finishGap(ctx context.Context, streamID, reason, dedupeKey
 			r.log.Warn("request metadata gap persistence will retry",
 				"stream_id", streamID, "error", err)
 		}
-		return entryRetry
+		return entryResult{}
 	}
-	if err := r.acknowledge(ctx, streamID); err != nil {
-		r.log.Warn("request metadata delivery was not acknowledged",
-			"stream_id", streamID, "error", err)
-		return entryRetry
-	}
-	return entryCompleted
+	return entryResult{streamID: streamID}
 }
 
 func (r *consumerRun) reportDeletedPending(ctx context.Context, ids []string) error {

@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { mountWithState } from '#test/mount.js';
-import type { UsageSummary } from '#lib/domain/usage/api.js';
+import type { CreateQueryResult } from '@tanstack/svelte-query';
+import type { UsageFeedback, UsageFeedbackBreakdown, UsageSummary } from '#lib/domain/usage/api.js';
 import type { usageBreakdown } from '#lib/features/usage/usage.js';
 import UsageReport from './UsageReport.svelte';
 import type { UsageState } from './usageState.js';
@@ -544,7 +545,7 @@ describe('UsageReport', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
-  it('shows a loading badge and inline skeletons in breakdown and detail telemetry cells while telemetryBreakdown is pending', () => {
+  it('shows a loading badge and inline skeletons in breakdown and detail telemetry cells while telemetryBreakdown is pending', async () => {
     serveEmptyUnpriced();
     const telemetryBreakdown = {
       data: undefined,
@@ -558,7 +559,8 @@ describe('UsageReport', () => {
     const { target } = mountWithState(UsageReport, {
       report: { summary: makeSummary(), points: [], breakdown: [makeBreakdownItem({ dimension: 'chat-primary' })] },
       applied: appliedState,
-      telemetryBreakdown
+      telemetryBreakdown,
+      feedbackBreakdown: telemetryBreakdown as unknown as Parameters<typeof UsageReport>[1]['feedbackBreakdown']
     });
 
     const breakdownSection = target.querySelector('section[aria-labelledby="breakdown-title"]');
@@ -590,6 +592,13 @@ describe('UsageReport', () => {
     expect(detailValues[1]!.querySelector('.skeleton.inline')).not.toBeNull();
     expect(detailValues[2]!.querySelector('.skeleton.inline')).not.toBeNull();
     expect(detailRow!.textContent).toContain('16.2M');
+    expect(breakdownSection!.querySelectorAll('.skeleton[aria-hidden="true"]')).toHaveLength(9);
+    expect(breakdownSection!.querySelector('.skeleton[role="status"]')).toBeNull();
+    await eventually(() =>
+      expect(breakdownSection!.querySelector('.breakdown-badges [role="status"]')?.textContent).toBe(
+        'Loading telemetry and feedback…'
+      )
+    );
   });
 
   it('renders a retryable danger callout above the breakdown table and marks empty telemetry cells Unavailable on initial error', () => {
@@ -828,5 +837,97 @@ describe('UsageReport entity links and View requests actions', () => {
 
     expect(target.querySelectorAll('a')).toHaveLength(0);
     expect(target.textContent).toContain('session-abc');
+  });
+
+  it('renders feedback summary card, score distribution, retention warning badge, breakdown columns, and rated-request drill-downs', () => {
+    serveEmptyUnpriced();
+    const feedback = {
+      data: {
+        summary: { feedback_count: 14, rated_request_count: 9, weighted_score: 4.25 },
+        distribution: {
+          negative_count: 2,
+          neutral_count: 1,
+          positive_count: 11,
+          buckets: [
+            { label: '-10 to -5', min: -10, max: -5, count: 1 },
+            { label: '-5 to 0', min: -5, max: 0, count: 1 },
+            { label: '0', min: 0, max: 0, count: 1 },
+            { label: '0 to +5', min: 0, max: 5, count: 5 },
+            { label: '+5 to +10', min: 5, max: 10, count: 6 }
+          ]
+        },
+        items: [],
+        coverage: { range_complete: false, retention_days: 30, retained_since: '2026-11-24T08:00:00Z' }
+      },
+      error: null,
+      isPending: false,
+      isError: false,
+      isSuccess: true,
+      isFetching: false,
+      refetch: vi.fn()
+    } as unknown as CreateQueryResult<UsageFeedback>;
+
+    const feedbackBreakdown = {
+      data: {
+        items: [
+          { dimension: 'gpt-4o', feedback_count: 10, rated_request_count: 6, weighted_score: 6.5 },
+          { dimension: 'gpt-4o-mini', feedback_count: 4, rated_request_count: 3, weighted_score: 0 }
+        ],
+        coverage: { range_complete: false, retention_days: 30, retained_since: '2026-11-24T08:00:00Z' }
+      },
+      error: null,
+      isPending: false,
+      isError: false,
+      isSuccess: true,
+      isFetching: false,
+      refetch: vi.fn()
+    } as unknown as CreateQueryResult<UsageFeedbackBreakdown>;
+
+    const { target } = mountWithState(UsageReport, {
+      report: {
+        summary: makeSummary(),
+        points: [],
+        breakdown: [
+          makeBreakdownItem({ dimension: 'gpt-4o' }),
+          makeBreakdownItem({ dimension: 'gpt-4o-mini' }),
+          makeBreakdownItem({ dimension: 'unrated-model' })
+        ]
+      },
+      applied: { ...appliedState, dimension: 'model' },
+      feedback,
+      feedbackBreakdown
+    });
+
+    const feedbackSection = target.querySelector('section[aria-label="Feedback summary"]');
+    expect(feedbackSection).not.toBeNull();
+    expect(feedbackSection!.textContent).toContain('+4.25');
+    expect(feedbackSection!.textContent).toContain('9 rated');
+    expect(feedbackSection!.textContent).toContain('14');
+    expect(feedbackSection!.textContent).toContain('Last 30 days');
+    expect(feedbackSection!.textContent).toContain('2 neg');
+    expect(feedbackSection!.textContent).toContain('1 neutral');
+    expect(feedbackSection!.textContent).toContain('11 pos');
+    expect(feedbackSection!.querySelectorAll('.distribution-row')).toHaveLength(5);
+
+    const summaryLink = feedbackSection!.querySelector('a.requests-link') as HTMLAnchorElement;
+    expect(summaryLink?.textContent?.trim()).toBe('View rated requests');
+    expect(summaryLink?.getAttribute('href')).toContain('has_feedback=true');
+
+    // Breakdown table has Feedback score & Rated requests columns, retention badge, neutral 0 vs unrated em-dash
+    expect(target.querySelector('.breakdown-badges')?.textContent).toContain('Feedback: last 30 days');
+    const headers = [...target.querySelectorAll('table thead th')].map((th) => th.textContent?.trim());
+    expect(headers).toContain('Feedback score');
+    expect(headers).toContain('Rated requests');
+
+    const ratedLink = target.querySelector('a[aria-label="View rated requests for gpt-4o"]') as HTMLAnchorElement;
+    expect(ratedLink?.textContent?.trim()).toBe('6');
+    expect(ratedLink?.getAttribute('href')).toContain('has_feedback=true');
+    expect(ratedLink?.getAttribute('href')).toContain('model=gpt-4o');
+
+    // Neutral 0 renders as '0', while unrated-model renders '—'
+    const rows = [...target.querySelectorAll('table tbody tr')];
+    expect(rows[1].textContent).toContain('0');
+    expect(rows[2].textContent).toContain('—');
+    expect(target.querySelector('a[aria-label="View rated requests for unrated-model"]')).toBeNull();
   });
 });

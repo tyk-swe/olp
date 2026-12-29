@@ -64,9 +64,6 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
-          },
-          "428": {
-            "description": "Observed ETag required"
           }
         }
       }

@@ -41,7 +41,7 @@
   height: 2.75rem;
 }
 
-.data-table tbody tr:last-child :is(td, th) {
+.data-table tbody tr:last-child > :is(td, th) {
   border-bottom: 0;
 }
 
@@ -87,7 +87,7 @@
 }
 
 @media (hover: hover) {
-  .data-table tbody tr:not(.diff-row):hover :is(td, th) {
+  .data-table tbody tr:not(.diff-row, .diff-entry):hover > :is(td, th) {
     background: var(--surface-subtle);
   }
 }
@@ -97,10 +97,19 @@
     scroll-padding-inline-start: 45vw;
   }
 
-  .table-shell .data-table :is(th, td):first-child:not(:only-child, [colspan]) {
+  .table-shell > .data-table:where(:not(.diff-table)) {
+    min-width: 42rem;
+  }
+
+  .table-shell
+    > .data-table:where(:not(.diff-table))
+    > :where(thead, tbody, tfoot)
+    > :where(tr)
+    > :is(th, td):first-child:not(:only-child, [colspan], .select-col) {
     position: sticky;
     z-index: 1;
     left: 0;
+    min-width: min(11rem, 45vw);
     max-width: 45vw;
     background: var(--surface);
   }

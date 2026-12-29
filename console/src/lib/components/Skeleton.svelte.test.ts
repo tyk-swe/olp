@@ -29,3 +29,9 @@ it('respects an explicit row count in both block and inline modes', () => {
 
   expect(root.querySelectorAll('.bar')).toHaveLength(3);
 });
+
+it('allows repeated placeholders to defer announcements to the containing section', () => {
+  const { target } = mountWithState(Skeleton, { label: 'Loading a cell', inline: true, silent: true });
+  expect(target.querySelector('.skeleton')?.getAttribute('aria-hidden')).toBe('true');
+  expect(target.querySelector('[role=status], .sr-only')).toBeNull();
+});

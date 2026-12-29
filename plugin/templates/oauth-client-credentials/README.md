@@ -8,8 +8,9 @@ During enrollment, the operator creates a client on the authorization server
 plugin requests a token with HTTP Basic client authentication. While serving,
 gateways send the access token as `Authorization: Bearer`. For refresh, OLP
 stores the client credentials encrypted as the grant's refresh token without
-ever handing them to a gateway, and runs the grant again before expiry. A
-refused client (`invalid_client`) lapses the grant.
+ever handing them to a gateway, and runs the grant again before expiry. The
+template maps `invalid_client`, `unauthorized_client` and HTTP 401 to
+`plugin.CodeInvalidGrant`, which lapses the grant on refresh.
 
 ## Adapt it
 
@@ -40,3 +41,5 @@ Every origin the manifest lists is one OLP will let the plugin reach, so list
 only the API and the authorization server. Check that the upstream's terms allow
 a gateway to hold client credentials, and confirm what the token endpoint
 returns for a revoked client so you map it to `plugin.CodeInvalidGrant`.
+Check that `expires_in` is positive. If omitted or zero, OLP does not
+schedule a refresh before expiry.

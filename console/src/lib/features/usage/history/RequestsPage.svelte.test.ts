@@ -288,3 +288,89 @@ it('shows a clear fallback note in Export code for non-generation operations on 
   expect(target.querySelector('dialog[open]')?.textContent).toContain('chat and generation templates only');
   expect(target.querySelector('dialog[open]')?.textContent).toContain('Embeddings');
 });
+
+it('isolates concurrent CSV and JSONL export errors, clears them on applied filter change, and aborts on unmount', async () => {
+  const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:requests-export');
+  const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const jsonlPending = Promise.withResolvers<Response>();
+  let csvAbortSignal!: AbortSignal;
+  let csvCalls = 0;
+
+  try {
+    serve(
+      routes({
+        'GET /api/v1/auth/capabilities': () => json(capabilities),
+        'GET /api/v1/requests': () => json({ items: [], next_cursor: null }),
+        'GET /api/v1/requests/export.csv': (request) => {
+          csvCalls += 1;
+          csvAbortSignal = request.signal;
+          if (csvCalls === 1) {
+            return json({ title: 'Requests CSV failed', status: 500 }, 500);
+          }
+          return new Promise<Response>((_resolve, reject) => {
+            request.signal.addEventListener(
+              'abort',
+              () => {
+                const err = new Error('aborted');
+                err.name = 'AbortError';
+                reject(err);
+              },
+              { once: true }
+            );
+          });
+        },
+        'GET /api/v1/requests/export.jsonl': () => jsonlPending.promise
+      }),
+      ['read', 'usage']
+    );
+
+    const listState = $state(requestUrl.state(new URLSearchParams()));
+    const { target, unmount } = mountWithState(RequestsPage, { listState }, { attach: true });
+
+    await eventually(() => {
+      expect(target.textContent).toContain('Export CSV');
+      expect(target.textContent).toContain('Export JSONL');
+    });
+
+    clickButton(target, 'Export CSV');
+    clickButton(target, 'Export JSONL');
+
+    await eventually(() => {
+      expect(target.textContent).toContain('CSV export failed');
+      expect(target.textContent).toContain('Requests CSV failed');
+    });
+
+    // JSONL completing must not clear the CSV error banner.
+    jsonlPending.resolve(
+      new Response('{"id":"req-1"}\n', {
+        status: 200,
+        headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' }
+      })
+    );
+    await eventually(() => {
+      expect(createUrl).toHaveBeenCalledTimes(1);
+    });
+    expect(target.textContent).toContain('Requests CSV failed');
+
+    // Updating applied filters clears stale export errors.
+    listState.applied = { ...listState.applied, route: 'support-chat' };
+    flushSync();
+    await eventually(() => {
+      expect(target.textContent).not.toContain('Requests CSV failed');
+    });
+
+    // Unmounting while a CSV export is in flight aborts the request and prevents downloadBlob.
+    clickButton(target, 'Export CSV');
+    await eventually(() => {
+      expect(csvCalls).toBe(2);
+      expect(csvAbortSignal.aborted).toBe(false);
+    });
+
+    await unmount();
+    expect(csvAbortSignal.aborted).toBe(true);
+    expect(createUrl).toHaveBeenCalledTimes(1);
+  } finally {
+    createUrl.mockRestore();
+    revokeUrl.mockRestore();
+  }
+});

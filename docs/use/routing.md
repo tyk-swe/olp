@@ -40,7 +40,9 @@ the model is unlisted or has no token rates.
 
 ## Provider lifecycle
 
-Delete an unused draft or disabled provider with `DELETE /api/v1/providers/{provider_id}` (`If-Match` + `Idempotency-Key`). Active routes, unpublished drafts and retained dependencies can block deletion with `409 provider_in_use`. Historical route draft snapshots alone do not block deletion.
+Provider creation, activation, disabling, restoration and deletion accept an optional `Idempotency-Key` for replay. Draft edits with `PATCH /api/v1/providers/{provider_id}` do not store a replay. Send the observed ETag in `If-Match` to reject stale changes.
+
+Delete an unused draft or disabled provider with `DELETE /api/v1/providers/{provider_id}`. Active routes, unpublished drafts and retained dependencies can block deletion with `409 provider_in_use`. Historical route draft snapshots alone do not block deletion.
 
 Before saving a provider draft, you can validate a configuration statelessly with `POST /api/v1/providers/probe` (`probe_provider_draft`). The request (`ProbeProviderDraftRequest`, 1 MiB body cap) accepts `configuration`, an optional `credential` or `credential_reference`, an optional `model` for connectors without discovery, and an optional `project_id`, and returns `DraftProbeResponse` (`succeeded`, `checked_at`, `probe_type`, `detail`, and nullable `discovered_models`). Resolving an external `credential_reference` requires installation-wide `settings` authority in addition to `configure` authority. Pre-save probing rejects grant providers with `422 grant_enrollment_required` (save the provider and complete grant enrollment first) and rejects stored network credential IDs (`configuration.options.network.credential_id`).
 
@@ -84,7 +86,7 @@ Unspecified facts stay unknown, and privacy declarations require `source` and `o
 
 ## Credential pools and limits
 
-Manage credential versions under `/api/v1/providers/{provider_id}/credentials` and up to 64 slots (including the required default slot) under `/api/v1/providers/{provider_id}/credential-slots` (`If-Match` + `Idempotency-Key`). Slots carry enabled, priority, and weight settings plus optional model, route, and API-key allowlists. Lower priority followed by weighted rendezvous selects among eligible slots, and you can validate each slot against the enabled models it allows. Rotation stages a new credential version while active traffic keeps using the old version until reactivation.
+Manage credential versions under `/api/v1/providers/{provider_id}/credentials` and up to 64 slots (including the required default slot) under `/api/v1/providers/{provider_id}/credential-slots` (optional `If-Match` and `Idempotency-Key`). Slots carry enabled, priority, and weight settings plus optional model, route, and API-key allowlists. Lower priority followed by weighted rendezvous selects among eligible slots, and you can validate each slot against the enabled models it allows. Rotation stages a new credential version while active traffic keeps using the old version until reactivation.
 
 `options.commitment` declares provisioned capacity (`{"amount": "<decimal>", "period": "hour"|"day"|"month"}`) settled at zero marginal cost and allocated by list-cost weight (see [Pricing](../operate/pricing.md#commitments)).
 
@@ -123,18 +125,28 @@ In the provider's **Settings** tab, expand **Billing, commitments & credential p
 
 ## Scoped routing policies
 
-`GET`, `PUT`, and `DELETE /api/v1/routing-policies/{scope}/{id}` manage policies at `installation` (nil UUID, `settings` authority), `api-key` (`keys` authority), and `route-draft` (`configure` + project authority). `PUT` and `DELETE` require `Idempotency-Key` and observed `If-Match`. Installation and key changes publish immediately; draft changes publish on activation. `DELETE` removes an override so reads return inherited defaults with a fresh ETag.
+`GET`, `PUT`, and `DELETE /api/v1/routing-policies/{scope}/{id}` manage policies at `installation` (nil UUID, `settings` authority), `api-key` (`keys` authority), and `route-draft` (`configure` + project authority). `PUT` and `DELETE` accept optional `Idempotency-Key` and `If-Match` headers. Installation and key changes publish immediately; draft changes publish on activation. `DELETE` removes an override so reads return inherited defaults with a fresh ETag.
 
 ## Routes
 
-The console and automation can create a published route with `POST /api/v1/routes` (`Idempotency-Key`) and replace an existing route with `PUT /api/v1/routes/{route_id}` (`Idempotency-Key` and observed `If-Match`), leaving independent route drafts untouched. A published slug is immutable. A slug is 1 to 100 bytes of lowercase ASCII letters, digits, `.`, `_`, and `-`, starting with a letter or digit.
+The console and automation can create a published route with `POST /api/v1/routes` and replace an existing route with `PUT /api/v1/routes/{route_id}`, leaving independent route drafts untouched. Both accept an optional `Idempotency-Key`. Send the observed ETag in `If-Match` on replacement to reject stale changes.
 
-To create and publish multiple routes atomically, send `POST /api/v1/routes/batch` (`create_routes_batch`). Calls require the `configure` scope, a browser `X-CSRF-Token` for session requests, and a required `Idempotency-Key` header. The JSON body accepts `routes` (1 to 100 route definitions with unique slugs) and an optional `conflict_policy`:
+A published slug is immutable. Use 1 to 256 ASCII characters, starting with a letter or digit. The remaining characters may include letters of either case, digits, `.`, `_`, `:`, `@`, `/` and `-`. A [wildcard route](#wildcard-routes) ends in `/*`. For model paths, avoid empty segments, trailing slashes, `.` segments and any `..` sequence.
+
+To create and publish multiple routes atomically, send `POST /api/v1/routes/batch` (`create_routes_batch`). Calls require the `configure` scope and a browser `X-CSRF-Token` for session requests. The `Idempotency-Key` header is optional. The JSON body accepts `routes` (1 to 100 route definitions with unique slugs) and an optional `conflict_policy`:
 
 - `fail` (default): refuses the entire batch with `409 route_exists` if any requested slug already exists.
 - `skip_existing`: skips existing slugs (recording each under `skipped` with reason `route_exists`) and publishes the remaining valid routes.
 
 The endpoint validates every route and project permission, promotes all valid routes in a single transaction, and emits at most one runtime generation (`null` when every requested slug is skipped). A successful call returns HTTP `201` with `created`, `skipped`, and `runtime_generation`.
+
+### Wildcard routes
+
+Publish a slug such as `team/*` to match concrete names such as `team/assistant` or `team/models/assistant`. Exact routes win first, then the longest matching wildcard prefix. The caller needs access to the winning route. The suffix must start with a letter or digit and follow the model path rules above.
+
+For a dynamic target, set `provider_id` and omit `provider_model_id`. The default `provider_model` pattern is `*`, which sends the matched suffix upstream. A pattern such as `vendor/*` maps `team/assistant` to `vendor/assistant`. Set only one wildcard, at the end of the pattern.
+
+The default `uncataloged_models` policy is `catalog_only`. Setting `uncataloged_models` to `allow_uncataloged` permits a wildcard target to use a model absent from the provider catalog. Cataloged models still need a matching operation, surface and mode. The separate `expose_upstream_models` catalog setting controls whether model lists also include matching cataloged names.
 
 ### Listing and filtering routes
 
@@ -179,6 +191,8 @@ The following replacement body for `PUT /api/v1/routes/{route_id}` assumes the n
 ### Fallbacks
 
 `fallbacks` lists up to four routes in order, triggered on `exhausted`, `context_window`, `content_filter` (typed upstream refusal, terminal within the route without health penalty), `rate_limit`, or `budget` (supply cap). The caller still sees the named route in `model`, must be authorized for the fallback route, and shares the named route's overall deadline and attempt budget. Requests never fall back after stream commitment, ambiguous resource creation, or pinned/stateful calls. Publication refuses route graphs (fallbacks plus selector delegation) that cycle (`route_graph_cycle`), cross projects (`route_graph_project_mismatch`), exceed depth 3 (`route_graph_too_deep`), allow a strict route to delegate to a transformed route (`route_graph_fidelity_mismatch`), or reference an inactive route (`route_reference_unknown`).
+
+A key’s `budget_fallbacks` can route around an exhausted [per-model cost limit](access.md#limits-by-model). For example, `"budget_fallbacks": {"vendor/model": ["assistant-backup", "team/assistant"]}` tries those destinations in order before the route’s own fallbacks. Use up to 100 upstream model identifiers, each with 1 to 4 distinct concrete route names in the key’s project. A concrete name can match a wildcard route. The gateway skips unauthorized destinations. A soft limit that allows the request to proceed does not trigger a fallback.
 
 ### Request selectors
 

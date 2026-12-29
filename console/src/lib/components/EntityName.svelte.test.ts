@@ -28,6 +28,12 @@ describe('EntityName', () => {
     expect(target.querySelector('code.entity-name-id')?.textContent).toBe(id);
   });
 
+  it('can show an inline name in a disclosure without a nested control', () => {
+    const { target } = mountWithState(EntityName, { id: 'user-1', name: 'Clara', inline: true, interactive: false });
+    expect(target.textContent?.trim()).toBe('Clara');
+    expect(target.querySelector('button, [aria-controls]')).toBeNull();
+  });
+
   it('renders inline mode with an accessible TruncatedValue trigger that reveals the raw UUID and dismisses on Escape', () => {
     const id = '22222222-2222-4222-8222-222222222222';
     const { target } = mountWithState(

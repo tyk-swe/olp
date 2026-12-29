@@ -76,7 +76,7 @@
     servers: Awaited<ReturnType<typeof listServers>>;
     draft: PublicationEditorDraft;
     onWrite: (action: PublicationAction, revisionID?: string) => void;
-    onAbandon: () => void;
+    onAbandon: (origin: HTMLButtonElement) => void;
     onChooseServer: () => void;
     onSavePricing: () => void;
     onAddTool: (name: string) => void;
@@ -85,6 +85,7 @@
   } = $props();
 
   const formID = $props.id();
+  const diffPanelId = `${formID}-diff`;
 
   let loadingRevisionID = $state('');
   let loadError = $state('');
@@ -244,7 +245,12 @@
       <div class="revisions-header">
         <h3>Revision history</h3>
         {#if kind === 'prompts' && revisionList.length > 0}
-          <Button small onclick={() => (showDiff = !showDiff)}>
+          <Button
+            small
+            aria-expanded={showDiff}
+            aria-controls={showDiff ? diffPanelId : undefined}
+            onclick={() => (showDiff = !showDiff)}
+          >
             {showDiff ? 'Hide compare' : 'Compare revisions'}
           </Button>
         {/if}
@@ -365,7 +371,7 @@
       </QueryTable>
 
       {#if kind === 'prompts' && showDiff && revisionList.length > 0}
-        <PromptRevisionDiff publicationId={current.id} revisions={revisionList} {draftPrompt} />
+        <PromptRevisionDiff id={diffPanelId} publicationId={current.id} revisions={revisionList} {draftPrompt} />
       {/if}
 
       <FormField label="Selected revision">
@@ -449,7 +455,7 @@
         Open in Playground
       </a>
     {/if}
-    <Button variant="quiet" disabled={busy} onclick={onAbandon}>Close</Button>
+    <Button variant="quiet" disabled={busy} onclick={(event) => onAbandon(event.currentTarget)}>Close</Button>
   </div>
 </section>
 

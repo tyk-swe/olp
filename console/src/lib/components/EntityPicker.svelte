@@ -12,6 +12,7 @@
     value = $bindable(''),
     values = $bindable(),
     multiple = false,
+    reorderable = false,
     delimiter = ',',
     emptyLabel,
     placeholder,
@@ -33,6 +34,7 @@
     value?: string;
     values?: string[];
     multiple?: boolean;
+    reorderable?: boolean;
     delimiter?: string;
     emptyLabel: string;
     placeholder?: string;
@@ -241,6 +243,27 @@
       getItems: () => container?.querySelectorAll<HTMLButtonElement>('.chip-remove'),
       fallback: () => inputEl
     });
+  }
+
+  async function moveChip(index: number, delta: -1 | 1) {
+    if (disabled || readonly) return;
+    const target = index + delta;
+    if (target < 0 || target >= selectedValues.length) return;
+    const next = [...selectedValues];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    emitMultiple(next);
+    await tick();
+    const movedChip = container?.querySelectorAll<HTMLElement>('.chip')[target];
+    if (!movedChip) return;
+    const preferredSelector = delta === -1 ? '.chip-move-left' : '.chip-move-right';
+    const fallbackSelector = delta === -1 ? '.chip-move-right' : '.chip-move-left';
+    const preferred = movedChip.querySelector<HTMLButtonElement>(preferredSelector);
+    if (preferred && !preferred.disabled) {
+      preferred.focus();
+    } else {
+      movedChip.querySelector<HTMLButtonElement>(fallbackSelector)?.focus();
+    }
   }
 
   function openDropdown() {
@@ -487,13 +510,44 @@
         <div class="chip-list" role="list" aria-label="Selected items">
           {#each selectedValues as item, index (item)}
             {@const option = optionMap.get(item)}
+            {@const chipText = option ? option.label : item}
             <span class="chip" role="listitem">
-              <span class="chip-label" class:mono={!option}>{option ? option.label : item}</span>
+              <span class="chip-label" class:mono={!option}>
+                {reorderable ? `${index + 1}. ${chipText}` : chipText}
+              </span>
               {#if !disabled && !readonly}
+                {#if reorderable}
+                  <button
+                    type="button"
+                    class="chip-move chip-move-left"
+                    disabled={index === 0}
+                    aria-label={`Move ${chipText} left`}
+                    onclick={() => {
+                      void moveChip(index, -1);
+                    }}
+                  >
+                    <svg class="chip-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="m15 18-6-6 6-6" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    class="chip-move chip-move-right"
+                    disabled={index === selectedValues.length - 1}
+                    aria-label={`Move ${chipText} right`}
+                    onclick={() => {
+                      void moveChip(index, 1);
+                    }}
+                  >
+                    <svg class="chip-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="m9 18 6-6-6-6" />
+                    </svg>
+                  </button>
+                {/if}
                 <button
                   type="button"
                   class="chip-remove target-hit-area"
-                  aria-label={`Remove ${option ? option.label : item}`}
+                  aria-label={`Remove ${chipText}`}
                   onclick={(event) => removeChip(item, index, event.currentTarget)}
                 >
                   ×
@@ -740,6 +794,7 @@
     white-space: nowrap;
   }
 
+  .chip-move,
   .chip-remove {
     display: inline-flex;
     align-items: center;
@@ -756,9 +811,26 @@
     cursor: pointer;
   }
 
+  .chip-move:hover:not(:disabled),
   .chip-remove:hover {
     background: var(--surface-hover);
     color: var(--foreground);
+  }
+
+  .chip-move:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .chip-icon {
+    width: 0.75rem;
+    height: 0.75rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
   }
 
   .input-row {

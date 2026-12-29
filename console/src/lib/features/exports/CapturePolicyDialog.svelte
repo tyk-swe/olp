@@ -9,6 +9,7 @@
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { FIELDS } from '#lib/copy/glossary.js';
   import { apiKeyOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { untrack } from 'svelte';
@@ -27,6 +28,7 @@
   import { createCapturePolicy, updateCapturePolicy, type CapturePolicy, type CaptureSinkOption } from './api';
   import { capturePolicyDraft, validateCapturePolicy, type CapturePolicyField } from './capturePolicyDraft';
   import { observabilityKeys } from './api';
+  import { captureSinkOptionLabel } from './presentation';
 
   type RedactorOption = components['schemas']['GuardrailResponse'];
 
@@ -68,7 +70,7 @@
     )
   );
   const sinkChoices = $derived(
-    sinkOptions.map((option) => ({ value: option.export_sink_id, label: `${option.name} (${option.type})` }))
+    sinkOptions.map((option) => ({ value: option.export_sink_id, label: captureSinkOptionLabel(option) }))
   );
 
   function redactorSuggestionLabel(detector: RedactorOption): string {
@@ -261,7 +263,14 @@
               {#if draft.refreshRedactors}<p role="status">Saving will adopt the active detector revisions.</p>{/if}
               <ul aria-label="Pinned redactor revisions">
                 {#each editingPolicy.redactor_revisions ?? [] as pin (pin.revision_id)}
-                  <li>{pin.name} · revision {pin.revision} <span class="mono">{pin.revision_id}</span></li>
+                  <li>
+                    <TruncatedValue
+                      value={pin.revision_id}
+                      display={`${pin.name} · revision ${pin.revision}`}
+                      label={`${pin.name} revision ${pin.revision} ID`}
+                      valueMono
+                    />
+                  </li>
                 {/each}
               </ul>
             {/if}

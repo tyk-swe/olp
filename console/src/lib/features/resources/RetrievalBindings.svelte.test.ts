@@ -136,3 +136,97 @@ it('builds structured field mappings, enforces Azure required fields, and opens 
   await eventually(() => expect(reportedError(rawJson)).toBe('Unknown field mapping key "extra".'));
   expect(rawJson.closest('details')?.open).toBe(true);
 });
+
+it('switches Target ID to a route-scoped target picker when a route is selected and renders structured revision metadata above collapsed raw JSON', async () => {
+  const existingBinding = {
+    id: 'rb-1',
+    revision_id: 'rev-1',
+    revision: 2,
+    project_id: 'proj-1',
+    name: 'Docs search',
+    route: 'docs-retrieval',
+    target_id: 'target-1',
+    backend: 'azure_ai_search',
+    backend_resource: 'docs-index',
+    enabled: true,
+    fields: { text: 'content', id: 'chunk_id' },
+    key_grants: ['key-1'],
+    etag: 'etag-1',
+    retired_at: null,
+    provider_id: 'prov-1'
+  };
+
+  const { target } = mountBindings((request) => {
+    const url = new URL(request.url);
+    if (url.pathname === '/api/v1/retrieval-bindings') {
+      return json({ items: [existingBinding], next_cursor: null });
+    }
+    if (url.pathname === '/api/v1/retrieval-bindings/rb-1') {
+      return json(existingBinding);
+    }
+    if (url.pathname === '/api/v1/retrieval-bindings/rb-1/revisions/rev-1') {
+      return json({
+        id: 'rev-1',
+        binding_id: 'rb-1',
+        revision: 2,
+        definition: {
+          project_id: 'proj-1',
+          name: 'Docs search',
+          route: 'docs-retrieval',
+          target_id: 'target-1',
+          backend: 'azure_ai_search',
+          backend_resource: 'docs-index',
+          enabled: true,
+          fields: { text: 'content', id: 'chunk_id' },
+          key_grants: ['key-1']
+        }
+      });
+    }
+    if (url.pathname === '/api/v1/routes') {
+      return json({
+        items: [
+          {
+            id: 'route-1',
+            slug: 'docs-retrieval',
+            state: 'active',
+            latest_revision: {
+              targets: [
+                { id: 'target-1', provider_name: 'Azure OpenAI', provider_model: 'gpt-4.1', available: true },
+                { id: 'target-2', provider_name: 'OpenAI', provider_model: 'gpt-4o', available: true }
+              ]
+            }
+          }
+        ],
+        next_cursor: null
+      });
+    }
+    return json({ items: [], next_cursor: null });
+  });
+
+  await eventually(() => expect(target.textContent).toContain('Docs search'));
+  clickButton(target, 'Inspect / edit');
+
+  // Target ID becomes a SelectField populated with the selected route's targets
+  await eventually(() => {
+    const targetSelect = findControl(target, 'Target ID', HTMLSelectElement);
+    expect([...targetSelect.options].map((opt) => opt.value)).toContain('target-2');
+    expect([...targetSelect.options].map((opt) => opt.textContent)).toContain('Azure OpenAI · gpt-4.1');
+  });
+
+  // Revision lookup is inside an expandable section, collapsed by default
+  const inspectSection = [...target.querySelectorAll('details')].find((el) =>
+    el.querySelector('summary')?.textContent?.includes('Inspect revision')
+  );
+  expect(inspectSection).toBeDefined();
+  expect(inspectSection?.open).toBe(false);
+
+  clickButton(target, 'Inspect revision');
+  await eventually(() => expect(target.textContent).toContain('#2'));
+  expect(target.textContent).toContain('docs-index');
+
+  const rawJsonSection = [...target.querySelectorAll('details')].find((el) =>
+    el.querySelector('summary')?.textContent?.includes('Raw revision JSON')
+  );
+  expect(rawJsonSection).toBeDefined();
+  expect(rawJsonSection?.open).toBe(false);
+});

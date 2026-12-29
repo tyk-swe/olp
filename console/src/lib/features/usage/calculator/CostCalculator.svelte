@@ -68,14 +68,14 @@
     void routeInputKey;
     untrack(() => {
       routeResult = null;
-      routeAction.dismiss();
+      routeAction.cancel();
     });
   });
   $effect(() => {
     void usageFormKey;
     untrack(() => {
       quoteResult = null;
-      quoteAction.dismiss();
+      quoteAction.cancel();
     });
   });
 
@@ -103,14 +103,17 @@
       }
     }
     await routeAction.run(
-      () =>
-        simulateRouting({
-          route,
-          surface: 'openai',
-          mode: 'streaming',
-          estimatedInputTokens: inputTrimmed ? Number(inputTrimmed) : null,
-          maxOutputTokensOverride: outputTrimmed ? Number(outputTrimmed) : null
-        }),
+      (signal) =>
+        simulateRouting(
+          {
+            route,
+            surface: 'openai',
+            mode: 'streaming',
+            estimatedInputTokens: inputTrimmed ? Number(inputTrimmed) : null,
+            maxOutputTokensOverride: outputTrimmed ? Number(outputTrimmed) : null
+          },
+          signal
+        ),
       (value) => {
         routeResult = decisionRows(
           value,
@@ -126,7 +129,7 @@
     const request = quoteRequest(form);
     if (!quoteAction.check(request)) return;
     await quoteAction.run(
-      () => quoteUsage(request.value),
+      (signal) => quoteUsage(request.value, signal),
       (value) => {
         quoteResult = value;
         quoteRevision += 1;

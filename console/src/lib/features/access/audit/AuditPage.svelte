@@ -33,8 +33,7 @@
     auditResourceTypeOptions
   } from '#lib/features/access/audit/auditTaxonomy.js';
   import { normalizeAuditResourceKind } from '#lib/navigation/entityLinks.js';
-  import { downloadBlob } from '#lib/download.js';
-  import { readResult } from '#lib/editing/result.js';
+  import { useExportController } from '#lib/editing/exportController.svelte.js';
 
   import { createQuery } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
@@ -80,10 +79,17 @@
     auditResourceTypeOptions([listState.resourceType, ...(audit.data?.items.map((event) => event.resource_type) ?? [])])
   );
 
-  let exportingCsv = $state(false);
-  let exportingJsonl = $state(false);
-  let exportError = $state('');
+  const exports = useExportController({
+    csv: { label: 'CSV', fallback: 'The CSV export could not be created.' },
+    jsonl: { label: 'JSONL', fallback: 'The JSONL export could not be created.' }
+  });
   const expanded = new SvelteSet<string>();
+
+  const appliedExportKey = $derived(auditSearch(filters.applied));
+  $effect(() => {
+    void appliedExportKey;
+    exports.reset();
+  });
 
   function exportFilters(): AuditExportFilters {
     const { limit: _limit, ...rest } = filters.applied;
@@ -91,30 +97,33 @@
     return rest;
   }
 
-  async function onExportCsv() {
-    if (exportingCsv) return;
-    exportingCsv = true;
-    exportError = '';
-    const result = await readResult(() => exportAuditCsv(exportFilters()));
-    exportingCsv = false;
-    if (!result.ok) {
-      exportError = errorMessage(result.error, 'The CSV export could not be created.');
-      return;
-    }
-    downloadBlob(new Blob([result.value], { type: 'text/csv' }), 'olp-audit.csv');
+  function applyFilters(event: SubmitEvent) {
+    event.preventDefault();
+    const query = filters.validate();
+    if (!query) return;
+    exports.reset();
+    filters.applySearch(auditSearch(query));
   }
 
-  async function onExportJsonl() {
-    if (exportingJsonl) return;
-    exportingJsonl = true;
-    exportError = '';
-    const result = await readResult(() => exportAuditJsonl(exportFilters()));
-    exportingJsonl = false;
-    if (!result.ok) {
-      exportError = errorMessage(result.error, 'The JSONL export could not be created.');
-      return;
-    }
-    downloadBlob(new Blob([result.value], { type: 'application/x-ndjson' }), 'olp-audit.jsonl');
+  function resetFilters() {
+    exports.reset();
+    filters.reset();
+  }
+
+  function onExportCsv() {
+    void exports.run('csv', {
+      fetch: (signal) => exportAuditCsv(exportFilters(), signal),
+      filename: 'olp-audit.csv',
+      type: 'text/csv'
+    });
+  }
+
+  function onExportJsonl() {
+    void exports.run('jsonl', {
+      fetch: (signal) => exportAuditJsonl(exportFilters(), signal),
+      filename: 'olp-audit.jsonl',
+      type: 'application/x-ndjson'
+    });
   }
 
   function hasDiff(event: AuditEvent): boolean {
@@ -134,17 +143,23 @@
 
 <PageHeader title="Audit log">
   {#snippet actions()}
-    <Button onclick={onExportCsv} busy={exportingCsv} disabled={Boolean(filters.urlProblem)}>Export CSV</Button>
-    <Button onclick={onExportJsonl} busy={exportingJsonl} disabled={Boolean(filters.urlProblem)}>Export JSONL</Button>
+    <Button onclick={onExportCsv} busy={exports.busy('csv')} disabled={Boolean(filters.urlProblem)}>Export CSV</Button>
+    <Button onclick={onExportJsonl} busy={exports.busy('jsonl')} disabled={Boolean(filters.urlProblem)}>
+      Export JSONL
+    </Button>
     <Button onclick={() => audit.refetch()} busy={audit.isFetching} disabled={Boolean(filters.urlProblem)}>
       Refresh
     </Button>
   {/snippet}
 </PageHeader>
-{#if exportError}
-  <Callout tone="danger">{exportError}</Callout>
+{#if exports.hasErrors}
+  <div class="stack">
+    {#each exports.errors as problem (problem.slot)}
+      <Callout tone="danger" title={`${problem.label} export failed`}>{problem.message}</Callout>
+    {/each}
+  </div>
 {/if}
-<form class="filter-bar filters" aria-label="Audit filters" onsubmit={filters.apply}>
+<form class="filter-bar filters" aria-label="Audit filters" onsubmit={applyFilters}>
   <FormField label="Action">
     {#snippet control(attributes)}
       <EntityPicker
@@ -234,7 +249,7 @@
   </div>
   <FieldError id="audit-range-error" class="wide" message={filters.problem ?? undefined} />
   <div class="form-actions wide">
-    <Button variant="primary" type="submit">Apply</Button><Button variant="quiet" onclick={filters.reset}>Reset</Button>
+    <Button variant="primary" type="submit">Apply</Button><Button variant="quiet" onclick={resetFilters}>Reset</Button>
   </div>
 </form>
 

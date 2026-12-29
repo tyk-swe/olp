@@ -6,16 +6,19 @@
   import FormRequiredLegend from '#lib/components/FormRequiredLegend.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import { untrack } from 'svelte';
-  import { useQueryClient } from '@tanstack/svelte-query';
+  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
+  import { shortDigest } from '#lib/format.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import { registerFormDialogGuard } from '#lib/components/FormDialog.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import { listMCPExecutables } from './executablesApi.js';
   import { createServer, previewOpenAPISpec, saveServer, type MCPServer } from './serverApi.js';
   import { agentKeys } from '#lib/features/agents/queries.js';
   import MCPServerAuthorizationFields from './MCPServerAuthorizationFields.svelte';
@@ -50,8 +53,29 @@
   let fetchingSpec = $state(false);
   let fetchError = $state<string | null>(null);
   let discoveredBaseURL = $state(initial?.openapi?.base_url ?? '');
+  const access = useRole();
   const client = useQueryClient();
   const action = useMutation<ServerField>(() => client.invalidateQueries({ queryKey: agentKeys.servers() }));
+  const canListExecutables = $derived(access.allows('GET /api/v1/mcp-executables'));
+  const executables = createQuery(() => ({
+    queryKey: agentKeys.mcpExecutables(),
+    queryFn: ({ signal }) => listMCPExecutables(signal),
+    enabled: !current && draft.transport === 'stdio' && canListExecutables,
+    notifyOnChangeProps: 'all'
+  }));
+  const installedExecutables = $derived(executables.data?.enabled ? executables.data.items : []);
+  const matchedExecutable = $derived(
+    installedExecutables.find(
+      (item) => item.name === draft.executable && item.digest.toLowerCase() === draft.digest.trim().toLowerCase()
+    )?.name ?? ''
+  );
+
+  function selectInstalledExecutable(name: string) {
+    const match = installedExecutables.find((item) => item.name === name);
+    if (!match) return;
+    draft.executable = match.name;
+    draft.digest = match.digest;
+  }
 
   async function runSpecPreview(body: { spec?: string; spec_url?: string }) {
     fetchingSpec = true;
@@ -120,157 +144,182 @@
     );
     if (!accepted) await focusFormError(form);
   }
+  export function isBusy() {
+    return action.busy;
+  }
   export function isDirty() {
     return hasChanges(serverDraft(baseline), $state.snapshot(draft));
   }
   registerFormDialogGuard({ dirty: isDirty, busy: () => action.busy });
-  guardUnsavedChanges(isDirty);
+  guardUnsavedChanges(() => isDirty() || action.busy, { includeSearch: true });
 </script>
 
 <form class="form-card" novalidate onsubmit={save}>
   <FormRequiredLegend />
-  <InputField label="Name" error={action.fieldErrors.name} required maxlength={100} bind:value={draft.name} />
-  <SelectField
-    label="Project"
-    error={action.fieldErrors.project}
-    required
-    disabled={Boolean(current)}
-    placeholder="Choose project"
-    options={projects.map((item) => ({ value: item.id, label: item.name }))}
-    bind:value={draft.project}
-  />
-  <SelectField
-    label="Transport"
-    error={action.fieldErrors.transport}
-    disabled={Boolean(current)}
-    full
-    options={transportLabels}
-    bind:value={draft.transport}
-  />
-  {#if draft.transport === 'stdio'}
-    <InputField
-      label="Approved executable"
-      error={action.fieldErrors.executable}
+  <fieldset disabled={action.busy}>
+    <legend class="sr-only">Server settings</legend>
+    <InputField label="Name" error={action.fieldErrors.name} required maxlength={100} bind:value={draft.name} />
+    <SelectField
+      label="Project"
+      error={action.fieldErrors.project}
       required
       disabled={Boolean(current)}
-      bind:value={draft.executable}
+      placeholder="Choose project"
+      options={projects.map((item) => ({ value: item.id, label: item.name }))}
+      bind:value={draft.project}
     />
-    <InputField
-      label="Executable SHA256"
-      error={action.fieldErrors.digest}
-      required
+    <SelectField
+      label="Transport"
+      error={action.fieldErrors.transport}
       disabled={Boolean(current)}
-      bind:value={draft.digest}
+      full
+      options={transportLabels}
+      bind:value={draft.transport}
     />
-  {:else if draft.transport === 'openapi'}
-    <div class="openapi-section full">
-      <div class="openapi-source-header">
-        <span class="field-label">Spec source</span>
-        <SegmentedRadioGroup
-          label="Spec source"
-          hideLabel
-          name="openapi-spec-source"
-          value={draft.specSource}
-          items={specSourceItems}
-          onChange={(value) => {
-            draft.specSource = value === 'file' ? 'file' : 'url';
-            fetchError = null;
-          }}
+    {#if draft.transport === 'stdio'}
+      {#if !current && installedExecutables.length > 0}
+        <SelectField
+          label="Installed executable"
+          placeholder="Choose an installed executable or enter manually below"
+          hint="Selecting an installed executable fills both Approved executable and Executable SHA256."
+          options={installedExecutables.map((item) => ({
+            value: item.name,
+            label: `${item.name} (${shortDigest(item.digest)})`
+          }))}
+          value={matchedExecutable}
+          onchange={(event) => selectInstalledExecutable(event.currentTarget.value)}
         />
-      </div>
-      {#if draft.specSource === 'url'}
-        <div class="openapi-url-row">
-          <div class="openapi-url-input">
-            <InputField
-              label="OpenAPI spec URL"
-              error={action.fieldErrors.specURL}
-              type="url"
-              required={!current}
-              placeholder="https://api.internal.example/openapi.yaml"
-              bind:value={draft.specURL}
-            />
-          </div>
-          <Button variant="secondary" busy={fetchingSpec} onclick={fetchSpec}>Fetch spec</Button>
-        </div>
-      {:else}
-        <FormField
-          label="OpenAPI spec file"
-          error={action.fieldErrors.specContent}
-          required={!current}
-          hint={draft.specFileName
-            ? `Loaded ${draft.specFileName}`
-            : 'Supports OpenAPI 3.0, OpenAPI 3.1, and Swagger 2.0 (JSON or YAML).'}
-        >
-          {#snippet control(attrs)}
-            <input
-              {...attrs}
-              type="file"
-              accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml"
-              onchange={handleFileChange}
-            />
-          {/snippet}
-        </FormField>
       {/if}
-      <FormErrorSummary message={fetchError} />
       <InputField
-        label="Base URL override"
-        error={action.fieldErrors.baseURL}
-        type="url"
-        placeholder={discoveredBaseURL || 'https://api.internal.example/v2'}
-        hint="Optional"
-        bind:value={draft.baseURL}
+        label="Approved executable"
+        error={action.fieldErrors.executable}
+        required
+        disabled={Boolean(current)}
+        bind:value={draft.executable}
       />
-      {#if draft.discoveredTools.length > 0}
-        <div class="discovered-tools">
-          <div class="discovered-tools-header">
-            <span class="discovered-tools-title">
-              Discovered tools ({draft.discoveredTools.length} of {MAX_OPENAPI_TOOLS})
-            </span>
-            <span class="discovered-tools-count">{draft.selectedTools.length} selected</span>
-          </div>
-          <div class="discovered-tools-list">
-            {#each draft.discoveredTools as operation (operationKey(operation))}
-              {@const key = operationKey(operation)}
-              <div class="discovered-tool-row">
-                <CheckField
-                  label={`${operation.method} ${operation.path} \u2192 ${operation.tool_name}`}
-                  checked={draft.selectedTools.includes(key)}
-                  onchange={(event) => toggleOperation(key, event.currentTarget.checked)}
-                />
-              </div>
-            {/each}
-          </div>
-          <FieldError id="openapi-selected-tools-error" message={action.fieldErrors.selectedTools} />
+      <InputField
+        label="Executable SHA256"
+        error={action.fieldErrors.digest}
+        required
+        disabled={Boolean(current)}
+        bind:value={draft.digest}
+      />
+    {:else if draft.transport === 'openapi'}
+      <div class="openapi-section full">
+        <div class="openapi-source-header">
+          <span class="field-label">Spec source</span>
+          <SegmentedRadioGroup
+            label="Spec source"
+            hideLabel
+            name="openapi-spec-source"
+            value={draft.specSource}
+            items={specSourceItems}
+            onChange={(value) => {
+              draft.specSource = value === 'file' ? 'file' : 'url';
+              fetchError = null;
+            }}
+          />
         </div>
-      {/if}
-    </div>
-  {:else}
-    <InputField label="Endpoint" error={action.fieldErrors.endpoint} type="url" required bind:value={draft.endpoint} />
-  {/if}
-  <CheckField label="Enabled" bind:checked={draft.enabled} />
-  {#if draft.transport !== 'stdio'}
-    <InputField
-      label="Bearer credential"
-      error={action.fieldErrors.credential}
-      type="password"
-      autocomplete="new-password"
-      bind:value={draft.credential}
-      disabled={draft.removeCredential}
+        {#if draft.specSource === 'url'}
+          <div class="openapi-url-row">
+            <div class="openapi-url-input">
+              <InputField
+                label="OpenAPI spec URL"
+                error={action.fieldErrors.specURL}
+                type="url"
+                required={!current}
+                placeholder="https://api.internal.example/openapi.yaml"
+                bind:value={draft.specURL}
+              />
+            </div>
+            <Button variant="secondary" busy={fetchingSpec} onclick={fetchSpec}>Fetch spec</Button>
+          </div>
+        {:else}
+          <FormField
+            label="OpenAPI spec file"
+            error={action.fieldErrors.specContent}
+            required={!current}
+            hint={draft.specFileName
+              ? `Loaded ${draft.specFileName}`
+              : 'Supports OpenAPI 3.0, OpenAPI 3.1, and Swagger 2.0 (JSON or YAML).'}
+          >
+            {#snippet control(attrs)}
+              <input
+                {...attrs}
+                type="file"
+                accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml"
+                onchange={handleFileChange}
+              />
+            {/snippet}
+          </FormField>
+        {/if}
+        <FormErrorSummary message={fetchError} />
+        <InputField
+          label="Base URL override"
+          error={action.fieldErrors.baseURL}
+          type="url"
+          placeholder={discoveredBaseURL || 'https://api.internal.example/v2'}
+          hint="Optional"
+          bind:value={draft.baseURL}
+        />
+        {#if draft.discoveredTools.length > 0}
+          <div class="discovered-tools">
+            <div class="discovered-tools-header">
+              <span class="discovered-tools-title">
+                Discovered tools ({draft.discoveredTools.length} of {MAX_OPENAPI_TOOLS})
+              </span>
+              <span class="discovered-tools-count">{draft.selectedTools.length} selected</span>
+            </div>
+            <div class="discovered-tools-list">
+              {#each draft.discoveredTools as operation (operationKey(operation))}
+                {@const key = operationKey(operation)}
+                <div class="discovered-tool-row">
+                  <CheckField
+                    label={`${operation.method} ${operation.path} \u2192 ${operation.tool_name}`}
+                    checked={draft.selectedTools.includes(key)}
+                    onchange={(event) => toggleOperation(key, event.currentTarget.checked)}
+                  />
+                </div>
+              {/each}
+            </div>
+            <FieldError id="openapi-selected-tools-error" message={action.fieldErrors.selectedTools} />
+          </div>
+        {/if}
+      </div>
+    {:else}
+      <InputField
+        label="Endpoint"
+        error={action.fieldErrors.endpoint}
+        type="url"
+        required
+        bind:value={draft.endpoint}
+      />
+    {/if}
+    <CheckField label="Enabled" bind:checked={draft.enabled} />
+    {#if draft.transport !== 'stdio'}
+      <InputField
+        label="Bearer credential"
+        error={action.fieldErrors.credential}
+        type="password"
+        autocomplete="new-password"
+        bind:value={draft.credential}
+        disabled={draft.removeCredential}
+      />
+      {#if baseline?.has_credential}<CheckField
+          label="Remove stored bearer credential"
+          bind:checked={draft.removeCredential}
+        />{/if}
+      <p class="inline-status">Leave secret fields blank to retain existing values</p>
+    {/if}
+    <MCPServerPricingFields
+      bind:pricing={draft.pricing}
+      tools={baseline?.catalog.tools ?? []}
+      errors={action.fieldErrors}
     />
-    {#if baseline?.has_credential}<CheckField
-        label="Remove stored bearer credential"
-        bind:checked={draft.removeCredential}
-      />{/if}
-    <p class="inline-status">Leave secret fields blank to retain existing values</p>
-  {/if}
-  <MCPServerPricingFields
-    bind:pricing={draft.pricing}
-    tools={baseline?.catalog.tools ?? []}
-    errors={action.fieldErrors}
-  />
-  {#if draft.transport !== 'stdio'}
-    <MCPServerAuthorizationFields bind:draft errors={action.fieldErrors} />
-  {/if}
+    {#if draft.transport !== 'stdio'}
+      <MCPServerAuthorizationFields bind:draft errors={action.fieldErrors} />
+    {/if}
+  </fieldset>
   {#if reload && current?.etag !== baseline?.etag}
     <ConflictNotice notice="newer" onReload={reload} disabled={action.busy} />
   {/if}

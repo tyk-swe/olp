@@ -32,7 +32,7 @@
       "required": ["family", "factor", "provenance"],
       "properties": {
         "family": { "enum": ["anthropic", "gemini", "other"] },
-        "factor": { "$ref": "#/$defs/decimal" },
+        "factor": { "$ref": "#/$defs/decimal", "not": { "const": "0" } },
         "provenance": { "$ref": "#/$defs/provenance" }
       }
     },
@@ -95,11 +95,14 @@
         { "required": ["input_per_million"] },
         { "required": ["output_per_million"] },
         { "required": ["audio_input_per_million"] },
+        { "required": ["cached_audio_input_per_million"] },
         { "required": ["audio_output_per_million"] },
         { "required": ["image_input_per_million"] },
+        { "required": ["cached_image_input_per_million"] },
         { "required": ["image_output_per_million"] },
         { "required": ["unit_price"] },
         { "required": ["per_request"] },
+        { "required": ["batch_multiplier"] },
         { "required": ["training_per_million"] },
         { "required": ["storage_per_gib_day"] },
         { "required": ["cache_storage_per_million_token_hour"] },
@@ -144,7 +147,7 @@
         "tool_calls": {
           "type": "object",
           "additionalProperties": { "$ref": "#/$defs/decimal" },
-          "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+          "propertyNames": { "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
           "minProperties": 1,
           "maxProperties": 16,
           "description": "Fees per metered server-side tool invocation."

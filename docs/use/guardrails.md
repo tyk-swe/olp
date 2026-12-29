@@ -2,14 +2,25 @@
 
 Guardrails inspect requests, responses, and tool content under project-owned policy. A guardrail definition supplies typed evaluator configuration, a timeout, and an `on_error` policy; an ordered guardrail policy pins immutable definition revisions and sets actions (`block`, `redact`, `mask`, `annotate`, or `monitor: true`). Definitions and policies move through drafts and explicit activation so draft edits never affect serving traffic.
 
-In the console, **Guardrails** manages definitions (**Checks**), policies (**Policies**), attachments (**Where they apply**), and external credentials (**Credentials**). **Try it** (`/guardrails/try`) evaluates sample text in memory without storing it (external evaluators still receive submitted text).
+In the console, **Guardrails** has tabs for definitions (**Checks**), policies (**Policies**), attachments (**Where they apply**) and **Analytics**. Choose **Test guardrails → Try a policy** (`/guardrails/policies?test=try`) to evaluate sample text in memory without storing it. External evaluators still receive the submitted text.
+
+To start from a policy template, open **Policies → Use template** and select the project. Review the checks and actions in the draft before publishing and attaching the policy.
+
+Use **Test guardrails** to compare up to eight active checks or policies on the same sample. With `playground` permission, send `POST /api/v1/guardrails/compare` with a `phase`, an array of `segments` and one to eight `targets`. Each target names either a `policy_revision_id` or a `guardrail_revision_id`. Only a standalone check accepts an `action`, which defaults to `block`. Inspect each target's result separately because one evaluation can fail while others succeed.
+
+## Review guardrail outcomes
+
+Open **Analytics** (`/guardrails/analytics`) to compare checks over the selected time range. The trigger rate counts distinct evaluated requests with at least one blocked, redacted, masked, annotated or monitored decision. A request with several matches counts once toward that rate. Decision counts and latency percentiles describe individual evaluations. A monitored match alone does not establish a false positive.
+
+Use `GET /api/v1/usage/guardrails` for the summary and time series. The `/api/v1/usage/guardrails/breakdown` endpoint groups results by check, outcome, phase, action or category. Both read retained request evidence within the caller's project scope. In **Requests**, combine `guardrail_id` and `guardrail_outcome` to find requests where a single decision matches both filters.
 
 ## Preview before dispatch
 
-In **Guardrails**, choose **Preview** (`/guardrails/preview`) or use `GET /api/v1/guardrails/preview`, select an active route, same-project API key, operation, and surface to inspect visible checks in serving order and static surface compatibility without running checks or dispatching inference. Scoped readers see a partial-visibility notice for policies outside their scope.
+Choose **Test guardrails → Preview serving order** (`/guardrails/policies?test=preview`) or use `GET /api/v1/guardrails/preview`. Select an active route, same-project API key, operation and surface to inspect the serving order and compatibility without running checks or dispatching inference. Scoped readers see a partial-visibility notice for policies outside their scope.
 
-To rotate an evaluator credential, open **Credentials** (`/guardrails/credentials`)
-and save a new named credential. Publish definition and policy revisions that
+To rotate an evaluator credential, open **Checks** and expand **Credentials**
+(`/guardrails/checks?credentials=1`). Select the project, enter the new name
+and secret fields, then choose **Create credential**. Publish definition and policy revisions that
 use it, then replace the relevant attachments. Existing revisions keep their
 original credential references.
 
@@ -28,7 +39,7 @@ Create a definition with `POST /api/v1/guardrails` and activate it with `POST /a
 }
 ```
 
-Create a policy with `POST /api/v1/guardrail-policies` pinning activated definition revisions, activate it with `POST /api/v1/guardrail-policies/{policy_id}/activate` sending `{"revision_id":"POLICY_REVISION_UUID"}`, then attach it with `POST /api/v1/guardrail-attachments` (`Idempotency-Key` on all writes; `If-Match` on edits, activation, attachment replacement, and retirement):
+Create a policy with `POST /api/v1/guardrail-policies` pinning activated definition revisions, activate it with `POST /api/v1/guardrail-policies/{policy_id}/activate` sending `{"revision_id":"POLICY_REVISION_UUID"}`, then attach it with `POST /api/v1/guardrail-attachments` (optional `Idempotency-Key` for replay on writes and optional `If-Match` to reject stale edits, activation, attachment replacement and retirement):
 
 ```json
 {
@@ -68,16 +79,21 @@ route grants does not remove its policy attachments.
 | --- | --- |
 | `input` | Inspects the prepared provider request before token estimation or dispatch; may transform (`redact`/`mask`). |
 | `input_parallel` | Evaluates concurrently during provider call; refusal cancels upstream work and retains observed usage; cannot rewrite dispatched input. |
-| `output` | Inspects a complete unary result after observing provider usage. |
+| `output` | Inspects a complete unary result after observing provider usage. Whole-message checks can also run at the end of a stream. |
 | `output_stream` | Inspects decoded native text through a bounded holdback (`guardrails.stream_window_bytes`, default 64 KiB, max 1 MiB); buffers tool arguments until complete. |
+| `output_async` | Evaluates successful unary or streamed output in the background. Requires `annotate` or `monitor: true`. |
 
 Streaming rules inspect visible reasoning separately from answer text. For Chat, the gateway checks reasoning deltas even when a match spans several events. For Responses, it also checks the summaries repeated in completion events so a later snapshot cannot undo redaction. Opaque [reasoning state](compatibility.md#reasoning-across-turns) stays separate from readable text. If redaction would change signed thinking or a Bedrock event, the gateway refuses the stream to preserve the original signature or event encoding. Parallel input checks finish before the gateway sends a terminal Responses event, including `response.incomplete`.
 
 Redaction and masking require `transformed` routes. Masking runs only in the synchronous `input` phase. The gateway restores placeholders from an in-memory map before output inspection.
 
-Streaming returns `422 guardrail_surface_unavailable` when a rule needs unbounded lookbehind, full-document schema validation or complete-message external inspection. Other incompatible combinations include opaque media, provider references with enforcing input rules, pre-tokenized completion prompts or embeddings, and `logprobs` or stored or background Responses with output rules or masking. A policy block returns `400 guardrail_blocked` before commitment or a native in-band error afterward.
+Whole-message checks such as `builtin.schema` and external evaluators can run after streaming in either `output` or `output_stream`. A blocking check holds the terminal event while it inspects the accumulated content. A block replaces success with an in-band error. **Earlier chunks may already have reached the client.** For checks that must prevent any matching content from reaching the client, use unary output inspection or a bounded inline `output_stream` rule.
 
-Shared limits: at most 128 effective entries, 2,048 text segments, 8 MiB of text, 4,096 findings, 256 KiB of evidence, 1 MiB external HTTP response body, 4,096-byte UTF-8 verdict redaction replacement text (configured top-level `replacement` strings on `builtin.pii`, `builtin.secrets`, and `builtin.keywords` are capped at 512 bytes; per-rule `replacement` strings in `builtin.regex` `rules` and custom `patterns` are capped at 128 runes), and timeouts from 1 to 300,000 ms (capped by remaining route deadline). `on_error` (`fail_open` or `fail_closed`) governs timeouts, service errors, and invalid verdicts for enforcing actions (`block`, `redact`, and `mask`); `annotate` and `monitor` entries never block responses on evaluator errors and record `failed_open`. Missing inspection capability always returns 422 regardless of `fail_open`. Each external definition revision has an independent circuit breaker (5 consecutive failures open for 30s, then 1 probe).
+Background `output_async` checks cannot change the response. The gateway records evidence on a linked child request and drops excess evaluations if the worker pool is full. Use a synchronous phase for enforcement.
+
+Streaming returns `422 guardrail_surface_unavailable` for whole-message redaction or an enforcing inline rule that exceeds the holdback window. Other incompatible combinations include opaque media, provider references with enforcing input rules, pre-tokenized completion prompts or embeddings, and `logprobs` or stored or background Responses with output rules or masking. A policy block returns `400 guardrail_blocked` before commitment or a native in-band error afterward.
+
+Shared limits: at most 128 effective entries, 2,048 text segments, 8 MiB of text, 4,096 findings, 256 KiB of evidence, 1 MiB external HTTP response body, 4,096-byte UTF-8 verdict redaction replacement text (configured top-level `replacement` strings on `builtin.pii`, `builtin.secrets`, and `builtin.keywords` are capped at 512 bytes; per-rule `replacement` strings in `builtin.regex` `rules` and custom `patterns` are capped at 128 runes), and timeouts from 1 to 300,000 ms (capped by remaining route deadline). `on_error` (`fail_open` or `fail_closed`) governs timeouts, service errors, and invalid verdicts for enforcing actions (`block`, `redact`, and `mask`); `annotate` and `monitor` entries never block responses on evaluator errors and record `failed_open`. When an enforcing rule cannot inspect the surface, OLP returns 422 even with `fail_open`. Unavailable monitoring and annotation checks record `failed_open`, while unavailable `output_async` checks record `skipped`. Each external definition revision has an independent circuit breaker (5 consecutive failures open for 30s, then 1 probe).
 
 ## Built-in evaluators
 
@@ -125,7 +141,7 @@ These adapters use top-level `configuration` fields and append their operation p
 
 ### Native HTTP vendor adapters
 
-For the named adapters below, `endpoint` is the complete operation URL including path (except `onyx`, which takes a base URL), credentials use `{"api_key":"SECRET"}` unless noted, and adapter options belong in `configuration.parameters` (**bold** keys are required; for `hiddenlayer`, `auth_endpoint` is a top-level `configuration.auth_endpoint` field alongside `parameters`). Unless noted, adapters accept all four phases.
+For the named adapters below, `endpoint` is the complete operation URL including path (except `onyx`, which takes a base URL), credentials use `{"api_key":"SECRET"}` unless noted, and adapter options belong in `configuration.parameters` (**bold** keys are required; for `hiddenlayer`, `auth_endpoint` is a top-level `configuration.auth_endpoint` field alongside `parameters`). Unless noted, adapters accept all five phases.
 
 | Type | Native operation path | Auth | Parameters | Verdict / replacement |
 | --- | --- | --- | --- | --- |
@@ -170,9 +186,15 @@ For the named adapters below, `endpoint` is the complete operation URL including
 
 Inside gateway agent workflows, `headroom` and `compresr` keep pre-compression segments in request-local memory (never persisted), tag compressed segments with `[recovery id: <n>]`, and let the workflow recover original text on demand at zero cost.
 
+## Batch files
+
+The OpenAI surface scans `purpose=batch` JSONL uploads with `input` checks and batch output downloads with `output` checks. The default action for each phase is `block_batch` if any enforcing rule blocks, `redact_line` if an enforcing rule redacts or masks, and `monitor` otherwise.
+
+Use `X-OLP-Batch-Guardrail-Action` to request the same or a stricter action. From least to most restrictive, the choices are `monitor`, `redact_line`, `drop_line` and `block_batch`. A weaker action returns HTTP 400 `guardrail_action_downgrade_forbidden`. Dropping every line of an upload returns HTTP 400 `guardrail_blocked`.
+
 ## Apply API, evidence, CI fixtures, and promotion
 
-- **Standalone Apply**: `POST /v1/guardrails/apply` requires the `guardrails` API-key scope and evaluates `{policy_revision_id, phase, segments}`, returning `{blocked, segments, decisions}` under the key's [attribution](access.md#attribution-requirements-and-pinned-labels) and [end-user](access.md#end-user-identity) policies (OpenAPI and SDKs in [`guardrails/`](../../guardrails)).
+- **Standalone Apply**: `POST /v1/guardrails/apply` requires the `guardrails` API-key scope and evaluates `{policy_revision_id, phase, segments}` synchronously, including for `output_async`. Use a policy revision from the key’s project and unique segment IDs. Authenticate with `Authorization: Bearer` or `Api-Key`. With both headers absent, `X-Api-Key` also works. The result is HTTP 200 with `{blocked, segments, decisions}` even for a blocked verdict. Evaluation runs under the key's [attribution](access.md#attribution-requirements-and-pinned-labels) and [end-user](access.md#end-user-identity) policies (OpenAPI and SDKs in [`guardrails/`](../../guardrails)).
 - **Evidence**: Content-free (identifiers, revisions, phase, action, outcome, categories, latency only; never matches, offsets, or replacements). Clients can request `X-OLP-Guardrails: true` metadata headers/trailers.
 - **CI fixtures**: Compare baseline and candidate revisions of deterministic built-in policies (`builtin.regex`, `builtin.pii`, `builtin.secrets`, `builtin.keywords`, excluding `mask`, up to 32 synthetic fixtures in 256 KiB) via `olp guardrails run-fixtures` (see [management automation](../operate/automation.md#guardrail-fixture-runs)).
 - **Promotion and qualification**: Guardrail definitions, policies, and attachments promote via [configuration promotion](../operate/automation.md#configuration-promotion) without raw secrets. See [guardrail qualification and vendor inventory](../develop/qualification.md#guardrail-vendor-inventory) for local test coverage and the 60-entry integration baseline.

@@ -31,8 +31,9 @@ Gemini CLI used the route alias from the [client guide](../../../docs/use/client
 with `tools.core` set to `["read_file"]`. The greeting returned the fixture
 answer. In the original capture, the second command received a function call,
 read the file, and received a 400 when it replayed the call with a synthetic
-`thoughtSignature`. The current gateway regression test replays that captured
-request body successfully through the codec against the fixture vendor.
+`thoughtSignature`. The protocol regression test verifies that translation to Chat Completions
+drops `thoughtSignature`, preserves the paired call and result, and succeeds
+against the fixture vendor.
 
 ```sh
 gemini --skip-trust --model compatible-fixture -p 'Return a greeting.' --output-format json

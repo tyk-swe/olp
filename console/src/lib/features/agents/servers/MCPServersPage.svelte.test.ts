@@ -1,14 +1,74 @@
-import { expect, it, vi } from 'vitest';
+import type { beforeNavigate } from '$app/navigation';
+import { flushSync, onDestroy } from 'svelte';
+import { SvelteURL } from 'svelte/reactivity';
+import { afterEach, expect, it, vi } from 'vitest';
 import { unsavedChangesPrompt } from '#lib/editing/unsavedChangesPrompt.svelte.js';
-import { flushSync } from 'svelte';
 import { json, managerMembership, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
 import { agentKeys } from '#lib/features/agents/queries.js';
 import type { MCPServer } from './serverApi.js';
 import { mcpCatalogPreview, mcpServer } from '#lib/features/agents/test/fixtures.js';
+import MCPExecutables from './MCPExecutables.svelte';
+import MCPServerDetailPage from './MCPServerDetailPage.svelte';
 import MCPServerEditor from './MCPServerEditor.svelte';
 import MCPServersPage from './MCPServersPage.svelte';
+
+const baseUrl = 'http://localhost/mcp-servers/server';
+
+type BeforeNavigate = Parameters<Parameters<typeof beforeNavigate>[0]>[0];
+
+const nav = vi.hoisted(() => ({ guards: new Set<(event: BeforeNavigate) => void>() }));
+
+const currentUrl = new SvelteURL(baseUrl);
+
+vi.mock('$app/state', () => ({
+  page: {
+    get url() {
+      return currentUrl;
+    }
+  }
+}));
+
+vi.mock('$app/navigation', () => ({
+  goto: vi.fn(async (destination: string | URL) => {
+    currentUrl.href = new URL(String(destination), baseUrl).href;
+    flushSync();
+  }),
+  beforeNavigate: (guard: (event: BeforeNavigate) => void) => {
+    nav.guards.add(guard);
+    onDestroy(() => nav.guards.delete(guard));
+  }
+}));
+
+vi.mock('$app/paths', () => ({ resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`) }));
+
+afterEach(() => {
+  unsavedChangesPrompt.current?.finish(false);
+  nav.guards.clear();
+  currentUrl.href = baseUrl;
+});
+
+function navigateTo(destination: string): boolean {
+  let cancelled = false;
+  const from = new URL(currentUrl.href);
+  const to = new URL(destination, baseUrl);
+  const event = {
+    type: 'link',
+    shallow: false,
+    from: { url: from },
+    to: { url: to },
+    cancel: () => {
+      cancelled = true;
+    }
+  } as unknown as BeforeNavigate;
+  for (const guard of [...nav.guards]) guard(event);
+  if (!cancelled) {
+    currentUrl.href = to.href;
+    flushSync();
+  }
+  return cancelled;
+}
 
 const server = mcpServer();
 
@@ -22,20 +82,22 @@ const reviewedServer = mcpServer({
 
 const preview = mcpCatalogPreview({ added: [{ name: 'search', description: 'Search', input_schema: {} }] });
 
-function renderCatalogApproval(approve: () => Response) {
+function renderCatalogApproval(approve: () => Response | Promise<Response>, previewReply: unknown = preview) {
   const approvals = vi.fn(approve);
   const reads = vi.fn(() => reviewedServer);
+  currentUrl.href = `${baseUrl}?tab=catalog`;
   serve(
     routes({
       ...managerMembership,
       'GET /api/v1/mcp-servers': () => ({ items: [reads()] }),
       'GET /api/v1/mcp-servers/server': () => reads(),
-      '/api/v1/mcp-servers/*/catalog-preview': preview,
+      '/api/v1/mcp-servers/*/catalog-preview': () =>
+        typeof previewReply === 'function' ? previewReply() : previewReply,
       '/api/v1/mcp-servers/*/catalog-approval': () => approvals()
     }),
     ['configure']
   );
-  const { target } = mountWithState(MCPServersPage);
+  const { target } = mountWithState(MCPServerDetailPage, { serverId: reviewedServer.id }, { attach: true });
   const click = async (name: string) => {
     const button = await eventually(() => {
       const found = findButton(target, name);
@@ -71,6 +133,69 @@ function mountEditor(
   return { target, saved };
 }
 
+it('links Edit and View row actions to the dedicated server detail page', async () => {
+  serve(routes({ ...managerMembership, 'GET /api/v1/mcp-servers': () => ({ items: [server] }) }), [
+    'read',
+    'configure'
+  ]);
+  const { target } = mountWithState(MCPServersPage);
+  await eventually(() => {
+    const link = target.querySelector<HTMLAnchorElement>('a[href="/mcp-servers/server"]');
+    expect(link).not.toBeNull();
+    expect(link?.textContent).toContain('Edit');
+  });
+
+  serve(routes({ ...managerMembership, 'GET /api/v1/mcp-servers': () => ({ items: [server] }) }), ['read']);
+  const readonlyView = mountWithState(MCPServersPage);
+  await eventually(() => {
+    const link = readonlyView.target.querySelector<HTMLAnchorElement>('a[href="/mcp-servers/server"]');
+    expect(link).not.toBeNull();
+    expect(link?.textContent).toContain('View');
+  });
+});
+
+it('opens the server detail page directly on Configuration without stacking tool tester or catalog review', async () => {
+  serve(routes({ ...managerMembership, 'GET /api/v1/mcp-servers/server': () => server }), ['read', 'configure']);
+  const { target } = mountWithState(MCPServerDetailPage, { serverId: server.id }, { attach: true });
+  await eventually(() => expect(findControl(target, 'Name').value).toBe('Original'));
+
+  const tabLinks = [...target.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Server sections"] a')];
+  expect(tabLinks.map((a) => a.textContent?.trim())).toEqual(['Configuration', 'Certified tools', 'Live catalog']);
+  expect(target.textContent).not.toContain('Live catalog review');
+  expect(target.textContent).not.toContain('Raw certified catalog JSON');
+});
+
+it('hides Live catalog tab for stdio servers, retired servers, and read-only roles', async () => {
+  const stdioServer = mcpServer({
+    transport: 'stdio',
+    endpoint: undefined,
+    stdio: { executable: 'local-mcp', digest: 'a'.repeat(64) }
+  });
+  serve(routes({ ...managerMembership, 'GET /api/v1/mcp-servers/server': () => stdioServer }), ['read', 'configure']);
+  const stdioView = mountWithState(MCPServerDetailPage, { serverId: stdioServer.id });
+  await eventually(() => expect(findControl(stdioView.target, 'Name').value).toBe('Original'));
+  expect(
+    [...stdioView.target.querySelectorAll('nav[aria-label="Server sections"] a')].map((a) => a.textContent?.trim())
+  ).toEqual(['Configuration', 'Certified tools']);
+
+  const retiredServer = mcpServer({ retired_at: '2026-01-02T00:00:00Z' });
+  serve(routes({ ...managerMembership, 'GET /api/v1/mcp-servers/server': () => retiredServer }), ['read', 'configure']);
+  const retiredView = mountWithState(MCPServerDetailPage, { serverId: retiredServer.id });
+  await eventually(() => expect(retiredView.target.textContent).toContain('Server retired'));
+  expect(retiredView.target.querySelector('form')).toBeNull();
+  expect(
+    [...retiredView.target.querySelectorAll('nav[aria-label="Server sections"] a')].map((a) => a.textContent?.trim())
+  ).toEqual(['Configuration', 'Certified tools']);
+
+  serve(routes({ ...managerMembership, 'GET /api/v1/mcp-servers/server': () => server }), ['read']);
+  const readOnlyView = mountWithState(MCPServerDetailPage, { serverId: server.id });
+  await eventually(() => expect(readOnlyView.target.textContent).toContain('Read-only access'));
+  expect(readOnlyView.target.querySelector('form')).toBeNull();
+  expect(
+    [...readOnlyView.target.querySelectorAll('nav[aria-label="Server sections"] a')].map((a) => a.textContent?.trim())
+  ).toEqual(['Configuration', 'Certified tools']);
+});
+
 it('keeps a refused approval visible after the server reloads', async () => {
   const page = renderCatalogApproval(() => {
     page.reads.mockReturnValue({ ...reviewedServer, etag: 'edited' });
@@ -80,28 +205,99 @@ it('keeps a refused approval visible after the server reloads', async () => {
       'https://openllmproxy.dev/problems/etag_mismatch'
     );
   });
-  await page.click('Edit');
   await page.click('Preview live catalog');
   await page.click('Approve and certify');
-  await eventually(() => expect(page.reads).toHaveBeenCalledTimes(4));
+  await eventually(() => expect(page.reads).toHaveBeenCalledTimes(2));
   await eventually(() =>
     expect(page.target.textContent).toContain('The MCP server changed. Preview the live catalog again.')
   );
   expect(page.target.textContent).not.toContain('Approve and certify');
 });
 
-it('asks before approval discards unsaved server edits', async () => {
-  const page = renderCatalogApproval(() => json(reviewedServer));
-  await page.click('Edit');
-  const name = await eventually(() => findControl(page.target, 'Name'));
+it('guards tab switches when Configuration has unsaved edits', async () => {
+  serve(routes({ ...managerMembership, 'GET /api/v1/mcp-servers/server': () => server }), ['read', 'configure']);
+  const { target } = mountWithState(MCPServerDetailPage, { serverId: server.id }, { attach: true });
+  const name = await eventually(() => findControl(target, 'Name'));
+  expect(findButton(target, 'Retire server')?.disabled).toBe(false);
   setFieldValue(name, 'Renamed');
-  await page.click('Preview live catalog');
-  await page.click('Approve and certify');
+  expect(findButton(target, 'Retire server')?.disabled).toBe(true);
+
+  const cancelled = navigateTo(`${baseUrl}?tab=tools`);
+  expect(cancelled).toBe(true);
   expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
   unsavedChangesPrompt.current!.finish(false);
   await Promise.resolve();
-  expect(page.approvals).not.toHaveBeenCalled();
+  expect(currentUrl.searchParams.get('tab')).toBeNull();
   expect(name.value).toBe('Renamed');
+});
+
+it('guards tab switches while a Live catalog preview request is in flight', async () => {
+  const pendingPreview = Promise.withResolvers<Response>();
+  const page = renderCatalogApproval(
+    () => json(reviewedServer),
+    () => pendingPreview.promise
+  );
+  await page.click('Preview live catalog');
+
+  const cancelled = navigateTo(baseUrl);
+  expect(cancelled).toBe(true);
+  expect(unsavedChangesPrompt.current?.title).toBe('Leave while catalog request is running?');
+  unsavedChangesPrompt.current!.finish(false);
+  await Promise.resolve();
+
+  pendingPreview.resolve(json(preview));
+  await eventually(() => expect(page.target.textContent).toContain('Approve and certify'));
+});
+
+it('guards tab switches while a Certified tools test request is in flight', async () => {
+  const pendingTest = Promise.withResolvers<Response>();
+  const testedServer = mcpServer({
+    catalog: {
+      protocol_version: '2025-11-25',
+      digest: 'docs-digest',
+      tools: [{ name: 'ping', description: 'Check health', input_schema: { type: 'object', properties: {} } }]
+    }
+  });
+  currentUrl.href = `${baseUrl}?tab=tools`;
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/mcp-servers/server': () => testedServer,
+      'POST /api/v1/mcp-servers/server/tool-tests': () => pendingTest.promise
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(MCPServerDetailPage, { serverId: testedServer.id }, { attach: true });
+  await eventually(() => expect(findButton(target, 'Inspect ping')).toBeDefined());
+  findButton(target, 'Inspect ping')!.click();
+  flushSync();
+  findButton(target, 'Validate arguments')!.click();
+  flushSync();
+
+  const cancelled = navigateTo(baseUrl);
+  expect(cancelled).toBe(true);
+  expect(unsavedChangesPrompt.current?.title).toBe('Leave while tool test is running?');
+  unsavedChangesPrompt.current!.finish(false);
+  await Promise.resolve();
+
+  pendingTest.resolve(
+    json({
+      server_id: testedServer.id,
+      revision_id: testedServer.revision_id,
+      revision: testedServer.revision,
+      tool_name: 'ping',
+      mode: 'validate',
+      valid: true,
+      validation_errors: [],
+      executed: false,
+      status: 'valid',
+      latency_ms: 0,
+      is_error: false,
+      content: []
+    })
+  );
+  await eventually(() => expect(target.textContent).toContain('Arguments valid'));
 });
 
 it.each(['OAuth', 'Entra', 'delegation'] as const)('omits secrets after disabling %s authentication', async (mode) => {
@@ -174,10 +370,8 @@ it.each(['save', 'conflict', 'retire'] as const)(
       }),
       ['read', 'configure']
     );
-    const { target, client } = mountWithState(MCPServersPage);
+    const { target, client } = mountWithState(MCPServerDetailPage, { serverId: server.id });
     const button = (name: string) => findButton(target, name);
-    await eventually(() => expect(button('Edit')).toBeDefined());
-    button('Edit')?.click();
     await eventually(() => expect(findControl(target, 'Name').value).toBe('Original'));
     if (operation === 'retire') {
       button('Retire server')?.click();
@@ -217,6 +411,31 @@ it('marks a new stdio registration without an executable or digest', () => {
 
   expect(reportedError(findControl(target, 'Approved executable'))).toBe('Enter the approved executable.');
   expect(reportedError(findControl(target, 'Executable SHA256'))).toBe('Enter 64 hexadecimal characters.');
+});
+
+it('populates Approved executable and Executable SHA256 from installed executables with manual fallback', async () => {
+  const digest = '0123456789abcdef'.repeat(4);
+  serve(
+    routes({
+      'GET /api/v1/mcp-executables': () => ({
+        enabled: true,
+        items: [{ name: 'support-mcp', digest, size_bytes: 2048 }]
+      })
+    }),
+    ['read', 'configure', 'manage_plugins']
+  );
+  const { target } = mountEditor(null, { projects: [{ id: 'project', name: 'Project' }], attach: true });
+  setFieldValue(findControl(target, 'Transport', HTMLSelectElement), 'stdio');
+
+  const selector = await eventually(() => findControl(target, 'Installed executable', HTMLSelectElement));
+  setFieldValue(selector, 'support-mcp');
+
+  expect(findControl(target, 'Approved executable').value).toBe('support-mcp');
+  expect(findControl(target, 'Executable SHA256').value).toBe(digest);
+
+  // Manual override remains available
+  setFieldValue(findControl(target, 'Approved executable'), 'custom-mcp');
+  expect(findControl(target, 'Approved executable').value).toBe('custom-mcp');
 });
 
 it('marks the certified tool whose price is not a decimal', () => {
@@ -270,7 +489,7 @@ it.each([
   expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
 });
 
-it('offers projects that loaded before the new server form opened', async () => {
+it('offers projects that loaded before the new server form opened without stacking tool tester or catalog review', async () => {
   serve(routes({ ...managerMembership, 'GET /api/v1/projects': problem(403, 'Forbidden') }), ['read', 'configure']);
   const { target, client } = mountWithState(MCPServersPage);
   await eventually(() => {
@@ -284,15 +503,16 @@ it('offers projects that loaded before the new server form opened', async () => 
   await eventually(() =>
     expect([...target.querySelectorAll('option')].map((option) => option.textContent?.trim())).toContain('Project')
   );
+  expect(target.textContent).not.toContain('Certified tools');
+  expect(target.textContent).not.toContain('Live catalog review');
 });
 
-it('opens the edit drawer immediately with loading and retryable error states when detail fails', async () => {
+it('shows loading and retryable error states on the server detail page when detail fails', async () => {
   const firstLoad = Promise.withResolvers<Response>();
   let attempts = 0;
   serve(
     routes({
       ...managerMembership,
-      'GET /api/v1/mcp-servers': { items: [server] },
       'GET /api/v1/mcp-servers/server': () => {
         attempts += 1;
         return attempts === 1 ? firstLoad.promise : json(server);
@@ -300,50 +520,43 @@ it('opens the edit drawer immediately with loading and retryable error states wh
     }),
     ['read', 'configure']
   );
-  const { target } = mountWithState(MCPServersPage, undefined, { attach: true });
+  const { target } = mountWithState(MCPServerDetailPage, { serverId: server.id }, { attach: true });
 
-  await eventually(() => expect(findButton(target, 'Edit')).toBeDefined());
-  findButton(target, 'Edit')?.click();
-  flushSync();
-
-  const dialog = target.querySelector<HTMLDialogElement>('dialog');
-  expect(dialog?.open).toBe(true);
-  expect(dialog?.textContent).toContain('Loading server…');
-  expect(dialog?.textContent).toContain(server.name);
+  expect(target.textContent).toContain('Loading server…');
 
   firstLoad.resolve(problem(503, 'Server detail unavailable'));
   await eventually(() =>
-    expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain('Server detail unavailable')
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('Server detail unavailable')
   );
 
-  const retry = findButton(dialog!, 'Retry');
+  const retry = findButton(target, 'Retry');
   expect(retry).toBeDefined();
   retry?.click();
   flushSync();
 
-  await eventually(() => expect(findControl(dialog!, 'Name').value).toBe('Original'));
-  expect(dialog?.querySelector('[role="alert"]')).toBeNull();
+  await eventually(() => expect(findControl(target, 'Name').value).toBe('Original'));
+  expect(target.querySelector('[role="alert"]')).toBeNull();
 });
 
-it('blocks Close and Escape on the side drawer while MCPServerEditor save is in flight', async () => {
+it('blocks Close and Escape on the New server side drawer while MCPServerEditor save is in flight', async () => {
   const pendingSave = Promise.withResolvers<Response>();
   serve(
     routes({
       ...managerMembership,
-      'GET /api/v1/mcp-servers': () => ({ items: [server] }),
-      'GET /api/v1/mcp-servers/server': () => server,
-      'PUT /api/v1/mcp-servers/server': () => pendingSave.promise
+      'GET /api/v1/mcp-servers': () => ({ items: [] }),
+      'POST /api/v1/mcp-servers': () => pendingSave.promise
     }),
     ['read', 'configure']
   );
 
   const { target } = mountWithState(MCPServersPage, {}, { attach: true });
-  await eventually(() => expect(findButton(target, 'Edit')).toBeDefined());
-  findButton(target, 'Edit')!.click();
+  await eventually(() => expect(findButton(target, 'New server')?.disabled).toBe(false));
+  findButton(target, 'New server')!.click();
   flushSync();
 
-  const name = await eventually(() => findControl(target, 'Name'));
-  setFieldValue(name, 'Updated server');
+  setFieldValue(findControl(target, 'Name'), 'Created server');
+  setFieldValue(findControl(target, 'Project', HTMLSelectElement), 'project');
+  setFieldValue(findControl(target, 'Endpoint'), 'https://tools.example.test/mcp');
   submitForm(target);
 
   const dialog = target.querySelector('dialog')!;
@@ -361,11 +574,11 @@ it('blocks Close and Escape on the side drawer while MCPServerEditor save is in 
   expect(closeButton.disabled).toBe(true);
 
   // Resolving save closes the drawer cleanly
-  pendingSave.resolve(json({ ...server, name: 'Updated server', etag: 'after' }));
+  pendingSave.resolve(json({ ...server, name: 'Created server', etag: 'after' }));
   await eventually(() => expect(target.querySelector('dialog')).toBeNull());
 });
 
-it('browses certified tools, validates arguments dry-run, and confirms live execution', async () => {
+it('browses certified tools, validates arguments dry-run, and confirms live execution without raw isError badges', async () => {
   const testedServer: MCPServer = mcpServer({
     name: 'Docs Server',
     catalog: {
@@ -389,10 +602,10 @@ it('browses certified tools, validates arguments dry-run, and confirms live exec
     }
   });
   const calls = vi.fn<(body: unknown) => unknown>();
+  currentUrl.href = `${baseUrl}?tab=tools`;
   serve(
     routes({
       ...managerMembership,
-      'GET /api/v1/mcp-servers': () => ({ items: [testedServer] }),
       'GET /api/v1/mcp-servers/server': () => testedServer,
       'POST /api/v1/mcp-servers/server/tool-tests': async (request) => {
         const body = await request.json();
@@ -433,10 +646,7 @@ it('browses certified tools, validates arguments dry-run, and confirms live exec
     ['read', 'configure']
   );
 
-  const { target } = mountWithState(MCPServersPage, {}, { attach: true });
-  await eventually(() => expect(findButton(target, 'Edit')).toBeDefined());
-  findButton(target, 'Edit')!.click();
-  flushSync();
+  const { target } = mountWithState(MCPServerDetailPage, { serverId: testedServer.id }, { attach: true });
 
   // Structured tool list is visible and searchable
   await eventually(() => expect(target.textContent).toContain('search_docs'));
@@ -469,7 +679,7 @@ it('browses certified tools, validates arguments dry-run, and confirms live exec
     expect(statuses).toContain('Schema validation failed with 1 error.');
   });
 
-  // Live test requires explicit confirmation and renders structured output
+  // Live test requires explicit confirmation and renders structured output with plain-language badges
   setFieldValue(argsEditor, '{"query": "oauth"}');
   findButton(target, 'Run live test')!.click();
   flushSync();
@@ -479,8 +689,11 @@ it('browses certified tools, validates arguments dry-run, and confirms live exec
   flushSync();
 
   await eventually(() => expect(target.textContent).toContain('Found 3 matching docs'));
+  expect(target.textContent).toContain('Succeeded');
+  expect(target.textContent).toContain('Live call');
   expect(target.textContent).toContain('84 ms');
-  expect(target.textContent).toContain('isError: false');
+  expect(target.textContent).not.toContain('isError: false');
+  expect(target.textContent).not.toContain('isError: true');
   expect(target.textContent).toContain('"count": 3');
   await eventually(() => {
     const statuses = [...target.querySelectorAll('.tester-form [role="status"]')].map((el) => el.textContent?.trim());
@@ -506,10 +719,10 @@ it('announces validation pass and tool errors politely without duplicating Callo
     }
   });
   let outcome: 'valid' | 'tool_error' | 'upstream_error' = 'valid';
+  currentUrl.href = `${baseUrl}?tab=tools`;
   serve(
     routes({
       ...managerMembership,
-      'GET /api/v1/mcp-servers': () => ({ items: [testedServer] }),
       'GET /api/v1/mcp-servers/server': () => testedServer,
       'POST /api/v1/mcp-servers/server/tool-tests': async (request) => {
         const body = await request.json();
@@ -566,10 +779,7 @@ it('announces validation pass and tool errors politely without duplicating Callo
     ['read', 'configure']
   );
 
-  const { target } = mountWithState(MCPServersPage, {}, { attach: true });
-  await eventually(() => expect(findButton(target, 'Edit')).toBeDefined());
-  findButton(target, 'Edit')!.click();
-  flushSync();
+  const { target } = mountWithState(MCPServerDetailPage, { serverId: testedServer.id }, { attach: true });
 
   await eventually(() => expect(findButton(target, 'Inspect search_docs')).toBeDefined());
   findButton(target, 'Inspect search_docs')!.click();
@@ -590,6 +800,8 @@ it('announces validation pass and tool errors politely without duplicating Callo
   findButton(target, 'Confirm live test')!.click();
   flushSync();
   await eventually(() => expect(statusRegion?.textContent).toBe('Tool search_docs returned an error in 42 ms.'));
+  expect(target.textContent).toContain('Tool returned error');
+  expect(target.textContent).not.toContain('isError: true');
 
   outcome = 'upstream_error';
   findButton(target, 'Run live test')!.click();
@@ -611,19 +823,10 @@ it('allows read-only users to browse certified tools without invoking tests', as
       tools: [{ name: 'lookup', description: 'Lookup record', input_schema: { type: 'object', properties: {} } }]
     }
   });
-  serve(
-    routes({
-      ...managerMembership,
-      'GET /api/v1/mcp-servers': () => ({ items: [catalogServer] }),
-      'GET /api/v1/mcp-servers/server': () => catalogServer
-    }),
-    ['read']
-  );
+  currentUrl.href = `${baseUrl}?tab=tools`;
+  serve(routes({ ...managerMembership, 'GET /api/v1/mcp-servers/server': () => catalogServer }), ['read']);
 
-  const { target } = mountWithState(MCPServersPage, {}, { attach: true });
-  await eventually(() => expect(findButton(target, 'View')).toBeDefined());
-  findButton(target, 'View')!.click();
-  flushSync();
+  const { target } = mountWithState(MCPServerDetailPage, { serverId: catalogServer.id }, { attach: true });
 
   await eventually(() => expect(target.textContent).toContain('lookup'));
   findButton(target, 'Inspect lookup')!.click();
@@ -649,19 +852,10 @@ it('explains personal grant requirements for OAuth servers and hides live static
       tools: [{ name: 'calendar_list', description: 'List events', input_schema: { type: 'object', properties: {} } }]
     }
   });
-  serve(
-    routes({
-      ...managerMembership,
-      'GET /api/v1/mcp-servers': () => ({ items: [oauthServer] }),
-      'GET /api/v1/mcp-servers/server': () => oauthServer
-    }),
-    ['read', 'configure']
-  );
+  currentUrl.href = `${baseUrl}?tab=tools`;
+  serve(routes({ ...managerMembership, 'GET /api/v1/mcp-servers/server': () => oauthServer }), ['read', 'configure']);
 
-  const { target } = mountWithState(MCPServersPage, {}, { attach: true });
-  await eventually(() => expect(findButton(target, 'Edit')).toBeDefined());
-  findButton(target, 'Edit')!.click();
-  flushSync();
+  const { target } = mountWithState(MCPServerDetailPage, { serverId: oauthServer.id }, { attach: true });
 
   await eventually(() => expect(target.textContent).toContain('calendar_list'));
   findButton(target, 'Inspect calendar_list')!.click();
@@ -769,4 +963,60 @@ it('validates required OpenAPI spec URL on create', () => {
   flushSync();
 
   expect(reportedError(findControl(target, 'OpenAPI spec URL'))).toBe('Enter a full URL.');
+});
+
+it('requires confirmation before revoking a permitted native MCP executable', async () => {
+  const digest = 'fedcba9876543210'.repeat(4);
+  const revocations = vi.fn();
+  let permitted = true;
+  serve(
+    routes({
+      'GET /api/v1/mcp-executables': () => ({
+        enabled: true,
+        items: [{ name: 'fixture-mcp', digest, size_bytes: 1024 }]
+      }),
+      'POST /api/v1/mcp-executables/fixture-mcp/review': () => ({
+        name: 'fixture-mcp',
+        digest,
+        size_bytes: 1024,
+        permitted
+      }),
+      [`DELETE /api/v1/mcp-executables/fixture-mcp/permissions/${digest}`]: () => {
+        revocations();
+        permitted = false;
+        return new Response(null, { status: 204 });
+      }
+    }),
+    ['read', 'configure', 'manage_plugins']
+  );
+
+  const { target } = mountWithState(MCPExecutables, {}, { attach: true });
+  await eventually(() => expect(findButton(target, 'Review MCP executable fixture-mcp')).toBeDefined());
+  findButton(target, 'Review MCP executable fixture-mcp')!.click();
+  flushSync();
+
+  await eventually(() => expect(findButton(target, 'Revoke MCP permission')).toBeDefined());
+  findButton(target, 'Revoke MCP permission')!.click();
+  flushSync();
+
+  // Confirmation dialog opens without calling revoke yet
+  expect(revocations).not.toHaveBeenCalled();
+  await eventually(() => expect(findButton(target, 'Confirm revoke mcp permission')).toBeDefined());
+
+  // Confirming triggers the DELETE request and refreshes state
+  findButton(target, 'Confirm revoke mcp permission')!.click();
+  flushSync();
+  await eventually(() => expect(revocations).toHaveBeenCalledOnce());
+  await eventually(() => expect(findButton(target, 'Permit MCP executable')).toBeDefined());
+});
+
+it('announces catalog preview and restores focus after approval finishes', async () => {
+  const page = renderCatalogApproval(() => json(reviewedServer));
+  await page.click('Preview live catalog');
+  await eventually(() =>
+    expect(page.target.querySelector('.inline-status[role=status]')?.textContent).toContain('Certified revision')
+  );
+  findButton(page.target, 'Approve and certify')!.focus();
+  await page.click('Approve and certify');
+  await eventually(() => expect(document.activeElement).toBe(findButton(page.target, 'Preview live catalog')));
 });

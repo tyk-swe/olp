@@ -16,7 +16,7 @@ Report suspected vulnerabilities privately through the
 | Edge to public listener | Console, management API and inference traffic | The edge terminates TLS. OLP classifies each path's surface (`internal/domain/surface`), admits it from that surface's pool and sets the [perimeter headers](#public-perimeter). Forwarded client addresses are trusted only through `OLP_TRUSTED_PROXY_CIDRS`. `OLP_MANAGEMENT_ALLOWED_CIDRS` optionally restricts management and console clients before admission and authentication. |
 | Private listener | Health probes and metrics | Unauthenticated by design. Bind it to a private interface and restrict it with the chart's NetworkPolicy. |
 | OLP to PostgreSQL | All durable state | Bearer credentials are stored only as digests and other secrets only sealed by the master key ring. See [secrets](#secrets) and [database role separation](#database-role-separation). |
-| OLP to Valkey | Limits, routing hints and accounting events | Carries metadata and never credentials or content. Installations sharing one Valkey stay isolated by namespace. |
+| OLP to coordination Valkey | Limits, routing hints and accounting events | Carries metadata and never credentials or content. Installations sharing one Valkey stay isolated by namespace. The optional [response cache](#response-cache-content) uses a separate instance. |
 | OLP to providers | Inference and management calls | [Provider egress](#egress) validates destinations according to the configured policy. OLP scrubs applied credentials from provider errors. |
 | OLP to identity provider | OIDC discovery, tokens and keys, plus declared SAML metadata | [Identity egress](#egress) shares the provider policy and its exceptions. |
 | Operator to CLI | [Remote administration](../operate/automation.md), recovery, key rotation and `doctor` | Use a scoped management token and HTTPS for remote commands. Local maintenance needs database access and the relevant installation secrets. |
@@ -27,7 +27,7 @@ Report suspected vulnerabilities privately through the
 | --- | --- | --- | --- |
 | Member | The `__Host-olp_session` cookie, with a CSRF proof on unsafe methods and an allowed `Origin` | `access.Server.Authenticate` | The management operations of its role within its [access scope](#project-boundaries) |
 | Management token | `Authorization: Bearer olpm_...` | `access.Server.Authenticate` | Its delegated operations that its creator can still perform |
-| API key | The location its SDK uses, described in [gateway keys](#gateway-keys) | `gateway/ingress/credentials.go` | Inference and model reads on its permitted routes within one project boundary |
+| API key | The location its SDK uses, described in [gateway keys](#gateway-keys) | `gateway/ingress/credentials.go` and surface-specific handlers | [Consumer scopes](../use/access.md#api-key-scopes-policies-and-task-capabilities) control inference, model reads, guardrails, tools, agents, trace ingestion and delegation within the key’s resource grants |
 | Bootstrap token | `X-OLP-Setup-Token` | `accountService.setup` in `internal/identity/identity.go` | Creating the first owner, once |
 
 ## Management authorization
@@ -51,6 +51,7 @@ current.
 | --- | --- | --- | --- | --- | --- | --- |
 | `read` | yes | yes | yes | yes |  | yes |
 | `usage` | yes | yes | yes | yes |  | yes |
+| `read_payloads` | yes | yes | yes |  |  | yes |
 | `keys` | yes | yes | yes |  |  | yes |
 | `playground` | yes | yes | yes |  |  | yes |
 | `configure` | yes | yes |  |  |  | yes |
@@ -58,6 +59,7 @@ current.
 | `access_read` | yes | yes |  |  | yes | yes |
 | `access` | yes |  |  |  | yes | yes |
 | `self` | yes | yes | yes | yes |  |  |
+| `self_keys` | yes | yes | yes | yes |  |  |
 | `manage_sessions` | yes |  |  |  | yes |  |
 | `manage_tokens` | yes |  |  |  | yes |  |
 | `manage_projects` | yes |  |  |  | yes | yes |
@@ -65,6 +67,10 @@ current.
 | `manage_plugins` | yes |  |  |  | yes |  |
 | `manage_organization` | yes | yes | yes |  |  | yes |
 <!-- /operations -->
+
+`self_keys` lets signed-in members manage their own [personal API keys](../use/access.md#personal-api-keys)
+within their project access. Creation and editing also require the project's
+self-service policy to be enabled.
 
 `internal/access/testdata/authorization.golden.json` records which caller
 archetypes the management authorization policy admits for every route, including
@@ -122,6 +128,7 @@ reauthorize every five seconds.
 | Surface | Where the key is read |
 | --- | --- |
 | OpenAI and native routes | `Authorization: Bearer`, then `Api-Key`. Paths under `/v1/` also accept `X-Api-Key` when `Authorization` is absent and `Api-Key` is empty. |
+| OTLP traces (`POST /v1/traces`) | `Authorization: Bearer`, otherwise `X-Api-Key`. Requires a project key with `traces_write`. |
 | Anthropic | `Authorization: Bearer`, otherwise `X-Api-Key` |
 | Gemini | `Authorization: Bearer`, otherwise `X-Goog-Api-Key`, otherwise the `key` query parameter |
 | Bedrock | `X-OLP-API-Key`, otherwise a non-SigV4 bearer token, because OLP never verifies AWS signatures |
@@ -358,8 +365,12 @@ An installation owner must enable [payload capture](../operate/observability.md#
 Delivery to the configured sink uses a bounded memory queue. Empty redactor
 lists allow unredacted delivery. Configured redactors fail closed.
 A policy can separately opt in to storing redacted payloads in PostgreSQL
-for up to 30 days. This makes the retained content available through JSONL
-exports to callers with usage access to the corresponding requests.
+for up to 30 days. Individual reads through
+`GET /api/v1/requests/{request_id}/payload` require `read_payloads` and record
+`request.payload.read` on success. Full-text search also requires
+`read_payloads` in addition to `usage`. Review both permissions before
+enabling local retention. JSONL exports can include retained content for
+callers with `usage` alone within their project scope.
 Capture excludes payloads from Valkey, logs and spans.
 
 Provider authentication may reach cloud metadata endpoints to obtain workload
