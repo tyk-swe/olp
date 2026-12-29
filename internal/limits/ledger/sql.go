@@ -19,7 +19,7 @@ func buildCostDeltaSQL(s storage, totalMetaCTE string) string {
 	totalProjection := ""
 	if withTotal {
 		metaClause = "\n " + totalMetaCTE + ","
-		totalDeltaClause = "\n  UNION ALL\n  SELECT 'total'::text,total_id,$2::text::numeric,0::bigint,$4::text::numeric,0::bigint FROM total_meta WHERE has_total"
+		totalDeltaClause = "\n  UNION ALL\n  SELECT 'total'::text,total_id,CASE WHEN $6 >= total_start THEN $2::text::numeric ELSE 0 END,0::bigint,CASE WHEN $6 >= total_start THEN $4::text::numeric ELSE 0 END,0::bigint FROM total_meta WHERE has_total"
 		insertSelect = `-- Late delivery still returns balances so the request's reservation can be released.
  SELECT $1::uuid,window_kind,window_id,
   CASE WHEN before_reset THEN 0 ELSE accrued END,
@@ -119,20 +119,10 @@ func endUserCustomWindowFromSQL(atParam string) string {
  LEFT JOIN olp.projects p ON p.id = COALESCE(a.project_id, k.project_id)
  LEFT JOIN olp.project_end_users eu ON eu.project_id = a.project_id AND eu.end_user_digest = a.end_user_digest
  CROSS JOIN LATERAL (
-  SELECT CASE
-   WHEN a.api_key_id IS NOT NULL THEN k.policy->'end_user_policy'
-   ELSE p.end_user_policy
-  END AS ep
- ) src
- CROSS JOIN LATERAL (
-  SELECT CASE
-   WHEN eu.limit_template IS NOT NULL OR eu.limits ?| ARRAY['requests_per_minute','tokens_per_minute','max_concurrency','daily_cost_limit','weekly_cost_limit','monthly_cost_limit','total_cost_limit']
-   THEN olp.effective_limits(eu.limits, p.limit_templates->eu.limit_template)
-   ELSE olp.effective_limits(
-    COALESCE(src.ep->'overrides'->a.end_user_digest, src.ep->'defaults'),
-    p.limit_templates->(src.ep->>'limit_template')
-   )
-  END AS lim
+  SELECT olp.end_user_limits(
+   CASE WHEN a.api_key_id IS NOT NULL THEN k.policy->'end_user_policy' ELSE p.end_user_policy END,
+   a.end_user_digest, p.limit_templates, eu.limit_template, eu.limits
+  ) AS lim
  ) cfg
  LEFT JOIN LATERAL olp.custom_budget_window(
   COALESCE(GREATEST(a.spend_reset_at, a.total_anchor_at), a.created_at),
@@ -327,7 +317,7 @@ func reconcileRolloverCTEs(withTotal bool) string {
  DELETE FROM olp.budget_window_rollovers r
  USING accounts a
  WHERE r.owner_id=a.id AND (
-  (r.window_kind='day' AND r.window_id < (SELECT prev_daily_id FROM prev_calendar))
+  NOT a.rollover_enabled OR (r.window_kind='day' AND r.window_id < (SELECT prev_daily_id FROM prev_calendar))
   OR (r.window_kind='week' AND r.window_id < (SELECT prev_weekly_id FROM prev_calendar))
   OR (r.window_kind='month' AND r.window_id < (SELECT prev_monthly_id FROM prev_calendar))%[7]s
  ) RETURNING 1
@@ -448,14 +438,14 @@ func keyReconciliationHead(scoped bool) string {
          k.spend_reset_at,
          (k.effective_limits->>'total_cost_limit' IS NOT NULL) AS has_total,
          cw.window_id AS total_id, cw.start_at AS total_start, cw.end_at AS total_end,
-         (k.effective_limits->>'total_cost_limit' IS NOT NULL AND k.effective_limits->>'budget_duration' IS NOT NULL AND cw.window_id > 0) AS has_prev_total,
+          (pcw.window_id IS NOT NULL) AS has_prev_total,
          pcw.window_id AS prev_total_id, pcw.start_at AS prev_total_start, pcw.end_at AS prev_total_end
   ` + keyCustomWindowFromSQL("$1") + `
   LEFT JOIN LATERAL olp.custom_budget_window(
     COALESCE(k.spend_reset_at, k.created_at),
     olp.parse_budget_duration_secs(k.effective_limits->>'budget_duration'),
     cw.start_at - interval '1 second'
-  ) pcw ON (k.effective_limits->>'total_cost_limit' IS NOT NULL AND k.effective_limits->>'budget_duration' IS NOT NULL AND cw.window_id > 0)
+  ) pcw ON (k.effective_limits->>'total_cost_limit' IS NOT NULL AND k.effective_limits->>'budget_duration' IS NOT NULL AND pcw.window_id < cw.window_id)
   WHERE k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > $1::timestamptz)` + scopeClause + `
 ), usage AS (
   SELECT a.id, fact.observed_at,
@@ -496,14 +486,14 @@ var reconciliationGroupSnapshotsSQL = reconcileCostWindowsSQL(groupWindows, fals
         cw.window_id AS total_id, cw.start_at AS total_start, cw.end_at AS total_end,
         g.created_at, el.effective_limits AS rollover_cfg,
         (COALESCE((el.effective_limits->>'rollover_overspend')::boolean,false) OR el.effective_limits->>'rollover_unused_cap' IS NOT NULL) AS rollover_enabled,
-        (el.effective_limits->>'budget_duration' IS NOT NULL AND cw.window_id > 0) AS has_prev_total,
+         (pcw.window_id IS NOT NULL) AS has_prev_total,
         pcw.window_id AS prev_total_id, pcw.start_at AS prev_total_start, pcw.end_at AS prev_total_end
  `+groupCustomWindowFromSQL("$1")+`
  LEFT JOIN LATERAL olp.custom_budget_window(
   COALESCE(GREATEST(g.spend_reset_at, g.total_anchor_at), g.created_at),
   olp.parse_budget_duration_secs(el.effective_limits->>'budget_duration'),
   cw.start_at - interval '1 second'
- ) pcw ON (el.effective_limits->>'budget_duration' IS NOT NULL AND cw.window_id > 0)
+ ) pcw ON (el.effective_limits->>'budget_duration' IS NOT NULL AND pcw.window_id < cw.window_id)
  WHERE $1::timestamptz IS NOT NULL AND g.retired_at IS NULL
    AND (el.effective_limits->>'daily_cost_limit' IS NOT NULL OR el.effective_limits->>'monthly_cost_limit' IS NOT NULL OR el.effective_limits->>'weekly_cost_limit' IS NOT NULL OR el.effective_limits->>'total_cost_limit' IS NOT NULL)
 ), usage AS (
@@ -566,14 +556,14 @@ var aggregateSnapshotsSQL = reconcileCostWindowsSQL(aggregateWindows, true, true
         COALESCE(a.spend_reset_at, k.spend_reset_at) AS spend_reset_at,
         (cfg.lim->>'total_cost_limit' IS NOT NULL) AS has_total,
         cw.window_id AS total_id, cw.start_at AS total_start, cw.end_at AS total_end,
-        (cfg.lim->>'total_cost_limit' IS NOT NULL AND cfg.lim->>'budget_duration' IS NOT NULL AND cw.window_id > 0) AS has_prev_total,
+         (pcw.window_id IS NOT NULL) AS has_prev_total,
         pcw.window_id AS prev_total_id, pcw.start_at AS prev_total_start, pcw.end_at AS prev_total_end
  `+aggregateCustomWindowFromSQL("$1")+`
  LEFT JOIN LATERAL olp.custom_budget_window(
   COALESCE(GREATEST(a.spend_reset_at, k.spend_reset_at, a.total_anchor_at),a.created_at),
   olp.parse_budget_duration_secs(cfg.lim->>'budget_duration'),
   cw.start_at - interval '1 second'
- ) pcw ON (cfg.lim->>'total_cost_limit' IS NOT NULL AND cfg.lim->>'budget_duration' IS NOT NULL AND cw.window_id > 0)
+ ) pcw ON (cfg.lim->>'total_cost_limit' IS NOT NULL AND cfg.lim->>'budget_duration' IS NOT NULL AND pcw.window_id < cw.window_id)
  WHERE $1::timestamptz IS NOT NULL AND ($2::uuid IS NULL OR a.id=$2::uuid)
 ), attempts AS MATERIALIZED (
  SELECT f.api_key_id,f.provider_id,f.route_slug,f.upstream_model,f.attribution,f.delegation_pair_digest,f.observed_at,
@@ -639,14 +629,14 @@ var endUserSnapshotsSQL = reconcileCostWindowsSQL(endUserWindows, true, true, `a
         cw.window_id AS total_id, cw.start_at AS total_start, cw.end_at AS total_end,
         a.created_at, cfg.lim AS rollover_cfg,
         (COALESCE((cfg.lim->>'rollover_overspend')::boolean,false) OR cfg.lim->>'rollover_unused_cap' IS NOT NULL) AS rollover_enabled,
-        (cfg.lim->>'budget_duration' IS NOT NULL AND cw.window_id > 0) AS has_prev_total,
+         (pcw.window_id IS NOT NULL) AS has_prev_total,
         pcw.window_id AS prev_total_id, pcw.start_at AS prev_total_start, pcw.end_at AS prev_total_end
  `+endUserCustomWindowFromSQL("$1")+`
  LEFT JOIN LATERAL olp.custom_budget_window(
   COALESCE(GREATEST(a.spend_reset_at, a.total_anchor_at), a.created_at),
   olp.parse_budget_duration_secs(cfg.lim->>'budget_duration'),
   cw.start_at - interval '1 second'
- ) pcw ON (cfg.lim->>'budget_duration' IS NOT NULL AND cw.window_id > 0)
+ ) pcw ON (cfg.lim->>'budget_duration' IS NOT NULL AND pcw.window_id < cw.window_id)
  WHERE $1::timestamptz IS NOT NULL AND ($2::uuid IS NULL OR a.id=$2::uuid)
 ), usage AS (
  SELECT a.id,f.observed_at,(COALESCE(f.estimated_cost,0)+f.cache_budget_cost)::numeric AS cost,

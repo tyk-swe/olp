@@ -60,9 +60,8 @@ const rollupSQL = `WITH candidates AS (
                 COALESCE(k.policy->'end_user_policy'->'overrides'->e.end_user_digest,k.policy->'end_user_policy'->'defaults'),
                 proj.limit_templates->(k.policy->'end_user_policy'->>'limit_template')) END),
             (eu_proj.spend_reset_at,eu_proj.total_anchor_at,eu_proj.created_at,
-              CASE WHEN eu_proj.id IS NULL THEN NULL ELSE olp.effective_limits(
-                COALESCE(proj.end_user_policy->'overrides'->e.end_user_digest,proj.end_user_policy->'defaults'),
-                proj.limit_templates->(proj.end_user_policy->>'limit_template')) END)
+              CASE WHEN eu_proj.id IS NULL THEN NULL ELSE olp.end_user_limits(
+                proj.end_user_policy,e.end_user_digest,proj.limit_templates,eu.limit_template,eu.limits) END)
           ) AS fixed(reset_at,anchor_at,created_at,cfg)
           UNION ALL
           SELECT attr_acc.spend_reset_at,attr_acc.total_anchor_at,attr_acc.created_at,
@@ -88,6 +87,7 @@ const rollupSQL = `WITH candidates AS (
       LEFT JOIN olp.aggregate_budget_accounts org_acc ON org_acc.organization_id=org.id
       LEFT JOIN olp.aggregate_budget_accounts proj_acc ON proj_acc.project_id=proj.id AND proj_acc.attribution_key IS NULL
       LEFT JOIN olp.end_user_accounts eu_key ON eu_key.api_key_id=k.id AND eu_key.end_user_digest=e.end_user_digest AND NOT e.budget_exempt
+      LEFT JOIN olp.project_end_users eu ON eu.project_id=proj.id AND eu.end_user_digest=e.end_user_digest AND NOT e.budget_exempt
       LEFT JOIN olp.end_user_accounts eu_proj ON eu_proj.project_id=proj.id AND eu_proj.end_user_digest=e.end_user_digest AND NOT e.budget_exempt
     ), rolled AS (
       INSERT INTO olp.attempt_usage_hourly

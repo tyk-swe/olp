@@ -23,6 +23,8 @@ func retireBudgetGroup(ctx context.Context, tx pgx.Tx, id string) error {
 	}
 	_, err := tx.Exec(ctx, `UPDATE olp.budget_groups SET retired_at=now(),updated_at=now(),etag=$2,
  limit_template=NULL,requests_per_minute=NULL,tokens_per_minute=NULL,max_concurrency=NULL,
- daily_cost_limit=NULL,weekly_cost_limit=NULL,monthly_cost_limit=NULL,total_cost_limit=NULL,budget_duration=NULL WHERE id=$1`, id, ids.New())
+ daily_cost_limit=NULL,weekly_cost_limit=NULL,monthly_cost_limit=NULL,total_cost_limit=NULL,budget_duration=NULL,
+ enforcement_mode='hard',throttle_percent=NULL,throttle_requests_per_minute=NULL,throttle_tokens_per_minute=NULL,
+ rollover_overspend=false,rollover_unused_cap=NULL WHERE id=$1`, id, ids.New())
 	return err
 }

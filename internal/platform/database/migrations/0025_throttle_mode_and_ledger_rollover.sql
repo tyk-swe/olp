@@ -22,14 +22,37 @@ CREATE OR REPLACE FUNCTION olp.effective_limits(local_limits jsonb, template_lim
  'weekly_cost_limit',LEAST((local_limits->>'weekly_cost_limit')::numeric,(template_limits->>'weekly_cost_limit')::numeric)::text,
  'monthly_cost_limit',LEAST((local_limits->>'monthly_cost_limit')::numeric,(template_limits->>'monthly_cost_limit')::numeric)::text,
  'total_cost_limit',LEAST((local_limits->>'total_cost_limit')::numeric,(template_limits->>'total_cost_limit')::numeric)::text,
- 'budget_duration',COALESCE(local_limits->>'budget_duration',template_limits->>'budget_duration'),
+ 'budget_duration',CASE
+   WHEN local_limits->>'total_cost_limit' IS NULL THEN template_limits->>'budget_duration'
+   WHEN template_limits->>'total_cost_limit' IS NULL THEN local_limits->>'budget_duration'
+   WHEN local_limits->>'budget_duration' IS NULL OR template_limits->>'budget_duration' IS NULL THEN NULL
+   WHEN olp.parse_budget_duration_secs(template_limits->>'budget_duration') > olp.parse_budget_duration_secs(local_limits->>'budget_duration')
+    THEN template_limits->>'budget_duration'
+   ELSE local_limits->>'budget_duration' END,
  'cost_basis',COALESCE(NULLIF(local_limits->>'cost_basis',''),NULLIF(template_limits->>'cost_basis',''),'cost'),
  'enforcement_mode',COALESCE(NULLIF(local_limits->>'enforcement_mode',''),NULLIF(template_limits->>'enforcement_mode',''),'hard'),
- 'throttle_percent',COALESCE((local_limits->>'throttle_percent')::int,(template_limits->>'throttle_percent')::int),
- 'throttle_requests_per_minute',LEAST((local_limits->>'throttle_requests_per_minute')::bigint,(template_limits->>'throttle_requests_per_minute')::bigint),
- 'throttle_tokens_per_minute',LEAST((local_limits->>'throttle_tokens_per_minute')::bigint,(template_limits->>'throttle_tokens_per_minute')::bigint),
+ 'throttle_percent',CASE WHEN COALESCE(NULLIF(local_limits->>'enforcement_mode',''),template_limits->>'enforcement_mode')='throttle'
+  THEN LEAST((local_limits->>'throttle_percent')::int,(template_limits->>'throttle_percent')::int) END,
+ 'throttle_requests_per_minute',CASE WHEN COALESCE(NULLIF(local_limits->>'enforcement_mode',''),template_limits->>'enforcement_mode')='throttle'
+  THEN LEAST((local_limits->>'throttle_requests_per_minute')::bigint,(template_limits->>'throttle_requests_per_minute')::bigint) END,
+ 'throttle_tokens_per_minute',CASE WHEN COALESCE(NULLIF(local_limits->>'enforcement_mode',''),template_limits->>'enforcement_mode')='throttle'
+  THEN LEAST((local_limits->>'throttle_tokens_per_minute')::bigint,(template_limits->>'throttle_tokens_per_minute')::bigint) END,
  'rollover_overspend',(COALESCE((local_limits->>'rollover_overspend')::boolean,false) OR COALESCE((template_limits->>'rollover_overspend')::boolean,false)),
  'rollover_unused_cap',LEAST((local_limits->>'rollover_unused_cap')::numeric,(template_limits->>'rollover_unused_cap')::numeric)::text);
+$$;
+
+-- Keep registry precedence identical for live deltas, reconciliation and
+-- retention. An entry that only blocks a user does not replace their policy.
+CREATE FUNCTION olp.end_user_limits(policy jsonb, digest text, templates jsonb, tier text, custom jsonb)
+RETURNS jsonb LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+ SELECT CASE
+  WHEN tier IS NOT NULL OR jsonb_strip_nulls(custom) ?| ARRAY[
+    'requests_per_minute','tokens_per_minute','max_concurrency',
+    'daily_cost_limit','weekly_cost_limit','monthly_cost_limit','total_cost_limit'
+  ] THEN olp.effective_limits(custom, templates->tier)
+  ELSE olp.effective_limits(COALESCE(policy->'overrides'->digest, policy->'defaults'),
+                            templates->(policy->>'limit_template'))
+ END;
 $$;
 
 CREATE OR REPLACE VIEW olp.budget_groups_with_limits AS
@@ -134,7 +157,12 @@ DECLARE
   total_detail jsonb;
   total_cap numeric;
   total_eff numeric;
+  duration_secs bigint;
+  -- Aggregate reports read live usage. Key and group balances already
+  -- include the ledger's opening debt in the materialized window.
+  live_aggregate boolean;
 BEGIN
+ live_aggregate := EXISTS(SELECT 1 FROM olp.aggregate_budget_accounts WHERE id=owner);
  FOR kind,field IN SELECT * FROM (VALUES('day','daily'),('week','weekly'),('month','monthly')) v(k,f) LOOP
   cap:=(effective->>(field||'_cost_limit'))::numeric;
   SELECT window_id INTO win FROM olp.budget_window(kind,now());
@@ -151,6 +179,9 @@ BEGIN
    'temporary_increase',extra::text,
    'increase_expires_at',expiry,
    'rollover_adjustment',(r_credit - r_debt)::text);
+  IF live_aggregate AND r_debt > 0 THEN
+   detail := detail || jsonb_build_object('accrued', ((detail->>'accrued')::numeric + r_debt)::text);
+  END IF;
   IF detail ? 'remaining' THEN
    detail:=detail||jsonb_build_object('remaining',CASE WHEN cap IS NULL THEN NULL ELSE GREATEST(eff_cap-(detail->>'accrued')::numeric,0)::text END);
   END IF;
@@ -163,7 +194,27 @@ BEGIN
  IF budget ? 'total' AND jsonb_typeof(budget->'total') = 'object' THEN
   total_detail := budget->'total';
   total_cap := (effective->>'total_cost_limit')::numeric;
-  total_eff := COALESCE((total_detail->>'effective_limit')::numeric, total_cap);
+  duration_secs := olp.parse_budget_duration_secs(effective->>'budget_duration');
+  r_debt := 0;
+  r_credit := 0;
+  IF duration_secs IS NOT NULL THEN
+   win := floor(extract(epoch FROM (total_detail->>'window_ends_at')::timestamptz))::bigint - duration_secs;
+   SELECT rw.rollover_debt,rw.rollover_credit INTO r_debt,r_credit
+    FROM olp.budget_window_rollovers rw
+    WHERE rw.owner_id=owner AND rw.window_kind='total' AND rw.window_id=win;
+   r_debt := COALESCE(r_debt, 0);
+   r_credit := COALESCE(r_credit, 0);
+  END IF;
+  total_eff := total_cap + r_credit;
+  IF live_aggregate AND r_debt > 0 THEN
+   total_detail := total_detail || jsonb_build_object('accrued', ((total_detail->>'accrued')::numeric + r_debt)::text);
+  END IF;
+  total_detail := total_detail || jsonb_build_object(
+   'effective_limit',total_eff::text,'rollover_adjustment',(r_credit-r_debt)::text);
+  IF total_detail ? 'remaining' THEN
+   total_detail := total_detail || jsonb_build_object('remaining',GREATEST(total_eff-(total_detail->>'accrued')::numeric,0)::text);
+  END IF;
+  budget := jsonb_set(budget, ARRAY['total'], total_detail);
   IF total_eff IS NOT NULL AND (total_detail->>'accrued')::numeric >= total_eff THEN
    exhausted := true;
   END IF;

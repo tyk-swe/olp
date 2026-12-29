@@ -133,7 +133,7 @@ func TestCostDeltaSQLParity(t *testing.T) {
 					"total_meta AS MATERIALIZED (",
 					"CASE WHEN before_reset THEN 0 ELSE accrued END,",
 					"FROM deltas CROSS JOIN total_meta",
-					"SELECT 'total'::text,total_id,$2::text::numeric,0::bigint,$4::text::numeric,0::bigint FROM total_meta WHERE has_total",
+					"SELECT 'total'::text,total_id,CASE WHEN $6 >= total_start THEN $2::text::numeric ELSE 0 END",
 					"olp.custom_budget_window(",
 					"$6::timestamptz",
 				} {

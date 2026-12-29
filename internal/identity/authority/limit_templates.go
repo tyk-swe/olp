@@ -6,6 +6,7 @@ import (
 	"math/big"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/limits"
 )
 
 // LimitTemplates supplies independent ceilings at each referencing boundary.
@@ -64,7 +65,11 @@ func intersectLimits(a, b AdmissionLimits) AdmissionLimits {
 	if a.EnforcementMode == "" {
 		a.EnforcementMode = b.EnforcementMode
 	}
-	if a.ThrottlePercent == nil {
+	if !a.IsThrottle() {
+		// An explicit local mode overrides a template's throttle mode.
+		a.ThrottlePercent, a.ThrottleRequestsPerMinute, a.ThrottleTokensPerMinute = nil, nil, nil
+		b.ThrottleRequestsPerMinute, b.ThrottleTokensPerMinute = nil, nil
+	} else if a.ThrottlePercent == nil || (b.ThrottlePercent != nil && *b.ThrottlePercent < *a.ThrottlePercent) {
 		a.ThrottlePercent = b.ThrottlePercent
 	}
 	minimum := func(a, b *int64) *int64 {
@@ -88,12 +93,22 @@ func intersectLimits(a, b AdmissionLimits) AdmissionLimits {
 		return a
 	}
 	totalLimit := money(a.TotalCostLimit, b.TotalCostLimit)
+	// A faster reset would let the member exceed a shared ceiling. Use
+	// the longer interval when both limits apply. Lifetime has no reset.
 	budgetDuration := a.BudgetDuration
-	if budgetDuration == nil {
+	switch {
+	case a.TotalCostLimit == nil:
 		budgetDuration = b.BudgetDuration
-	}
-	if totalLimit == nil {
-		budgetDuration = nil
+	case b.TotalCostLimit != nil:
+		if a.BudgetDuration == nil || b.BudgetDuration == nil {
+			budgetDuration = nil
+		} else {
+			local, _ := limits.ParseBudgetDuration(*a.BudgetDuration)
+			template, _ := limits.ParseBudgetDuration(*b.BudgetDuration)
+			if template > local {
+				budgetDuration = b.BudgetDuration
+			}
+		}
 	}
 	return AdmissionLimits{
 		RequestsPerMinute:         minimum(a.RequestsPerMinute, b.RequestsPerMinute),

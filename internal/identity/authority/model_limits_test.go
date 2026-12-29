@@ -87,15 +87,15 @@ func TestTotalBudgetScope(t *testing.T) {
 	// Template daily + local total preserves local total.
 	templates := LimitTemplates{"project": {DailyCostLimit: new("5")}}
 	got, err := templates.Resolve(new("project"), total)
-	if err != nil || got.TotalCostLimit == nil || *got.TotalCostLimit != "20" || got.BudgetDuration == nil || *got.BudgetDuration != "7d" || got.DailyCostLimit == nil || *got.DailyCostLimit != "5" {
+	if err != nil || got.TotalCostLimit == nil || *got.TotalCostLimit != "20" || got.BudgetDuration == nil || *got.BudgetDuration != "30d" || got.DailyCostLimit == nil || *got.DailyCostLimit != "5" {
 		t.Fatalf("binding a daily template changed the key's total budget: %+v, %v", got, err)
 	}
 
-	// Template total + local total: tighter cap wins; local duration takes precedence.
+	// Template total + local total: the tighter cap cannot reset faster than the template.
 	tplWithTotal := LimitTemplates{"shared": {TotalCostLimit: new("15"), BudgetDuration: new("30d")}}
 	got, err = tplWithTotal.Resolve(new("shared"), AdmissionLimits{TotalCostLimit: new("20"), BudgetDuration: new("7d")})
-	if err != nil || got.TotalCostLimit == nil || *got.TotalCostLimit != "15" || got.BudgetDuration == nil || *got.BudgetDuration != "7d" {
-		t.Fatalf("expected tighter total=15 and local duration=7d, got %+v, %v", got, err)
+	if err != nil || got.TotalCostLimit == nil || *got.TotalCostLimit != "15" || got.BudgetDuration == nil || *got.BudgetDuration != "30d" {
+		t.Fatalf("expected tighter total=15 and duration=30d, got %+v, %v", got, err)
 	}
 
 	// Template total + no local total inherits template total and duration.
