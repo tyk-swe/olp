@@ -7,10 +7,9 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
+  import { sinkTestFailureCopy, type SinkTestFailureCopy } from './presentation';
 
   export type TestDeliveryResult = { status: 'delivered' | 'failed'; duration_ms: number; error_code?: string };
-
-  type FailureCopy = { title: string; guidance: string };
 
   let {
     sinkName,
@@ -31,50 +30,6 @@
     note?: string;
     presentation?: 'modal' | 'inline';
   } = $props();
-
-  const failureDetails: Record<string, FailureCopy> = {
-    endpoint: {
-      title: 'Destination URL was rejected',
-      guidance: 'Verify the destination URL and confirm it is permitted by the installation egress policy.'
-    },
-    credential: {
-      title: 'Sink credentials are invalid or incomplete',
-      guidance: 'Check that the configured credential fields or signing secret are valid and complete.'
-    },
-    timeout: {
-      title: 'Destination timed out',
-      guidance: 'The destination did not respond within 15 seconds. Check network latency or firewall rules.'
-    },
-    network: {
-      title: 'Could not reach the destination',
-      guidance: 'Could not connect to the destination. Verify DNS resolution, TLS certificates, and reachability.'
-    },
-    status: {
-      title: 'Destination returned an error response',
-      guidance: 'The destination returned a non-2xx HTTP status. Check authentication headers, path, and intake quotas.'
-    },
-    otlp_response: {
-      title: 'OTLP endpoint returned an unreadable response',
-      guidance: 'The OTLP endpoint returned an unreadable protobuf response. Verify the /v1/logs OTLP URL.'
-    },
-    otlp_rejected: {
-      title: 'OTLP collector rejected the test event',
-      guidance: 'The OTLP collector rejected the test log record. Check collector schema and ingestion rules.'
-    },
-    authentication: {
-      title: 'Cloud storage authentication failed',
-      guidance: 'Cloud storage authentication failed. Verify the configured credentials or workload identity.'
-    },
-    unmapped: {
-      title: 'Test event could not be formatted for this sink',
-      guidance: 'The sink could not map the synthetic test record. Check sink settings and project mappings.'
-    }
-  };
-
-  const fallbackFailure: FailureCopy = {
-    title: 'Test delivery failed',
-    guidance: 'Check the destination URL, credentials, and sink settings, then try again.'
-  };
 
   const id = $props.id();
   const triggerId = `${id}-trigger`;
@@ -138,9 +93,7 @@
     open = false;
   }
 
-  const failure = $derived<FailureCopy>(
-    result?.error_code ? (failureDetails[result.error_code] ?? fallbackFailure) : fallbackFailure
-  );
+  const failure = $derived<SinkTestFailureCopy>(sinkTestFailureCopy(result?.error_code));
 </script>
 
 {#snippet testStatus()}
