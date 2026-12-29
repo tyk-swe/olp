@@ -35,8 +35,8 @@ func (d Delta) validate() error {
 
 var deltaSQL = map[limits.OwnerKind]string{
 	limits.OwnerKey:       keyCostDeltaSQL,
-	limits.OwnerGroup:     costDeltaSQL(groupWindows),
-	limits.OwnerEndUser:   costDeltaSQL(endUserWindows),
+	limits.OwnerGroup:     groupCostDeltaSQL,
+	limits.OwnerEndUser:   endUserCostDeltaSQL,
 	limits.OwnerAggregate: aggregateCostDeltaSQL,
 }
 
@@ -54,10 +54,7 @@ func AddDelta(ctx context.Context, tx pgx.Tx, kind limits.OwnerKind, ownerID str
 	if !ok {
 		return nil, fmt.Errorf("budget owner kind %q keeps no cost windows", kind)
 	}
-	if kind == limits.OwnerKey || kind == limits.OwnerAggregate {
-		return scanPairWithTotal(tx.QueryRow(ctx, query, ownerID, d.Cost, d.Unpriced, d.Charge, d.Uncharged, d.ObservedAt))
-	}
-	return scanPair(tx.QueryRow(ctx, query, ownerID, d.Cost, d.Unpriced, d.Charge, d.Uncharged, d.ObservedAt))
+	return scanPairWithTotal(tx.QueryRow(ctx, query, ownerID, d.Cost, d.Unpriced, d.Charge, d.Uncharged, d.ObservedAt))
 }
 
 func AddEndUserDelta(ctx context.Context, tx pgx.Tx, keyID, digest string, d Delta) ([]limits.Snapshot, error) {
@@ -83,7 +80,7 @@ func addEndUserAccountDelta(ctx context.Context, tx pgx.Tx, accountID string, ke
 		return nil, err
 	}
 	if tag.RowsAffected() > 0 {
-		return scanPair(tx.QueryRow(ctx, endUserSnapshotsSQL, d.ObservedAt, accountID))
+		return scanPairWithTotal(tx.QueryRow(ctx, endUserSnapshotsSQL, d.ObservedAt, accountID))
 	}
 	return AddDelta(ctx, tx, limits.OwnerEndUser, accountID, d)
 }

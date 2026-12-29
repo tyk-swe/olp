@@ -24,6 +24,7 @@ export function budgetInput(form: BudgetForm): Budgets {
       row.value.trim(),
       {
         ...Object.fromEntries(costFields.map(({ key }) => [key, normalizeDecimal(row.limits[key]) || null])),
+        budget_duration: row.limits.budget_duration.trim() || null,
         cost_basis: row.limits.cost_basis === 'charge' ? 'charge' : 'cost'
       }
     ]);

@@ -11,10 +11,6 @@ var (
 	aggregateWindows = storage{"olp.aggregate_cost_windows", "account_id"}
 )
 
-func costDeltaSQL(s storage) string {
-	return buildCostDeltaSQL(s, "")
-}
-
 func buildCostDeltaSQL(s storage, totalMetaCTE string) string {
 	withTotal := totalMetaCTE != ""
 	metaClause := ""
@@ -83,15 +79,58 @@ func keyCustomWindowFromSQL(atParam string) string {
 func aggregateCustomWindowFromSQL(atParam string) string {
 	return fmt.Sprintf(`FROM olp.aggregate_budget_accounts a
  LEFT JOIN olp.api_keys k ON k.id = a.api_key_id
+ LEFT JOIN olp.installation inst ON inst.id = a.installation_id
+ LEFT JOIN olp.organizations org ON org.id = a.organization_id
+ LEFT JOIN olp.projects proj ON proj.id = a.project_id
  CROSS JOIN LATERAL (
   SELECT CASE
    WHEN a.upstream_model IS NOT NULL THEN k.policy->'model_limits'->a.upstream_model
    WHEN a.route_slug IS NOT NULL THEN k.policy->'route_limits'->a.route_slug
+   WHEN a.installation_id IS NOT NULL THEN inst.budget_policy
+   WHEN a.organization_id IS NOT NULL THEN org.budget_policy
+   WHEN a.project_id IS NOT NULL AND a.attribution_key IS NULL THEN proj.budget_policy
+   WHEN a.project_id IS NOT NULL AND a.attribution_key IS NOT NULL THEN proj.attribution_budgets->a.attribution_key->a.attribution_value
    ELSE NULL
   END AS lim
  ) cfg
  LEFT JOIN LATERAL olp.custom_budget_window(
-  COALESCE(a.spend_reset_at, k.spend_reset_at, a.created_at),
+  COALESCE(GREATEST(a.spend_reset_at, k.spend_reset_at, a.total_anchor_at), a.created_at),
+  olp.parse_budget_duration_secs(cfg.lim->>'budget_duration'),
+  %s::timestamptz
+ ) cw ON (cfg.lim->>'total_cost_limit' IS NOT NULL)`, atParam)
+}
+
+func groupCustomWindowFromSQL(atParam string) string {
+	return fmt.Sprintf(`FROM olp.budget_groups g
+ LEFT JOIN olp.projects p ON p.id = g.project_id
+ CROSS JOIN LATERAL (
+  SELECT olp.effective_limits(to_jsonb(g.*), (p.limit_templates -> g.limit_template)) AS effective_limits
+ ) el
+ LEFT JOIN LATERAL olp.custom_budget_window(
+  COALESCE(GREATEST(g.spend_reset_at, g.total_anchor_at), g.created_at),
+  olp.parse_budget_duration_secs(el.effective_limits->>'budget_duration'),
+  %s::timestamptz
+ ) cw ON (el.effective_limits->>'total_cost_limit' IS NOT NULL)`, atParam)
+}
+
+func endUserCustomWindowFromSQL(atParam string) string {
+	return fmt.Sprintf(`FROM olp.end_user_accounts a
+ LEFT JOIN olp.api_keys k ON k.id = a.api_key_id
+ LEFT JOIN olp.projects p ON p.id = COALESCE(a.project_id, k.project_id)
+ CROSS JOIN LATERAL (
+  SELECT CASE
+   WHEN a.api_key_id IS NOT NULL THEN k.policy->'end_user_policy'
+   ELSE p.end_user_policy
+  END AS ep
+ ) src
+ CROSS JOIN LATERAL (
+  SELECT olp.effective_limits(
+   COALESCE(src.ep->'overrides'->a.end_user_digest, src.ep->'defaults'),
+   p.limit_templates->(src.ep->>'limit_template')
+  ) AS lim
+ ) cfg
+ LEFT JOIN LATERAL olp.custom_budget_window(
+  COALESCE(GREATEST(a.spend_reset_at, a.total_anchor_at), a.created_at),
   olp.parse_budget_duration_secs(cfg.lim->>'budget_duration'),
   %s::timestamptz
  ) cw ON (cfg.lim->>'total_cost_limit' IS NOT NULL)`, atParam)
@@ -103,6 +142,22 @@ var keyCostDeltaSQL = buildCostDeltaSQL(keyWindows, `total_meta AS MATERIALIZED 
   cw.window_id AS total_id, cw.start_at AS total_start, cw.end_at AS total_end
  `+keyCustomWindowFromSQL("$6")+`
  WHERE k.id = $1::uuid
+)`)
+
+var groupCostDeltaSQL = buildCostDeltaSQL(groupWindows, `total_meta AS MATERIALIZED (
+ SELECT $6::timestamptz < g.spend_reset_at AS before_reset,
+  (el.effective_limits->>'total_cost_limit' IS NOT NULL) AS has_total,
+  cw.window_id AS total_id, cw.start_at AS total_start, cw.end_at AS total_end
+ `+groupCustomWindowFromSQL("$6")+`
+ WHERE g.id = $1::uuid
+)`)
+
+var endUserCostDeltaSQL = buildCostDeltaSQL(endUserWindows, `total_meta AS MATERIALIZED (
+ SELECT $6::timestamptz < a.spend_reset_at AS before_reset,
+  (cfg.lim->>'total_cost_limit' IS NOT NULL) AS has_total,
+  cw.window_id AS total_id, cw.start_at AS total_start, cw.end_at AS total_end
+ `+endUserCustomWindowFromSQL("$6")+`
+ WHERE a.id = $1::uuid
 )`)
 
 var aggregateCostDeltaSQL = buildCostDeltaSQL(aggregateWindows, `total_meta AS MATERIALIZED (
@@ -269,26 +324,32 @@ func keyReconciliationHead(scoped bool) string {
 var reconciliationSnapshotsSQL = reconcileCostWindowsSQL(keyWindows, false, true, keyReconciliationHead(false))
 var reconciliationKeySnapshotSQL = reconcileCostWindowsSQL(keyWindows, true, true, keyReconciliationHead(true))
 
-var reconciliationGroupSnapshotsSQL = reconcileCostWindowsSQL(groupWindows, false, false, `accounts AS (
- SELECT id FROM olp.budget_groups_with_limits
- WHERE $1::timestamptz IS NOT NULL
-   AND (effective_limits->>'daily_cost_limit' IS NOT NULL OR effective_limits->>'monthly_cost_limit' IS NOT NULL OR effective_limits->>'weekly_cost_limit' IS NOT NULL)
+var reconciliationGroupSnapshotsSQL = reconcileCostWindowsSQL(groupWindows, false, true, `accounts AS (
+ SELECT g.id, g.spend_reset_at,
+        (el.effective_limits->>'total_cost_limit' IS NOT NULL) AS has_total,
+        cw.window_id AS total_id, cw.start_at AS total_start, cw.end_at AS total_end
+ `+groupCustomWindowFromSQL("$1")+`
+ WHERE $1::timestamptz IS NOT NULL AND g.retired_at IS NULL
+   AND (el.effective_limits->>'daily_cost_limit' IS NOT NULL OR el.effective_limits->>'monthly_cost_limit' IS NOT NULL OR el.effective_limits->>'weekly_cost_limit' IS NOT NULL OR el.effective_limits->>'total_cost_limit' IS NOT NULL)
 ), usage AS (
  SELECT fact.budget_group_id AS id,fact.observed_at,(COALESCE(fact.estimated_cost,0)+fact.cache_budget_cost)::numeric AS cost,
    (COALESCE(fact.charge,0)+fact.cache_budget_charge)::numeric AS charge,
    CASE WHEN fact.charge_status<>'not_billable' AND fact.unpriced THEN 1 ELSE 0 END::bigint AS unpriced_attempts,
    CASE WHEN fact.charge_status<>'not_billable' AND fact.charge IS NULL THEN 1 ELSE 0 END::bigint AS uncharged_attempts
  FROM (SELECT * FROM olp.attempt_usage_facts WHERE NOT budget_exempt) fact JOIN accounts a ON a.id = fact.budget_group_id
- WHERE fact.observed_at >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar)) AND fact.observed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar))
+ WHERE fact.observed_at >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar),COALESCE(a.total_start,'infinity'::timestamptz))
+   AND fact.observed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
  UNION ALL
  SELECT hourly.budget_group_id AS id,hourly.budget_bucket,(COALESCE(hourly.estimated_cost,0)+hourly.cache_budget_cost)::numeric,(COALESCE(hourly.charge,0)+hourly.cache_budget_charge)::numeric,hourly.unpriced_attempt_count,hourly.uncharged_attempt_count
  FROM (SELECT * FROM olp.attempt_usage_hourly WHERE NOT budget_exempt) hourly JOIN accounts a ON a.id = hourly.budget_group_id
- WHERE hourly.budget_bucket >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar)) AND hourly.budget_bucket < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar))
+ WHERE hourly.budget_bucket >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar),COALESCE(a.total_start,'infinity'::timestamptz))
+   AND hourly.budget_bucket < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
  UNION ALL
  SELECT a.id,d.closed_at,d.observed_cost,d.observed_charge,0::bigint,0::bigint
  FROM olp.execution_debits d JOIN accounts a ON EXISTS(SELECT 1 FROM olp.execution_debit_owners o WHERE o.dispatch_id=d.id AND o.owner_kind='group' AND o.owner_id=a.id)
  WHERE d.kind IN ('tool','agent') AND d.state='settled'
-   AND d.closed_at >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar)) AND d.closed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar))
+   AND d.closed_at >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar),COALESCE(a.total_start,'infinity'::timestamptz))
+   AND d.closed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
 )`)
 
 func aggregateOwnershipSQL(account, project, key, route, model, labels string) string {
@@ -386,8 +447,11 @@ var aggregateSnapshotsSQL = reconcileCostWindowsSQL(aggregateWindows, true, true
    AND d.closed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
 )`)
 
-var endUserSnapshotsSQL = reconcileCostWindowsSQL(endUserWindows, true, false, `accounts AS (
- SELECT a.* FROM olp.end_user_accounts a
+var endUserSnapshotsSQL = reconcileCostWindowsSQL(endUserWindows, true, true, `accounts AS (
+ SELECT a.id, a.api_key_id, a.project_id, a.end_user_digest, a.spend_reset_at,
+        (cfg.lim->>'total_cost_limit' IS NOT NULL) AS has_total,
+        cw.window_id AS total_id, cw.start_at AS total_start, cw.end_at AS total_end
+ `+endUserCustomWindowFromSQL("$1")+`
  WHERE $1::timestamptz IS NOT NULL AND ($2::uuid IS NULL OR a.id=$2::uuid)
 ), usage AS (
  SELECT a.id,f.observed_at,(COALESCE(f.estimated_cost,0)+f.cache_budget_cost)::numeric AS cost,
@@ -397,13 +461,21 @@ var endUserSnapshotsSQL = reconcileCostWindowsSQL(endUserWindows, true, false, `
  FROM accounts a JOIN (SELECT * FROM olp.attempt_usage_facts WHERE NOT budget_exempt) f ON f.end_user_digest=a.end_user_digest
  JOIN olp.api_keys k ON k.id=f.api_key_id
  WHERE (a.api_key_id=k.id OR a.project_id=k.project_id)
-   AND f.observed_at >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar)) AND f.observed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar))
+   AND f.observed_at >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar),COALESCE(a.total_start,'infinity'::timestamptz))
+   AND f.observed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
  UNION ALL
  SELECT a.id,h.budget_bucket,(COALESCE(h.estimated_cost,0)+h.cache_budget_cost)::numeric,(COALESCE(h.charge,0)+h.cache_budget_charge)::numeric,h.unpriced_attempt_count,h.uncharged_attempt_count
  FROM accounts a JOIN (SELECT * FROM olp.attempt_usage_hourly WHERE NOT budget_exempt) h ON h.end_user_digest=a.end_user_digest
  JOIN olp.api_keys k ON k.id=h.api_key_id
  WHERE (a.api_key_id=k.id OR a.project_id=k.project_id)
-   AND h.budget_bucket >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar)) AND h.budget_bucket < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar))
+   AND h.budget_bucket >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar),COALESCE(a.total_start,'infinity'::timestamptz))
+   AND h.budget_bucket < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
+ UNION ALL
+ SELECT a.id,d.closed_at,d.observed_cost,d.observed_charge,0::bigint,0::bigint
+ FROM olp.execution_debits d JOIN accounts a ON EXISTS(SELECT 1 FROM olp.execution_debit_owners o WHERE o.dispatch_id=d.id AND o.owner_kind='end_user' AND o.owner_id=a.id)
+ WHERE d.kind IN ('tool','agent') AND d.state='settled'
+   AND d.closed_at >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar),COALESCE(a.total_start,'infinity'::timestamptz))
+   AND d.closed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
 )`)
 
 const addSupplyCostDeltaSQL = `WITH budget_calendar AS MATERIALIZED (SELECT * FROM olp.budget_windows($4::timestamptz)),

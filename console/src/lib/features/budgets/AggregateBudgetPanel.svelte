@@ -11,6 +11,7 @@
   import { focusFormError } from '#lib/editing/focusError.js';
   import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
   import { notify } from '#lib/components/toasts.svelte.js';
+  import { formatDate } from '#lib/format.js';
   import { notificationQueries } from '#lib/features/notifications/api.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { getBudget, putBudget, type AggregateBudget, type BudgetPolicy } from './api';
@@ -206,6 +207,23 @@
             inputmode="decimal"
             placeholder="Unlimited"
             bind:value={draft.monthly_cost_limit}
+          />
+          <InputField
+            label="Total / lifetime cost limit (USD)"
+            error={action.fieldErrors.total_cost_limit}
+            hint={query.data?.usage.total
+              ? `${query.data.usage.total.accrued} USD accrued${query.data.usage.total.window_ends_at ? ` (resets ${formatDate(query.data.usage.total.window_ends_at)})` : ' (lifetime)'}.`
+              : 'Non-resetting lifetime cap unless budget duration is set.'}
+            inputmode="decimal"
+            placeholder="Unlimited"
+            bind:value={draft.total_cost_limit}
+          />
+          <InputField
+            label="Budget duration"
+            error={action.fieldErrors.budget_duration}
+            hint="Optional rolling interval (e.g. 1h, 10d, 30d; 1m–3650d). Leave blank for lifetime."
+            placeholder="Lifetime"
+            bind:value={draft.budget_duration}
           />
         </div>
       </fieldset>

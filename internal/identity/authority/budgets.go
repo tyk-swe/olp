@@ -111,7 +111,7 @@ func (l *ApplicableLimits) aggregateBoundary(b aggregateLimit) CostBoundary {
 		id = limits.AggregateBudgetID(account.Level, account.Key)
 	}
 	owner := limits.Owner{ID: id, Kind: limits.OwnerAggregate, Basis: p.Basis()}
-	budget := limits.Budget(owner, p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, l.increases[id])
+	budget := limits.BudgetWithTotal(owner, p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, p.TotalCostLimit, p.BudgetDuration, l.increases[id])
 	if budget != nil {
 		budget.Soft = p.IsSoft()
 	}

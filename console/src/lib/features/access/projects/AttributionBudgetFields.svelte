@@ -33,6 +33,11 @@
           placeholder="Unlimited"
         />
       {/each}
+      <InputField
+        label="Budget duration"
+        bind:value={row.limits.budget_duration}
+        placeholder="Lifetime (e.g. 1h, 10d, 30d)"
+      />
       <Button
         variant="quiet"
         small

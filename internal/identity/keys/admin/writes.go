@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/projects"
@@ -289,6 +290,11 @@ func patchKey(r *http.Request, tx pgx.Tx, key storedKey, patch map[string]json.R
 	if err := ensureModelBudgetAccounts(r.Context(), tx, key.id, input.ModelLimits); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
+	if !keyEndUserHasTotal(previous.EndUserPolicy) && keyEndUserHasTotal(input.EndUserPolicy) {
+		if err := ledger.AnchorEndUserTotal(r.Context(), tx, &key.id, nil); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+	}
 	generation, err := release.AdvanceKeyAuthority(r.Context(), tx, key.id)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
@@ -462,4 +468,19 @@ func endUserTemplate(p *authority.EndUserPolicy) *string {
 		return nil
 	}
 	return p.LimitTemplate
+}
+
+func keyEndUserHasTotal(p *authority.EndUserPolicy) bool {
+	if p == nil {
+		return false
+	}
+	if p.Defaults.TotalCostLimit != nil {
+		return true
+	}
+	for _, ov := range p.Overrides {
+		if ov.TotalCostLimit != nil {
+			return true
+		}
+	}
+	return false
 }

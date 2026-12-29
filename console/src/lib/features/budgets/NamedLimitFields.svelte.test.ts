@@ -26,21 +26,20 @@ it.each(['route', 'model'] as const)('renders and saves lifetime limits for API 
   expect(namedLimitsError(form, kind)).toContain('requires a total');
 });
 
-it('omits lifetime controls and ignores stale window fields on templates, end users and attribution budgets', () => {
+it('renders and saves lifetime and custom-duration limits on templates, end users and attribution budgets', () => {
   const form = $state([namedLimitRow('shared', windowLimits)]);
   const { target } = mountWithState(NamedLimitFields, { form, kind: 'template' });
-  expect(target.textContent).not.toContain('Total / lifetime budget');
-  expect(target.textContent).not.toContain('Budget duration');
+  expect(target.textContent).toContain('Total / lifetime budget');
+  expect(target.textContent).toContain('Budget duration');
+  expect(namedLimitsInput(form).shared).toMatchObject(windowLimits);
   const policy = policyForm();
   policy.enabled = true;
   policy.defaults = form[0].limits;
   policy.overrides.push({ id: 'one', digest: 'a'.repeat(64), limits: form[0].limits });
-  const attribution = budgetForm({ team: { core: { daily_cost_limit: '5' } } });
-  Object.assign(attribution[0].limits, windowLimits);
-  for (const value of [namedLimitsInput(form), policyInput(policy), budgetInput(attribution)]) {
-    expect(JSON.stringify(value)).not.toContain('total_cost_limit');
-    expect(JSON.stringify(value)).not.toContain('budget_duration');
-  }
+  expect(policyInput(policy)?.defaults).toMatchObject(windowLimits);
+  expect(policyInput(policy)?.overrides?.['a'.repeat(64)]).toMatchObject(windowLimits);
+  const attribution = budgetForm({ team: { core: { daily_cost_limit: '5', ...windowLimits } } });
+  expect(budgetInput(attribution).team?.core).toMatchObject(windowLimits);
 });
 
 it('accepts 200-character upstream model IDs without truncation and renders inline per-row validation errors', () => {

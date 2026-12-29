@@ -86,7 +86,8 @@
   const costFields = [
     { key: 'daily_cost_limit', label: 'Daily cost limit', example: '10.00' },
     { key: 'weekly_cost_limit', label: 'Weekly cost limit', example: '100.00' },
-    { key: 'monthly_cost_limit', label: 'Monthly cost limit', example: '100.00' }
+    { key: 'monthly_cost_limit', label: 'Monthly cost limit', example: '100.00' },
+    { key: 'total_cost_limit', label: 'Total / lifetime cost limit', example: '500.00' }
   ] as const;
 
   async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
@@ -162,6 +163,12 @@
                 bind:value={draft[key]}
               />
             {/each}
+            <InputField
+              label="Budget duration"
+              error={action.fieldErrors.budget_duration}
+              placeholder="Lifetime (e.g. 1h, 10d, 30d)"
+              bind:value={draft.budget_duration}
+            />
           </div>
 
           {#if scopeProjectId}

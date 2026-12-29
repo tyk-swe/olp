@@ -31,17 +31,6 @@ func (t windowTotals) snapshots() ([]limits.Snapshot, error) {
 	return pair, nil
 }
 
-func scanPair(row pgx.Row) ([]limits.Snapshot, error) {
-	var t windowTotals
-	w := &t.windows
-	if err := row.Scan(&t.owner, &w.DailyID, &t.dailyCost, &t.dailyCharge, &w.MonthlyID, &t.monthCost, &t.charge,
-		&t.unpriced, &t.uncharged, &w.WeeklyID, &t.weeklyCost, &t.weeklyCharge,
-		&w.DailyStart, &w.DailyEnd, &w.MonthlyStart, &w.MonthlyEnd, &w.WeeklyStart, &w.WeeklyEnd); err != nil {
-		return nil, err
-	}
-	return t.snapshots()
-}
-
 func scanPairWithTotal(row pgx.Row) ([]limits.Snapshot, error) {
 	var t windowTotals
 	w := &t.windows
@@ -115,9 +104,9 @@ func Snapshots(ctx context.Context, db querier, now time.Time) ([]limits.Snapsho
 		args  []any
 	}{
 		{scanPairWithTotal, reconciliationSnapshotsSQL, []any{now.UTC()}},
-		{scanPair, reconciliationGroupSnapshotsSQL, []any{now.UTC()}},
+		{scanPairWithTotal, reconciliationGroupSnapshotsSQL, []any{now.UTC()}},
 		{scanSupply, supplySnapshotsSQL, []any{now}},
-		{scanPair, endUserSnapshotsSQL, []any{now, nil}},
+		{scanPairWithTotal, endUserSnapshotsSQL, []any{now, nil}},
 		{scanPairWithTotal, aggregateSnapshotsSQL, []any{now, nil}},
 	}
 	all := []limits.Snapshot{}
@@ -138,7 +127,7 @@ func OwnerSnapshots(ctx context.Context, db querier, kind limits.OwnerKind, owne
 	)
 	switch kind {
 	case limits.OwnerEndUser:
-		query, scan = endUserSnapshotsSQL, scanPair
+		query, scan = endUserSnapshotsSQL, scanPairWithTotal
 	case limits.OwnerAggregate:
 		query, scan = aggregateSnapshotsSQL, scanPairWithTotal
 	default:

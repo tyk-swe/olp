@@ -228,11 +228,11 @@ it('creates a budget group with threshold alerts in the unified side drawer', as
   findButton(dialog, 'Create group')!.click();
   await eventually(() => expect(document.querySelector('dialog')).toBeNull());
   expect(groupCreates).toHaveBeenCalledOnce();
-  expect(groupCreates.mock.calls[0][0]).not.toHaveProperty('total_cost_limit');
-  expect(groupCreates.mock.calls[0][0]).not.toHaveProperty('budget_duration');
   expect(groupCreates.mock.calls[0][0]).toMatchObject({
     name: 'Support Tier-1',
     monthly_cost_limit: '5000',
+    total_cost_limit: null,
+    budget_duration: null,
     enforcement_mode: 'soft'
   });
   expect(ruleCreates).toHaveBeenCalledExactlyOnceWith(

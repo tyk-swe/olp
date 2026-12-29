@@ -41,7 +41,8 @@
             {#each Object.entries(values) as [value, usage] (value)}
               <li>
                 {label}={value}: ${usage.daily.accrued} today, ${usage.weekly?.accrued ?? '0'} this week, ${usage
-                  .monthly.accrued} this month.
+                  .monthly.accrued} this month{#if usage.total}, ${usage.total.accrued} total ({usage.total
+                    .budget_duration ?? 'lifetime'}){/if}.
                 {usage.unpriced_attempts} unpriced attempts this month.
               </li>
             {/each}

@@ -167,11 +167,7 @@ func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 	}, nil
 }
 
-// Shared policies also apply to accounts whose ledgers have calendar windows only.
 func (policy AdmissionLimits) normalizedShared() (AdmissionLimits, error) {
-	if policy.TotalCostLimit != nil || policy.BudgetDuration != nil {
-		return AdmissionLimits{}, invalid("total_cost_limit", "Total budgets require an API key, route, or upstream model.")
-	}
 	return policy.Normalized()
 }
 
