@@ -952,7 +952,7 @@ it('provisions missing checks from a starter policy template, reuses ready check
 
 it('refreshes definitions after a mid-flight template creation failure so retry reuses already-created checks', async () => {
   const createdNames: string[] = [];
-  let definitionsList: (typeof original)[] = [];
+  let definitionsList: Record<string, unknown>[] = [];
   let failSecondCheck = true;
 
   serve(
@@ -961,7 +961,12 @@ it('refreshes definitions after a mid-flight template creation failure so retry 
       'GET /api/v1/guardrails': () => ({ items: definitionsList }),
       'GET /api/v1/guardrail-policies': () => ({ items: [] }),
       'POST /api/v1/guardrails': async (request) => {
-        const body = (await request.json()) as { name: string; type: string; project_id: string };
+        const body = (await request.json()) as {
+          name: string;
+          type: string;
+          project_id: string;
+          configuration: Record<string, unknown>;
+        };
         if (body.name === 'Code execution' && failSecondCheck) {
           failSecondCheck = false;
           return problem(500, 'Code execution check could not be saved.');
@@ -974,6 +979,7 @@ it('refreshes definitions after a mid-flight template creation failure so retry 
           project_id: body.project_id,
           name: body.name,
           type: body.type,
+          configuration: body.configuration,
           revision: 1,
           revision_id: `${id}-rev`,
           active_revision_id: null,

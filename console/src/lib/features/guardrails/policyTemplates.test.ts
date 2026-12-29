@@ -101,13 +101,26 @@ describe('policyTemplates catalog and helpers', () => {
     expect(findMatchingDefinition(check, 'project-a', [draftMatch, activeMatch])?.id).toBe('active-match');
   });
 
+  it('does not reuse a namesake with weaker or unknown active settings', () => {
+    for (const override of [
+      { on_error: 'fail_open' as const },
+      { configuration: { categories: ['pii.email'] } },
+      { active_revision_id: 'older' },
+      { type: 'builtin.secrets' as const }
+    ]) {
+      const [status] = resolveTemplateChecks(POLICY_TEMPLATES[0], 'project-a', [makeDefinition(override)]);
+      expect(status.status).toBe('conflict');
+    }
+  });
+
   it('marks checks as ready or missing per project and builds a pre-filled PolicyDraft', () => {
     const fullDlp = POLICY_TEMPLATES.find((t) => t.id === 'full-dlp')!;
     const strictCheck = makeDefinition({
       id: 'strict-1',
       name: 'Strict PII check',
       type: 'builtin.pii',
-      revision_id: 'strict-rev-2',
+      configuration: { categories: [...PII_CATEGORIES].reverse() },
+      revision_id: 'strict-rev-active',
       active_revision_id: 'strict-rev-active'
     });
     const secretCheck = makeDefinition({

@@ -35,7 +35,7 @@ export type PolicyTemplate = {
 
 export type TemplateCheckStatus = {
   readonly check: TemplateCheckSpec;
-  readonly status: 'ready' | 'missing';
+  readonly status: 'ready' | 'missing' | 'conflict';
   readonly definition: Definition | null;
   readonly summary: string;
 };
@@ -167,6 +167,23 @@ export function findMatchingDefinition(
   return matches.find((definition) => Boolean(definition.active_revision_id)) ?? matches[0];
 }
 
+function matchesTemplate(check: TemplateCheckSpec, definition: Definition): boolean {
+  if (definition.active_revision_id && definition.active_revision_id !== definition.revision_id) return false;
+  if (definition.on_error !== check.on_error || definition.timeout_ms !== check.timeout_ms) return false;
+  const config = definition.configuration;
+  if (!config || Object.keys(config).length !== Object.keys(check.configuration).length) return false;
+  // All nonempty built-in template settings are unordered lists of strings.
+  return Object.entries(check.configuration).every(([key, expected]) => {
+    const actual = config[key];
+    return (
+      Array.isArray(expected) &&
+      Array.isArray(actual) &&
+      actual.length === expected.length &&
+      expected.every((value) => actual.includes(value))
+    );
+  });
+}
+
 function summarizeCheckActions(template: PolicyTemplate, check: TemplateCheckSpec): string {
   const actions = [
     ...new Set(
@@ -184,9 +201,19 @@ export function resolveTemplateChecks(
 ): TemplateCheckStatus[] {
   return template.checks.map((check) => {
     const definition = findMatchingDefinition(check, projectId, definitions);
+    // The list contains only the latest configuration. An older active revision
+    // cannot be certified as matching a template from its name alone.
+    const conflict = definition
+      ? !matchesTemplate(check, definition)
+      : definitions.some(
+          (item) =>
+            !item.retired_at &&
+            item.project_id === projectId &&
+            normalizedName(item.name) === normalizedName(check.name)
+        );
     return {
       check,
-      status: definition ? 'ready' : 'missing',
+      status: conflict ? 'conflict' : definition ? 'ready' : 'missing',
       definition,
       summary: summarizeCheckActions(template, check)
     };

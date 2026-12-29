@@ -212,7 +212,7 @@
   }
 </script>
 
-<QueryError query={projects} title="Projects didn’t load" />
+{#if !templatesOpen}<QueryError query={projects} title="Projects didn’t load" />{/if}
 
 {#if (canEdit && (tab === 'checks' || tab === 'policies')) || canTest}
   <div class="toolbar">
@@ -314,8 +314,7 @@
 {:else if tab === 'policies' && templatesOpen}
   <GuardrailPolicyTemplatesDialog
     definitions={definitions.data ?? []}
-    projects={projects.data ?? []}
-    projectsPending={projects.isPending}
+    {projects}
     initialProject={lastProject}
     {refresh}
     onSelect={openPolicyFromDraft}

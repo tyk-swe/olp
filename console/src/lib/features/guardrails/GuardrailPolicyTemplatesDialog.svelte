@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Button from '#lib/components/Button.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
+  import type { CreateQueryResult } from '@tanstack/svelte-query';
   import FormDialog from '#lib/components/FormDialog.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -22,15 +24,13 @@
   let {
     definitions,
     projects,
-    projectsPending = false,
     initialProject = '',
     refresh,
     onSelect,
     onClose
   }: {
     definitions: readonly Definition[];
-    projects: readonly ProjectMembership[];
-    projectsPending?: boolean;
+    projects: CreateQueryResult<ProjectMembership[]>;
     initialProject?: string;
     refresh: (current: () => boolean) => Promise<void>;
     onSelect: (draft: PolicyDraft) => void;
@@ -39,8 +39,11 @@
 
   const access = useRole();
   const provisionAction = useAction();
-  const globalScope = $derived(access.user?.access_scope !== 'assigned');
-  const writableProjects = $derived(projects.filter((membership) => globalScope || membership.role === 'manager'));
+  const globalScope = $derived(access.globalScope);
+  const projectsPending = $derived(projects.isPending);
+  const writableProjects = $derived(
+    (projects.data ?? []).filter((membership) => globalScope || membership.role === 'manager')
+  );
   const projectOptions = $derived(
     writableProjects.map((membership) => ({ value: membership.id, label: membership.name }))
   );
@@ -48,6 +51,7 @@
   let selectedProject = $state(untrack(() => initialProject));
 
   $effect(() => {
+    if (projectsPending) return;
     if (!writableProjects.length) {
       selectedProject = '';
       return;
@@ -59,9 +63,11 @@
 
   const busy = $derived(provisionAction.busy);
   const activeTemplateId = $derived(provisionAction.key);
-  const canProvision = $derived(!projectsPending && Boolean(selectedProject));
+  const canProvision = $derived(
+    !projectsPending && !projects.isError && writableProjects.some((project) => project.id === selectedProject)
+  );
   const emptyProjectsHint = $derived(
-    !projectsPending && !writableProjects.length
+    !projectsPending && !projects.isError && !writableProjects.length
       ? globalScope
         ? 'No project exists yet. Create a project before using policy templates.'
         : 'Your project memberships are read-only. A project manager membership is required to use policy templates.'
@@ -78,13 +84,15 @@
   async function useTemplate(template: PolicyTemplate) {
     if (!canProvision || busy) return;
     const projectId = selectedProject;
+    const statuses = resolveTemplateChecks(template, projectId, definitions);
+    if (statuses.some((item) => item.status === 'conflict')) return;
     await provisionAction.run(
-      async () => {
-        const statuses = resolveTemplateChecks(template, projectId, definitions);
+      async (signal) => {
         const resolved: Record<string, Definition> = {};
         let createdAny = false;
         try {
           for (const item of statuses) {
+            signal.throwIfAborted();
             if (item.definition) {
               resolved[item.check.key] = item.definition;
               continue;
@@ -102,6 +110,7 @@
               crypto.randomUUID()
             );
             createdAny = true;
+            signal.throwIfAborted();
             await activateDefinition(created, crypto.randomUUID());
             resolved[item.check.key] = {
               ...created,
@@ -110,9 +119,9 @@
           }
           return { draft: buildPolicyDraftFromTemplate(template, projectId, resolved), createdAny };
         } catch (cause) {
-          if (createdAny) {
+          if (createdAny && !signal.aborted) {
             try {
-              await refresh(() => true);
+              await refresh(() => !signal.aborted);
             } catch {
               // Keep the original provisioning error visible.
             }
@@ -136,6 +145,11 @@
 
 <FormDialog title="Policy templates" placement="side" size="wide" dirty={false} {busy} {onClose}>
   <div class="stack">
+    <p class="section-help">
+      Using a template creates and activates missing checks in this project, then opens a policy draft for review.
+      Existing checks are never modified.
+    </p>
+    <QueryError query={projects} title="Projects didn’t load" />
     <SelectField
       label="Project"
       placeholder={projectsPending ? 'Loading projects…' : 'Choose a project'}
@@ -152,6 +166,7 @@
 
     <div class="template-list">
       {#each templatesWithStatus as { template, checks } (template.id)}
+        {@const conflict = checks.some((item) => item.status === 'conflict')}
         <article class="card template-card">
           <div class="template-header">
             <h3>{template.title}</h3>
@@ -165,17 +180,27 @@
                   <span class="check-meta">({item.summary})</span>
                 </span>
                 <StatusBadge
-                  label={item.status === 'ready' ? 'Ready' : 'Will create'}
+                  label={item.status === 'conflict'
+                    ? 'Review settings'
+                    : item.status === 'ready'
+                      ? 'Ready'
+                      : 'Will create'}
                   tone={item.status === 'ready' ? 'success' : 'warning'}
                 />
               </li>
             {/each}
           </ul>
+          {#if conflict}
+            <p class="section-help">
+              A check with this name has different settings or an older active revision. Review the check or rename it
+              before using this template.
+            </p>
+          {/if}
           <div class="template-actions">
             <Button
               variant="primary"
               busy={busy && activeTemplateId === template.id}
-              disabled={!canProvision || (busy && activeTemplateId !== template.id)}
+              disabled={conflict || !canProvision || (busy && activeTemplateId !== template.id)}
               srContext={template.title}
               onclick={() => useTemplate(template)}
             >
