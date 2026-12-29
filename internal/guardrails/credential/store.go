@@ -43,18 +43,6 @@ func Name(ctx context.Context, q database.Queryer, id string) (string, error) {
 	return name, err
 }
 
-func Load(ctx context.Context, q database.Queryer, keys *secrets.KeyRing, installation, project, id string) ([]byte, error) {
-	var owner string
-	if err := q.QueryRow(ctx, "SELECT project_id::text FROM olp.guardrail_credentials WHERE id=$1", id).Scan(&owner); err != nil || owner != project {
-		return nil, errors.New("guardrail credential boundary mismatch")
-	}
-	secret, err := keys.Read(ctx, q, installation, id, secrets.GuardrailCredential)
-	if err != nil {
-		return nil, errors.New("guardrail credential unavailable")
-	}
-	return secret, nil
-}
-
 func LoadBatch(ctx context.Context, q database.Queryer, keys *secrets.KeyRing, installation string, refs []guardrails.CredentialRef) (map[string][]byte, error) {
 	out := make(map[string][]byte, len(refs))
 	if len(refs) == 0 {

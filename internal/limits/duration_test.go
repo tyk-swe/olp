@@ -56,37 +56,6 @@ func TestParseBudgetDuration(t *testing.T) {
 	}
 }
 
-func TestCustomWindow(t *testing.T) {
-	t.Parallel()
-
-	anchor := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-
-	t.Run("lifetime", func(t *testing.T) {
-		now := anchor.Add(400 * 24 * time.Hour)
-		id, start, end := CustomWindow(anchor, 0, now)
-		if id != anchor.Unix() {
-			t.Fatalf("id = %d, want %d", id, anchor.Unix())
-		}
-		if !start.Equal(anchor) {
-			t.Fatalf("start = %v, want %v", start, anchor)
-		}
-		if !end.Equal(LifetimeWindowEnd) {
-			t.Fatalf("end = %v, want %v", end, LifetimeWindowEnd)
-		}
-	})
-
-	t.Run("custom duration rolls by period", func(t *testing.T) {
-		dur := 10 * 24 * time.Hour
-		now := anchor.Add(25 * 24 * time.Hour)
-		id, start, end := CustomWindow(anchor, dur, now)
-		wantStart := anchor.Add(20 * 24 * time.Hour)
-		wantEnd := anchor.Add(30 * 24 * time.Hour)
-		if !start.Equal(wantStart) || !end.Equal(wantEnd) || id != wantStart.Unix() {
-			t.Fatalf("got (%d, %v, %v), want (%d, %v, %v)", id, start, end, wantStart.Unix(), wantStart, wantEnd)
-		}
-	})
-}
-
 func TestBudgetWithTotal(t *testing.T) {
 	t.Parallel()
 

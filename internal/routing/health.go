@@ -137,16 +137,6 @@ func (p HealthPolicy) CircuitOpenDuration() time.Duration {
 	return time.Duration(p.Normalized().CircuitOpenSeconds) * time.Second
 }
 
-// RateLimitCooldown returns the default cooldown when no Retry-After delay is given.
-func (p HealthPolicy) RateLimitCooldown() time.Duration {
-	return time.Duration(p.Normalized().RateLimitCooldownSeconds) * time.Second
-}
-
-// MaxCooldown returns the upper cap on a rate-limit cooldown duration.
-func (p HealthPolicy) MaxCooldown() time.Duration {
-	return time.Duration(p.Normalized().MaxCooldownSeconds) * time.Second
-}
-
 // CredentialCooldown returns the cooldown applied after a credential refusal.
 func (p HealthPolicy) CredentialCooldown() time.Duration {
 	return time.Duration(p.Normalized().CredentialCooldownSeconds) * time.Second
