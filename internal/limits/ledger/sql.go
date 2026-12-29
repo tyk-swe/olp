@@ -167,7 +167,7 @@ func reconcileTotalsCTE(withTotal bool) string {
 		extraSelect += ", a.spend_reset_at, a.has_total, a.total_id, a.total_start, a.total_end, a.has_prev_total, a.prev_total_id, a.prev_total_start, a.prev_total_end"
 		totalAccrued = "\n  COALESCE(SUM(u.cost) FILTER (WHERE a.has_total AND u.observed_at >= a.total_start AND u.observed_at < a.total_end),0) AS total_accrued,"
 		totalCharged = "\n  COALESCE(SUM(u.charge) FILTER (WHERE a.has_total AND u.observed_at >= a.total_start AND u.observed_at < a.total_end),0) AS total_charged,"
-		prevTotalSpend = "\n  COALESCE(SUM(" + basisExpr + ") FILTER (WHERE a.rollover_enabled AND a.has_prev_total AND u.observed_at >= a.prev_total_start AND u.observed_at < a.prev_total_end),0) AS prev_total_spend,"
+		prevTotalSpend = ",\n  COALESCE(SUM(" + basisExpr + ") FILTER (WHERE a.rollover_enabled AND a.has_prev_total AND u.observed_at >= a.prev_total_start AND u.observed_at < a.prev_total_end),0) AS prev_total_spend"
 		extraGroupBy += ", a.spend_reset_at, a.has_total, a.total_id, a.total_start, a.total_end, a.has_prev_total, a.prev_total_id, a.prev_total_start, a.prev_total_end"
 	}
 

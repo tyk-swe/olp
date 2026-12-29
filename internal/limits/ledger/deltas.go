@@ -134,7 +134,7 @@ func addAggregateDelta(ctx context.Context, tx pgx.Tx, owed aggregateDelta) ([]l
 		return nil, err
 	}
 	if tag.RowsAffected() > 0 {
-		return scanPairWithTotal(tx.QueryRow(ctx, aggregateSnapshotsSQL, owed.delta.ObservedAt, owed.id))
+		return scanReconciledPairWithTotal(tx.QueryRow(ctx, aggregateSnapshotsSQL, owed.delta.ObservedAt, owed.id))
 	}
 	return AddDelta(ctx, tx, limits.OwnerAggregate, owed.id, owed.delta)
 }
