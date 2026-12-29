@@ -38,7 +38,8 @@ its public `client_id` provider option. Use the installed plugin digest as
 ```
 
 Start [grant enrollment](../../../../../docs/use/plugins.md#grant-enrollment)
-with the provider draft ETag in `If-Match` and open the returned URL.
+and open the returned URL. Optionally send the provider draft ETag in
+`If-Match` when starting enrollment to reject stale changes.
 The flow uses PKCE S256 and offline authorization. OLP does not run a local
 callback listener. After consent, copy the loopback callback URL even if the
 browser reports a connection error.
@@ -149,10 +150,10 @@ identity. Other fields, duplicate JSON members, service account credentials and
 raw IDE stores are rejected.
 
 In the console, open **Code mode -> Accounts**, select the provider connection
-in the account editor, paste the envelope into **Antigravity migration JSON**,
-and choose **Import Antigravity credentials**, then save the account to
-associate the returned credential. Through the management API, call
-`POST /api/v1/providers/{provider_id}/antigravity-import` with the current
+in the account editor and expand **Or import migration JSON once**.
+Load or paste the envelope, choose **Import Antigravity credentials** and save
+the account to associate the returned credential. Through the management API, call
+`POST /api/v1/providers/{provider_id}/antigravity-import` with an optional
 `If-Match` header and a JSON body with `credentials` containing the envelope as
 JSON text, plus an optional `slot_id` to select an existing slot. This uses the
 same configure authorization and CSRF requirements as enrollment.

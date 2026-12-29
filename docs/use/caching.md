@@ -36,6 +36,8 @@ Changing a route or guardrail revision makes old entries unreachable.
 Only successful, completely metered responses are stored. Streams are stored
 after their success terminal event and replay the original event sequence
 without its timing. Unary and streaming entries are stored separately.
+For [Gemini streaming](compatibility.md#gemini-surface), cache hits replay
+chunks as a JSON array by default or as server-sent events with `?alt=sse`.
 
 Several request kinds bypass the response cache so caching never skips side
 effects, retained-state contracts, or non-text inputs. Gateway-executed tool
