@@ -79,16 +79,20 @@ Provider creation, credential rotation and slot writes accept
 ```
 
 For repeatable deployments, set `version` to a specific store version.
+Set `region` only for AWS. Vault requires `field`. For AWS, Google Cloud
+and Azure, omit `field` to use the whole secret or supply it to select a
+top-level string from a JSON object. Field names are limited to 128 bytes.
 
 | Store | Required reference fields | Pinned version |
 | --- | --- | --- |
-| `aws` | `region` and a secret ID or ARN in `secret_id` | 32 to 64 character version ID |
-| `gcp` | `secret_id` in the form `projects/PROJECT/secrets/SECRET` | Positive integer as a string |
+| `aws` | `region` and a secret ID or ARN in `secret_id` | 32 to 64 ASCII letters, digits or hyphens |
+| `gcp` | `secret_id` in the form `projects/PROJECT/secrets/SECRET` | 1 to 19 decimal digits as a string, no leading zero |
 | `azure` | Key Vault secret URL such as `https://VAULT.vault.azure.net/secrets/NAME` in `secret_id` | 32-character version |
-| `vault` | KV v2 API URL such as `https://VAULT/v1/MOUNT/data/PATH` in `secret_id`, plus `field` naming the credential string | Positive integer as a string |
+| `vault` | KV v2 API URL such as `https://VAULT/v1/MOUNT/data/PATH` in `secret_id`, plus `field` naming the credential string | 1 to 19 decimal digits as a string, no leading zero |
 
-Omitting `version`, leaving it empty or using `latest` or `AWSCURRENT` requests
-the current version. OLP stores the chosen reference, including any alias. A later
+In the API, omitting `version`, leaving it empty or using `latest` or
+`AWSCURRENT` requests the current version. The console reference editor
+requires a nonempty version, so use an alias or a pinned version there. OLP stores the chosen reference, including any alias. A later
 lookup of an alias can return a different value without a new OLP publication.
 Allow for the credential cache described below when rotating a secret.
 
