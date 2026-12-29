@@ -236,19 +236,8 @@ func parseDocument(family wire.Format, doc oif.Document, model, expectedModel st
 	if err := validateNativeControls(controls, true); err != nil {
 		return nil, err
 	}
-	contents := member(content, "contents")
-	if contents.Kind() != oif.Array || contents.Len() == 0 {
-		return nil, requestError("contents", "contents must be a non-empty array")
-	}
-	for i := range contents.Len() {
-		msg := contents.Elem(i)
-		if msg.Kind() != oif.Object {
-			return nil, requestError("", "expected a JSON object")
-		}
-		parts := member(msg, "parts")
-		if parts.Kind() != oif.Array || parts.Len() == 0 {
-			return nil, requestError("contents.parts", "content parts must be a non-empty array")
-		}
+	if err := validateGeminiContents(content); err != nil {
+		return nil, err
 	}
 	if (expectedModel == "" && !ids.ValidRouteSlug(model)) || (expectedModel != "" && model != expectedModel) {
 		return nil, requestError("model", "model must name a published route slug")
@@ -257,6 +246,27 @@ func parseDocument(family wire.Format, doc oif.Document, model, expectedModel st
 		return nil, requestError("stream", "token counting supports unary requests only")
 	}
 	return pathRequest(family, model, stream, doc)
+}
+
+func validateGeminiContents(content oif.Value) error {
+	return validateGeminiContentsArray(member(content, "contents"))
+}
+
+func validateGeminiContentsArray(contents oif.Value) error {
+	if contents.Kind() != oif.Array || contents.Len() == 0 {
+		return requestError("contents", "contents must be a non-empty array")
+	}
+	for i := range contents.Len() {
+		msg := contents.Elem(i)
+		if msg.Kind() != oif.Object {
+			return requestError("", "expected a JSON object")
+		}
+		parts := member(msg, "parts")
+		if parts.Kind() != oif.Array || parts.Len() == 0 {
+			return requestError("contents.parts", "content parts must be a non-empty array")
+		}
+	}
+	return nil
 }
 
 // WireFamily selects the provider protocol while retaining the OpenAI endpoint

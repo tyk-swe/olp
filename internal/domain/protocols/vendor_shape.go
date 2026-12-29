@@ -36,7 +36,32 @@ func validateProfile(vendor string, family wire.Format, f Object) error {
 	if shape.TextInput && !textInput(f["input"]) {
 		return requestError("input", name+" requires text input")
 	}
+	switch family {
+	case wire.Gemini, wire.GeminiStream, wire.GeminiCount:
+		if err := validateGeminiContentsObject(f); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func validateGeminiContentsObject(f Object) error {
+	if wrapped := f["generateContentRequest"]; present(wrapped) {
+		document, err := oif.ParseJSON(wrapped, oif.Limits{AllowDuplicateKeys: true})
+		if err != nil || document.Root().Kind() != oif.Object {
+			return requestError("", "expected a JSON object")
+		}
+		return validateGeminiContents(document.Root())
+	}
+	rawContents := f["contents"]
+	if !present(rawContents) {
+		return requestError("contents", "contents must be a non-empty array")
+	}
+	document, err := oif.ParseJSON(rawContents, oif.Limits{AllowDuplicateKeys: true})
+	if err != nil {
+		return requestError("contents", "contents must be a non-empty array")
+	}
+	return validateGeminiContentsArray(document.Root())
 }
 
 func textInput(v json.RawMessage) bool {
