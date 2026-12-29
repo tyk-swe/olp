@@ -815,3 +815,248 @@ it('re-opens the Test guardrails drawer on repeat initialTestMode navigation aft
   });
   expect(onCloseTestDrawer).toHaveBeenCalledTimes(2);
 });
+
+it('provisions missing checks from a starter policy template, reuses ready checks, and opens a pre-filled policy draft', async () => {
+  const createdChecks: Record<string, unknown>[] = [];
+  const activatedIds: string[] = [];
+  const savedPolicies: Record<string, unknown>[] = [];
+  const existingStrictPii = {
+    ...original,
+    id: 'existing-strict-pii',
+    project_id: 'project',
+    name: 'strict pii check',
+    type: 'builtin.pii',
+    configuration: {
+      categories: ['pii.email', 'pii.phone', 'pii.payment_card', 'pii.iban', 'pii.us_ssn', 'pii.ip_address']
+    },
+    revision: 1,
+    revision_id: 'strict-pii-rev-1',
+    active_revision_id: 'strict-pii-rev-1',
+    retired_at: null,
+    etag: 'strict-etag'
+  };
+  let definitionsList: Record<string, unknown>[] = [existingStrictPii];
+
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/guardrails': () => ({ items: definitionsList }),
+      'GET /api/v1/guardrail-policies': () => ({ items: [] }),
+      'POST /api/v1/guardrails': async (request) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        createdChecks.push(body);
+        const created = {
+          ...original,
+          id: 'created-secret-check',
+          project_id: String(body.project_id),
+          name: String(body.name),
+          type: String(body.type),
+          configuration: body.configuration,
+          revision: 1,
+          revision_id: 'secret-rev-1',
+          active_revision_id: null,
+          retired_at: null,
+          etag: 'secret-etag'
+        };
+        definitionsList = [...definitionsList, created];
+        return created;
+      },
+      'POST /api/v1/guardrails/created-secret-check/activate': () => {
+        activatedIds.push('created-secret-check');
+        definitionsList = definitionsList.map((item) =>
+          item.id === 'created-secret-check' ? { ...item, active_revision_id: 'secret-rev-1' } : item
+        );
+        return new Response(null, { status: 204 });
+      },
+      'POST /api/v1/guardrail-policies': async (request) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        savedPolicies.push(body);
+        return {
+          ...original,
+          policy_id: 'new-dlp-policy',
+          name: String(body.name),
+          project_id: String(body.project_id),
+          entries: body.entries,
+          revision: 1,
+          revision_id: 'new-dlp-rev-1',
+          etag: 'new-dlp-etag'
+        };
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(GuardrailsPage, { tab: 'policies' }, { attach: true });
+
+  await eventually(() => {
+    expect(target.textContent).toContain('No policies yet');
+    expect(findButton(target, 'Use template')).toBeDefined();
+  });
+
+  // Both toolbar and empty state render Use template
+  const useTemplateButtons = [...target.querySelectorAll('button')].filter(
+    (button) => button.textContent?.trim() === 'Use template'
+  );
+  expect(useTemplateButtons).toHaveLength(2);
+
+  useTemplateButtons[1].click();
+  flushSync();
+
+  await eventually(() => {
+    const dialog = target.querySelector<HTMLDialogElement>('dialog[open]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain('Policy templates');
+    const card = [...(dialog?.querySelectorAll('article') ?? [])].find((item) =>
+      item.textContent?.includes('Full data-loss prevention')
+    );
+    const badges = [...(card?.querySelectorAll('.badge') ?? [])].map((badge) => badge.textContent?.trim());
+    expect(badges).toEqual(['Ready', 'Will create']);
+  });
+
+  const drawer = target.querySelector<HTMLDialogElement>('dialog[open]')!;
+  const fullDlpCard = [...drawer.querySelectorAll('article')].find((card) =>
+    card.textContent?.includes('Full data-loss prevention')
+  )!;
+  expect(fullDlpCard).toBeDefined();
+
+  clickButton(fullDlpCard, 'Use template Full data-loss prevention');
+
+  await eventually(() => {
+    const dialog = target.querySelector<HTMLDialogElement>('dialog[open]');
+    expect(dialog?.querySelector('h2')?.textContent).toBe('New policy');
+  });
+
+  // Only the missing Secret leak check was created and activated; Strict PII check was reused
+  expect(createdChecks).toHaveLength(1);
+  expect(createdChecks[0]).toMatchObject({ name: 'Secret leak check', type: 'builtin.secrets', project_id: 'project' });
+  expect(activatedIds).toEqual(['created-secret-check']);
+
+  // Policy dialog is pre-filled and submits as a new policy (POST)
+  const policyDialog = target.querySelector<HTMLDialogElement>('dialog[open]')!;
+  expect(policyDialog.querySelector<HTMLInputElement>('input')?.value).toBe('Full data-loss prevention');
+  expect(policyDialog.querySelectorAll('li.entry')).toHaveLength(4);
+
+  submitForm(policyDialog);
+  await eventually(() => expect(savedPolicies).toHaveLength(1));
+  expect(savedPolicies[0]).toMatchObject({
+    name: 'Full data-loss prevention',
+    project_id: 'project',
+    entries: [
+      { guardrail_id: 'existing-strict-pii', revision_id: 'strict-pii-rev-1', phase: 'input', action: 'redact' },
+      { guardrail_id: 'existing-strict-pii', revision_id: 'strict-pii-rev-1', phase: 'output', action: 'redact' },
+      { guardrail_id: 'created-secret-check', revision_id: 'secret-rev-1', phase: 'input', action: 'block' },
+      { guardrail_id: 'created-secret-check', revision_id: 'secret-rev-1', phase: 'output', action: 'block' }
+    ]
+  });
+});
+
+it('refreshes definitions after a mid-flight template creation failure so retry reuses already-created checks', async () => {
+  const createdNames: string[] = [];
+  let definitionsList: (typeof original)[] = [];
+  let failSecondCheck = true;
+
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/guardrails': () => ({ items: definitionsList }),
+      'GET /api/v1/guardrail-policies': () => ({ items: [] }),
+      'POST /api/v1/guardrails': async (request) => {
+        const body = (await request.json()) as { name: string; type: string; project_id: string };
+        if (body.name === 'Code execution' && failSecondCheck) {
+          failSecondCheck = false;
+          return problem(500, 'Code execution check could not be saved.');
+        }
+        createdNames.push(body.name);
+        const id = body.name === 'Restricted tools' ? 'tools-check-id' : 'code-exec-id';
+        const created = {
+          ...original,
+          id,
+          project_id: body.project_id,
+          name: body.name,
+          type: body.type,
+          revision: 1,
+          revision_id: `${id}-rev`,
+          active_revision_id: null,
+          retired_at: null,
+          etag: `${id}-etag`
+        };
+        definitionsList = [...definitionsList, created];
+        return created;
+      },
+      'POST /api/v1/guardrails/tools-check-id/activate': () => new Response(null, { status: 204 }),
+      'POST /api/v1/guardrails/code-exec-id/activate': () => new Response(null, { status: 204 })
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(GuardrailsPage, { tab: 'policies' }, { attach: true });
+  await eventually(() => expect(findButton(target, 'Use template')?.disabled).toBe(false));
+
+  clickButton(target, 'Use template');
+  await eventually(() => {
+    const dialog = target.querySelector('dialog[open]');
+    expect(dialog?.textContent).toContain('Agent tool guard');
+    expect(dialog?.querySelector<HTMLSelectElement>('select')?.value).toBe('project');
+  });
+
+  const drawer = target.querySelector<HTMLDialogElement>('dialog[open]')!;
+  const agentCard = [...drawer.querySelectorAll('article')].find((card) =>
+    card.textContent?.includes('Agent tool guard')
+  )!;
+
+  clickButton(agentCard, 'Use template Agent tool guard');
+
+  // Mid-flight failure surfaces in FormErrorSummary and refreshes definitions so first check flips to Ready
+  await eventually(() => {
+    expect(drawer.querySelector('[role="alert"]')?.textContent).toContain('Code execution check could not be saved.');
+    const badges = [...agentCard.querySelectorAll('.badge')].map((badge) => badge.textContent?.trim());
+    expect(badges).toEqual(['Ready', 'Will create']);
+  });
+  expect(createdNames).toEqual(['Restricted tools']);
+
+  // Retrying creates only the remaining check and opens the pre-filled policy dialog
+  clickButton(agentCard, 'Use template Agent tool guard');
+  await eventually(() => {
+    const dialog = target.querySelector<HTMLDialogElement>('dialog[open]');
+    expect(dialog?.querySelector('h2')?.textContent).toBe('New policy');
+    expect(dialog?.querySelector<HTMLInputElement>('input')?.value).toBe('Agent tool guard');
+  });
+  expect(createdNames).toEqual(['Restricted tools', 'Code execution']);
+});
+
+it('hides template actions for read-only users and disables provisioning when no writable projects exist', async () => {
+  serve(
+    routes({
+      'GET /api/v1/guardrails': () => ({ items: [] }),
+      'GET /api/v1/guardrail-policies': () => ({ items: [] })
+    }),
+    ['read']
+  );
+
+  const readOnly = mountWithState(GuardrailsPage, { tab: 'policies' }, { attach: true });
+  await eventually(() => expect(readOnly.target.textContent).toContain('No policies yet'));
+  expect(findButton(readOnly.target, 'Use template')).toBeUndefined();
+  expect(findButton(readOnly.target, 'New policy')).toBeUndefined();
+
+  // Now mount as an editor with no projects available
+  serve(
+    routes({
+      'GET /api/v1/project-memberships': { items: [] },
+      'GET /api/v1/guardrails': () => ({ items: [] }),
+      'GET /api/v1/guardrail-policies': () => ({ items: [] })
+    }),
+    ['read', 'configure']
+  );
+
+  const noProjects = mountWithState(GuardrailsPage, { tab: 'policies' }, { attach: true });
+  await eventually(() => expect(findButton(noProjects.target, 'Use template')?.disabled).toBe(false));
+  clickButton(noProjects.target, 'Use template');
+
+  await eventually(() => {
+    const dialog = noProjects.target.querySelector<HTMLDialogElement>('dialog[open]');
+    expect(dialog?.textContent).toContain('No project exists yet');
+    const templateButtons = [...(dialog?.querySelectorAll('article button') ?? [])];
+    expect(templateButtons.length).toBe(5);
+    expect(templateButtons.every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
+  });
+});
