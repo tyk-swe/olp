@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"slices"
@@ -119,6 +118,9 @@ type ScanOptions struct {
 	Route     string
 	Action    GuardrailAction
 	MaxBytes  int64
+	// StartRewrite returns a writer for the changed suffix when out is nil.
+	// The caller retains the first prefixBytes of the original stream.
+	StartRewrite func(prefixBytes int64) io.Writer
 }
 
 // ScanJSONLInput streams a batch input JSONL file line by line using bounded
@@ -188,12 +190,19 @@ func scanJSONL(ctx context.Context, in io.Reader, out io.Writer, engine *guardra
 			continue
 		}
 
+		redactions := summary.RedactedLines
 		updated, drop, blocked, err := scanLine(ctx, trimmed, lineNumber, engine, phase, action, opts, &summary)
 		if err != nil {
 			return summary, err
 		}
 		if blocked {
 			return summary, guardrails.ErrBlocked
+		}
+		if out == nil && opts.StartRewrite != nil && (drop || summary.RedactedLines != redactions) {
+			out = opts.StartRewrite(totalBytes - int64(len(raw)))
+			if out == nil {
+				return summary, errors.New("missing batch rewrite destination")
+			}
 		}
 		if drop {
 			continue
@@ -217,16 +226,17 @@ func scanLine(
 	opts ScanOptions,
 	summary *GuardrailSummary,
 ) (outLine []byte, drop bool, blocked bool, err error) {
-	customID, pointer, payload, found := extractBatchPayload(line, phase == guardrail.Output)
-	if !found {
+	doc, parseErr := oif.ParseJSON(line, oif.Limits{AllowDuplicateKeys: true, MaxBytes: batches.MaxLineBytes})
+	if parseErr != nil || doc.Root().Kind() != oif.Object {
+		// An oversized or too deeply nested envelope must not hide an otherwise
+		// inspectable payload behind a parser limit.
+		if cause, ok := errors.AsType[*oif.SourceError](parseErr); ok && (cause.Code == "depth_limit" || cause.Code == "node_limit") && action != GuardrailActionMonitor {
+			return nil, false, false, guardrails.ErrSurface
+		}
 		return line, false, false, nil
 	}
-
-	doc, parseErr := oif.ParseJSON(payload, oif.Limits{AllowDuplicateKeys: true, MaxBytes: batches.MaxLineBytes})
-	if parseErr != nil {
-		return line, false, false, nil
-	}
-	surface, surfErr := guardrails.NativeSurface(doc, phase == guardrail.Output)
+	customID, pointer := batchPayload(doc, phase == guardrail.Output)
+	surface, surfErr := guardrails.NativeSurfaceAt(doc, pointer, phase == guardrail.Output)
 	if surfErr != nil {
 		// Unrecognized or non-text payload: let pass if monitor, otherwise respect engine unavailability.
 		if action == GuardrailActionMonitor {
@@ -270,10 +280,10 @@ func scanLine(
 			return nil, true, false, nil
 		case GuardrailActionRedactLine:
 			if res.Changed {
-				rewritten, applyErr := applyPayloadRewrite(line, pointer, surface, res.Segments)
+				rewritten, applyErr := surface.Apply(res.Segments)
 				if applyErr == nil {
 					summary.RedactedLines++
-					return rewritten, false, false, nil
+					return rewritten.Bytes(), false, false, nil
 				}
 			}
 			// If a blocking rule triggered without redaction spans, redact via
@@ -300,12 +310,12 @@ func scanLine(
 			summary.BlockedLines++
 			return nil, false, true, nil
 		default: // redact_line
-			rewritten, applyErr := applyPayloadRewrite(line, pointer, surface, res.Segments)
+			rewritten, applyErr := surface.Apply(res.Segments)
 			if applyErr != nil {
 				return nil, false, false, applyErr
 			}
 			summary.RedactedLines++
-			return rewritten, false, false, nil
+			return rewritten.Bytes(), false, false, nil
 		}
 	}
 
@@ -317,109 +327,26 @@ func scanLine(
 	return line, false, false, nil
 }
 
-// extractBatchPayload extracts the custom_id and the inner request/response
-// JSON payload across OpenAI, Anthropic, Gemini, Vertex, and Bedrock JSONL
-// batch schemas.
-func extractBatchPayload(line []byte, output bool) (customID string, pointer []string, payload []byte, ok bool) {
-	var envelope map[string]json.RawMessage
-	if err := json.Unmarshal(line, &envelope); err != nil || envelope == nil {
-		return "", nil, nil, false
-	}
-	for _, key := range []string{"custom_id", "key", "recordId"} {
-		if raw, exists := envelope[key]; exists {
-			var s string
-			if json.Unmarshal(raw, &s) == nil && s != "" {
-				customID = s
-				break
-			}
+// batchPayload resolves native payloads and provider-specific batch envelopes
+// in precedence order. The empty pointer denotes a top-level native payload.
+func batchPayload(doc oif.Document, output bool) (string, string) {
+	id := ""
+	for _, name := range []string{"custom_id", "key", "recordId"} {
+		v, _ := doc.Root().Lookup(name)
+		if id, _ = v.Text(); id != "" {
+			break
 		}
 	}
-
-	if !output {
-		// OpenAI / Together / Mistral: {"custom_id":..., "body": {...}}
-		if body, exists := envelope["body"]; exists && isJSONObject(body) {
-			return customID, []string{"body"}, body, true
-		}
-		// Anthropic: {"custom_id":..., "params": {...}}
-		if params, exists := envelope["params"]; exists && isJSONObject(params) {
-			return customID, []string{"params"}, params, true
-		}
-		// Gemini / Vertex: {"key":..., "request": {...}}
-		if req, exists := envelope["request"]; exists && isJSONObject(req) {
-			return customID, []string{"request"}, req, true
-		}
-		// Bedrock: {"recordId":..., "modelInput": {...}}
-		if modelInput, exists := envelope["modelInput"]; exists && isJSONObject(modelInput) {
-			return customID, []string{"modelInput"}, modelInput, true
-		}
-		// Top-level native request object
-		return customID, nil, line, true
+	paths := []string{"/body", "/params", "/request", "/modelInput"}
+	if output {
+		paths = []string{"/response/body", "/response", "/result/message", "/modelOutput"}
 	}
-
-	// Output schemas:
-	// OpenAI / Together / Mistral: {"custom_id":..., "response": {"status_code": 200, "body": {...}}}
-	if respRaw, exists := envelope["response"]; exists && isJSONObject(respRaw) {
-		var respObj map[string]json.RawMessage
-		if json.Unmarshal(respRaw, &respObj) == nil {
-			if body, hasBody := respObj["body"]; hasBody && isJSONObject(body) {
-				return customID, []string{"response", "body"}, body, true
-			}
-		}
-		// Gemini / Vertex output: {"response": {"candidates": [...]}}
-		return customID, []string{"response"}, respRaw, true
-	}
-	// Anthropic output: {"custom_id":..., "result": {"type": "succeeded", "message": {...}}}
-	if resultRaw, exists := envelope["result"]; exists && isJSONObject(resultRaw) {
-		var resultObj map[string]json.RawMessage
-		if json.Unmarshal(resultRaw, &resultObj) == nil {
-			if msg, hasMsg := resultObj["message"]; hasMsg && isJSONObject(msg) {
-				return customID, []string{"result", "message"}, msg, true
-			}
+	for _, path := range paths {
+		if v, ok := doc.Lookup(path); ok && v.Kind() == oif.Object {
+			return id, path
 		}
 	}
-	// Bedrock output: {"recordId":..., "modelOutput": {...}}
-	if modelOutput, exists := envelope["modelOutput"]; exists && isJSONObject(modelOutput) {
-		return customID, []string{"modelOutput"}, modelOutput, true
-	}
-	return customID, nil, line, true
-}
-
-func applyPayloadRewrite(line []byte, pointer []string, surface *guardrails.Surface, segments []guardrails.Segment) ([]byte, error) {
-	rewrittenDoc, err := surface.Apply(segments)
-	if err != nil {
-		return nil, err
-	}
-	rewrittenBytes := rewrittenDoc.Bytes()
-	if len(pointer) == 0 {
-		return rewrittenBytes, nil
-	}
-	var root map[string]json.RawMessage
-	if err := json.Unmarshal(line, &root); err != nil {
-		return nil, err
-	}
-	if len(pointer) == 1 {
-		root[pointer[0]] = rewrittenBytes
-		return json.Marshal(root)
-	}
-	if len(pointer) == 2 {
-		var nested map[string]json.RawMessage
-		if err := json.Unmarshal(root[pointer[0]], &nested); err != nil {
-			return nil, err
-		}
-		nested[pointer[1]] = rewrittenBytes
-		encodedNested, err := json.Marshal(nested)
-		if err != nil {
-			return nil, err
-		}
-		root[pointer[0]] = encodedNested
-		return json.Marshal(root)
-	}
-	return rewrittenBytes, nil
-}
-
-func isJSONObject(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) > 0 && trimmed[0] == '{'
+	return id, ""
 }
 
 func hasViolation(decisions []guardrail.Evidence) bool {
