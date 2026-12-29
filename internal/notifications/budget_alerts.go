@@ -20,7 +20,8 @@ const dueAlertSQL = `WITH current_windows(window_kind,window_id) AS (
   THEN COALESCE(kw.charged,gw.charged,aw.charged)
   ELSE COALESCE(kw.accrued,gw.accrued,aw.accrued) END::text AS accrued,
  ((COALESCE(k.effective_limits,g.effective_limits,inst.budget_policy,org.budget_policy,proj.budget_policy)->>(CASE r.window_kind WHEN 'day' THEN 'daily' WHEN 'week' THEN 'weekly' ELSE 'monthly' END||'_cost_limit'))::numeric
- +olp.active_budget_increase(COALESCE(a.id,r.subject_id),r.window_kind,cw.window_id,$2))::text AS limit,
+ +olp.active_budget_increase(COALESCE(a.id,r.subject_id),r.window_kind,cw.window_id,$2)
+ +COALESCE(roll.rollover_credit,0))::text AS limit,
  COALESCE(d.enabled,false) AS has_destination
 FROM olp.notification_rules r
 LEFT JOIN olp.notification_destinations d ON d.id=r.destination_id
@@ -34,6 +35,8 @@ LEFT JOIN olp.aggregate_budget_accounts a ON
  (r.subject_kind='installation' AND a.installation_id=r.subject_id)
  OR (r.subject_kind='organization' AND a.organization_id=r.subject_id)
  OR (r.subject_kind='project' AND a.project_id=r.subject_id AND a.attribution_key IS NULL)
+LEFT JOIN olp.budget_window_rollovers roll ON roll.owner_id=COALESCE(a.id,r.subject_id)
+ AND roll.window_kind=cw.window_kind AND roll.window_id=cw.window_id
 LEFT JOIN olp.api_key_cost_windows kw ON kw.api_key_id=k.id AND kw.window_kind=cw.window_kind AND kw.window_id=cw.window_id
 LEFT JOIN olp.budget_group_cost_windows gw ON gw.budget_group_id=g.id AND gw.window_kind=cw.window_kind AND gw.window_id=cw.window_id
 LEFT JOIN olp.aggregate_cost_windows aw ON aw.account_id=a.id AND aw.window_kind=cw.window_kind AND aw.window_id=cw.window_id

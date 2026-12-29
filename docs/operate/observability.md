@@ -544,8 +544,8 @@ Notifications depend on Valkey only for limiter-backed signals. Monitor `notific
 
 | Event | Fires when |
 | --- | --- |
-| `budget.threshold` | An `api_key`, `budget_group`, `installation`, `organization`, or `project` budget reaches or exceeds a configured percentage (1 to 100) of its daily, weekly, or monthly cost or charge budget |
-| `budget.exhausted` | A key, group, project, organization, or end-user budget is exhausted |
+| `budget.threshold` | An `api_key`, `budget_group`, `installation`, `organization`, or `project` budget reaches or exceeds a configured percentage (1 to 100) of its effective daily, weekly, or monthly cost or charge budget, including active increases and rollover credit |
+| `budget.exhausted` | A key, group, installation, project, organization, or end-user budget reaches its effective cost or charge cap, including named tiers, rollover credit and applicable increases. This covers calendar, custom-duration and lifetime windows |
 | `key.expiring` | An API key approaches expiry or its rotation interval within the configured `lead_time_seconds` (default 86,400) |
 | `provider.grant.lapsed` | An active enrolled provider grant lapses and can no longer refresh its access token |
 | `provider.circuit.open` | Fleet-shared health ([fleet health](../use/routing.md#explain-and-observe)) opens a provider's circuit |
