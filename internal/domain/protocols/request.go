@@ -222,36 +222,85 @@ func parseDocument(family wire.Format, doc oif.Document, model, expectedModel st
 		}
 		return wire.NewRequest(family, anthropicModel, stream, doc)
 	}
+	if err := validateGeminiValue(family, root, model, expectedModel); err != nil {
+		return nil, err
+	}
+	return pathRequest(family, model, family == wire.GeminiStream, doc)
+}
+
+// ValidateGeminiValue validates a parsed request, including requests embedded
+// in inline batches and JSONL rows, without copying or reparsing its source.
+func ValidateGeminiValue(family wire.Format, root oif.Value, model string) error {
+	if family != wire.Gemini && family != wire.GeminiStream && family != wire.GeminiCount {
+		return requestError("", "expected a Gemini protocol family")
+	}
+	if root.Kind() != oif.Object {
+		return requestError("", "expected a JSON object")
+	}
+	return validateGeminiValue(family, root, model, "")
+}
+
+func validateGeminiValue(family wire.Format, root oif.Value, model, expectedModel string) error {
 	stream := family == wire.GeminiStream
 	content := root
 	if wrapped := member(root, "generateContentRequest"); wire.Present(wrapped) {
 		if family != wire.GeminiCount || wire.Present(member(root, "contents")) {
-			return nil, requestError("generateContentRequest", "countTokens accepts either contents or generateContentRequest")
+			return requestError("generateContentRequest", "countTokens accepts either contents or generateContentRequest")
 		}
 		if wrapped.Kind() != oif.Object {
-			return nil, requestError("", "expected a JSON object")
+			return requestError("", "expected a JSON object")
 		}
 		content = wrapped
 	}
-	// The controls are in the generation config, and nothing else of the
-	// request is read for them.
-	controls := Object{}
-	if config := member(content, "generationConfig"); config.Kind() != oif.Absent {
-		controls["generationConfig"] = config.Bytes()
-	}
-	if err := validateNativeControls(controls, true); err != nil {
-		return nil, err
+	if err := validateGeminiControls(member(content, "generationConfig")); err != nil {
+		return err
 	}
 	if err := validateGeminiContents(content); err != nil {
-		return nil, err
+		return err
 	}
 	if (expectedModel == "" && !ids.ValidRouteSlug(model)) || (expectedModel != "" && model != expectedModel) {
-		return nil, requestError("model", "model must name a published route slug")
+		return requestError("model", "model must name a published route slug")
 	}
 	if family.Operation() != "generation" && stream {
-		return nil, requestError("stream", "token counting supports unary requests only")
+		return requestError("stream", "token counting supports unary requests only")
 	}
-	return pathRequest(family, model, stream, doc)
+	return nil
+}
+
+func validateGeminiControls(config oif.Value) error {
+	if !wire.Present(config) {
+		return nil
+	}
+	if config.Kind() != oif.Object {
+		return requestError("generationConfig", "generationConfig must be an object")
+	}
+	for _, spec := range [...]struct {
+		name     string
+		min, max int64
+	}{
+		{"maxOutputTokens", 1, 4294967295},
+		{"candidateCount", 1, 65535},
+		{"topK", 0, 2147483647},
+	} {
+		if v := member(config, spec.name); wire.Present(v) {
+			n, ok := wire.Count(v)
+			if !ok || n < spec.min || n > spec.max {
+				return requestError("generationConfig."+spec.name, "expected an integer within the protocol range")
+			}
+		}
+	}
+	for _, spec := range [...]struct {
+		name string
+		max  float64
+	}{{"temperature", 2}, {"topP", 1}} {
+		if v := member(config, spec.name); wire.Present(v) {
+			n, err := strconv.ParseFloat(v.Raw(), 64)
+			if v.Kind() != oif.Number || err != nil || n < 0 || n > spec.max {
+				return requestError("generationConfig."+spec.name, "numeric parameter is outside the protocol range")
+			}
+		}
+	}
+	return nil
 }
 
 func validateGeminiContents(content oif.Value) error {
