@@ -131,7 +131,7 @@ Every key carries the installation namespace prefix `olp:<installation>:`, isola
 | `<prefix>limits:{<cost owner>}:charge:pending`, `:charge:expiry` | Equivalent in-flight reservation state for charge-basis budgets. |
 | `<prefix>limits:provider-cooldown:<scope>` | Credential-version and credential-slot cooldown markers whose expiry durations come from the resolved health policy (`health.*` installation defaults and per-provider `options.health_policy` overrides; see [health policy and failover thresholds](../use/routing.md#health-policy-and-failover-thresholds)). |
 | `<prefix>limits:health:cooldowns` | Sorted set tracking active cooldown keys and expiry timestamps across the fleet, sized by the resolved rate-limit and credential cooldown thresholds. |
-| `<prefix>limits:health:circuits` | Provider circuit expiry timestamps (derived from the resolved `circuit_open_seconds` policy) and manual reset timestamps. Gateways poll every two seconds. |
+| `<prefix>limits:health:circuits` | Provider circuit expiry timestamps (derived from the resolved `circuit_open_seconds` policy) and manual reset timestamps in `reset:<provider_id>` fields. Gateways poll every two seconds and consider reset markers for 24 hours. |
 | `<prefix>limits:health:probes`, `:health:probe:<provider>/<model>` | Latest active probe result per provider and the coordination claim keeping one probe per model and interval. |
 | `<prefix>request-metadata` | Request metadata stream read by consumer group `olp:persistence`. |
 
@@ -277,7 +277,7 @@ See [compatibility](../use/compatibility.md#provider-retained-state-and-batches)
 
 ## Response cache
 
-Response caching uses a separate evicting Valkey instance via `OLP_CACHE_VALKEY_URL` (or `OLP_CACHE_VALKEY_URL_FILE`). Cache failures return `bypass` without affecting coordination or accounting on the primary Valkey. Monitor `olp_cache_requests_total`, `olp_cache_bytes_stored_total`, and `olp_cache_errors_total`, and purge by route or project namespace when needed. See [response caching](../use/caching.md).
+Response caching uses a separate evicting Valkey instance via `OLP_CACHE_VALKEY_URL` (or `OLP_CACHE_VALKEY_URL_FILE`). Lookup failures return `bypass` without affecting coordination or accounting on the primary Valkey. Monitor `olp_cache_requests_total`, `olp_cache_bytes_stored_total` and `olp_cache_errors_total`. Watch `olp_cache_writes_dropped_total` for writes skipped during saturation or shutdown. Purge by route or project namespace when needed. See [response caching](../use/caching.md).
 
 ## Batch settlement recovery
 

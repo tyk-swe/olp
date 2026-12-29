@@ -9,7 +9,7 @@ The left sidebar groups pages into five sections (**Gateway**, **Observe**, **Sp
 | Section | Key pages | Owning guide |
 | --- | --- | --- |
 | **Gateway** | Providers, Models (`Provider models` `/models`, `Published catalog` `/models/catalog`), Routes (`/routes`), Guardrails (**Checks** `/guardrails/checks`, **Policies** `/guardrails/policies`, **Where they apply** `/guardrails/attachments`, with **Test guardrails**), Plugins | [Providers](providers.md), [Routing](routing.md), [Guardrails](guardrails.md), [Plugins](plugins.md) |
-| **Observe** | Requests (`/requests`), Trace waterfall (`/traces/[traceId]`), Health, Audit log, Notifications, Exports (`/exports`: **Telemetry exports** with vendor presets and test delivery, **Prompt capture**, **Signed usage records** with test delivery), Media jobs (`/media-jobs`), Provider resources (`/provider-resources`, including **Cloud retrieval bindings**) | [Media](media.md), [Retrieval](retrieval.md), [Observability](../operate/observability.md), [Operations](../operate/operations.md) |
+| **Observe** | Requests (`/requests`), Trace waterfall (`/traces/[traceId]`), Health, Audit log, Notifications, Exports (`/exports`: **Telemetry exports** with vendor presets and test delivery, **Prompt capture**, **Signed usage records** with test delivery), Media jobs (`/media-jobs`), Batch jobs (`/batch-jobs`), Provider resources (`/provider-resources`, including **Cloud retrieval bindings**) | [Media](media.md), [Batch jobs](#batch-jobs), [Retrieval](retrieval.md), [Observability](../operate/observability.md), [Operations](../operate/operations.md) |
 | **Spend** | Usage (`/usage`, `/usage/routing`, `/usage/reconciliation`, `/usage/calculator`), Budgets (**Installation limit**, **Budget groups**, **Increase requests**, **Pending agent spend** under `/budgets/*`, with **Enforcement mode** and inline **Threshold alerts**), Pricing (`/pricing/*`) | [Access](access.md), [Pricing](../operate/pricing.md), [FinOps](../operate/finops.md) |
 | **Access** *(collapsed by default)* | API keys (`/keys`), Projects, Organizations, Members (People, Invitations, Sessions), Identity (Single sign-on, Directory sync, Workload identity, Management tokens) | [Access](access.md) |
 | **Agents & Code mode** *(optional)* | Agents and tools (`/agents/toolsets`, `/agents/definitions`, `/agents/prompts`), MCP servers (`/mcp-servers`), Activity (`/activity/*`, including **Runs**, **Tool calls**, **Agent-to-agent tasks**, **Delegations**), Investigations (`/investigations`), My connections (`/agents/grants`), Code mode (`/code-mode/*`) | [Agents](agents.md), [Code mode](code-mode.md) |
@@ -36,6 +36,11 @@ Open the trace waterfall explorer at `/traces/[traceId]` from any request's **Tr
 
 Under **Health** (`/health`), the page header provides live refresh controls to **Pause updates** or **Resume updates**, display the polling interval and last-checked timestamp, and trigger a manual **Refresh**. Compare **Active health check** with **Last connection test**: the active check shows the sampled model, status and observation time when a probe has run, while the connection test shows the result of the operator’s last manual test.
 
+When a provider card shows **Circuit breaker** with **Open until** and a date,
+authorized managers can choose **Reset circuit** after fixing the cause.
+See [reset a provider circuit](routing.md#reset-a-provider-circuit) for the
+permissions and the cooldowns this clears.
+
 Open **Audit log** (`/audit`) to filter administrative events with searchable pickers for **Action** and (under **More filters**) **Resource type** (both with custom-entry fallback) and **Done by**, alongside **Outcome** and **Resource ID** filters. The **From** and **To** date-time inputs display a `Local time (<TZ>)` hint matching your browser time zone. In the results table, resource IDs render as clickable entity links (when you have permission to view the target) with an inline copy button.
 
 If **Usage** reports unpriced traffic, check the applicable [price revision](../operate/pricing.md) and the request's usage evidence. Inspect **Data pipeline details** for pending acknowledgements or lag before reconciling totals.
@@ -45,6 +50,20 @@ If a key with available budget gets `cost_accounting_incomplete`, open
 consumer health. An accounting gap can outlast the backlog. The
 [runbook](../operate/operations.md#accounting-delivery-and-shutdown) explains
 how to read the affected window and its end time.
+
+### Batch jobs
+
+Open **Observe → Batch jobs** (`/batch-jobs`) to compare route, provider,
+job state, item counts and guardrail outcomes. Select a job to open
+`/batch-jobs/{job_id}`. **Output & error preview** shows bounded excerpts.
+**Guardrails** shows counts and sample triggers. **Billing settlement**
+tracks accounting separately from provider completion.
+
+With change authority and `configure`, use **Refresh status**, **Cancel batch**
+or the JSONL download buttons when available. **Retry failed lines** asks
+for confirmation and opens the linked child job. Check the parent and child
+links before repeating a submission. See [batch jobs management](../operate/automation.md#batch-jobs-management)
+for retry eligibility, permissions and error handling.
 
 ## Exports
 

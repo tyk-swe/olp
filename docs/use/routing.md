@@ -38,6 +38,12 @@ the model is unlisted or has no token rates.
 
 `GET /api/v1/provider-vendors` lists the reviewed vendor contracts in [`internal/domain/vendors/catalog.go`](../../internal/domain/vendors/catalog.go), defining each vendor's documented operations, generation dialects, refused parameters, and renamed fields. A vendor that documents only Chat Completions receives Chat Completions (including lossless translation of supported Responses requests). On transformed routes, OLP omits [explicit client defaults](compatibility.md#explicit-client-defaults) that the vendor cannot accept. Other unsupported controls fail before selection. OLP rewrites renamed fields automatically (for example `max_completion_tokens` -> `max_tokens` where required, `seed` -> `random_seed` on Mistral, `dimensions` -> `output_dimension` on Voyage; setting both names to non-null values fails).
 
+The catalog's `ErrorFormat` tells the connector how to interpret provider
+rejections. The default is OpenAI. The exceptions are `aws_smithy`
+(`amazon-bedrock`, `amazon-sagemaker`), `cohere` (`cohere`, `cohere-native-v2`),
+`mistral` (`mistral`) and `voyage` (`voyage`). A caller receives the
+[error envelope for its own surface](compatibility.md#unary-timeouts-and-conflicts).
+
 ## Provider lifecycle
 
 Provider creation, activation, disabling, restoration and deletion accept an optional `Idempotency-Key` for replay. Draft edits with `PATCH /api/v1/providers/{provider_id}` do not store a replay. Send the observed ETag in `If-Match` to reject stale changes.
@@ -122,6 +128,20 @@ Updating any `health.*` key through `PUT /api/v1/settings/{key}` (or the console
 In the provider's **Settings** tab, expand **Billing, commitments & credential pool** and choose **Validate access** on the new slot. Validation alone leaves the slot in the draft. Choose **Save & apply** to publish the pending changes.
 
 ![Validated priority-one standby slot alongside the active default slot](../images/provider-credential-pool.png)
+
+### Reset a provider circuit
+
+After correcting the upstream failure, use **Reset circuit** on the provider's
+**Health** card or send `POST /api/v1/provider-health/{provider_id}/reset-circuit`.
+The caller needs `configure` and change authority for the provider's project.
+Browser sessions also require `X-CSRF-Token`.
+
+A successful request returns HTTP 200 `ProviderCircuitResetResponse` with
+`provider_id` and `reset: true`. This clears the shared circuit and credential
+cooldowns. Slot rate-limit cooldowns remain active. Gateways poll every two
+seconds and preserve newer failures and active half-open probes. HTTP 503
+`fleet_health_unavailable` means shared health state is unconfigured or
+unavailable. Check [provider health](../operate/operations.md) before resuming traffic.
 
 ## Scoped routing policies
 
