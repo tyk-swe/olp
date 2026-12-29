@@ -52,7 +52,7 @@ func (s liveSurface) live(w http.ResponseWriter, r *http.Request) {
 	defer func() { s.kernel.Settle.Finish(x, end.out, end.status) }()
 	fail := func(e *fault.Error) {
 		x.Accounting.Failure, end.status = e, e.Status
-		fault.WriteSurfaceError(w, e, "gemini")
+		x.WriteSurfaceError(w, e, "gemini")
 	}
 	handshake := duplex.SessionHandshake{
 		OriginForbidden: "This origin is not allowed to open Live sessions.",

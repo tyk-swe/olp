@@ -17,6 +17,7 @@ import (
 	mediacontract "github.com/tyk-swe/olp/internal/connectors/contracts/media"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/media"
@@ -296,4 +297,67 @@ func TestVideoUsageIsChargedOnlyOnCreation(t *testing.T) {
 	if u := mediaUsage(nil, result); u != nil {
 		t.Fatalf("retrieval billed %+v", u)
 	}
+}
+
+func TestMediaDeliveryErrorHeaders(t *testing.T) {
+	t.Parallel()
+
+	t.Run("writeEncodingFailure emits telemetry after attempt", func(t *testing.T) {
+		t.Parallel()
+		_, _, x := mediaDelivery(t)
+		x.Accounting.NoteAttempt(events.AttemptFact{Ordinal: 1, VendorID: "openai", UpstreamModel: "whisper-1"})
+		rec := httptest.NewRecorder()
+		got := writeEncodingFailure(rec, x, &media.Error{Status: http.StatusBadGateway, Code: "provider_protocol_error", Message: "bad transcript"})
+		if got.status != http.StatusBadGateway || rec.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d/%d, want 502", got.status, rec.Code)
+		}
+		if rec.Header().Get("X-Olp-Attempts") != "1" || rec.Header().Get("X-Olp-Retries") != "0" || rec.Header().Get("X-Olp-Fallbacks") != "0" {
+			t.Errorf("missing telemetry headers: %v", rec.Header())
+		}
+		if rec.Header().Get("X-Olp-Overhead-Duration-Ms") == "" {
+			t.Errorf("missing X-Olp-Overhead-Duration-Ms header")
+		}
+		if rec.Header().Get("X-Olp-Cost") != "" {
+			t.Errorf("unexpected X-Olp-Cost = %q on error", rec.Header().Get("X-Olp-Cost"))
+		}
+	})
+
+	t.Run("streamMediaArtifact missing staged file emits telemetry after attempt", func(t *testing.T) {
+		t.Parallel()
+		s, _, x := mediaDelivery(t)
+		x.Accounting.NoteAttempt(events.AttemptFact{Ordinal: 1, VendorID: "openai", UpstreamModel: "tts-1"})
+		rec := httptest.NewRecorder()
+		missing := s.streamMediaArtifact(rec, x, http.StatusOK, true, &staging.Artifact{Handle: staging.Handle("missing")})
+		if missing.status != http.StatusBadGateway || rec.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d/%d, want 502", missing.status, rec.Code)
+		}
+		if rec.Header().Get("X-Olp-Attempts") != "1" || rec.Header().Get("X-Olp-Overhead-Duration-Ms") == "" {
+			t.Errorf("missing telemetry headers: %v", rec.Header())
+		}
+	})
+
+	t.Run("failMediaOutcome emits telemetry after attempt and omits pre-dispatch", func(t *testing.T) {
+		t.Parallel()
+		gw := kernel.New(kernel.Options{
+			Runtime: stubRuntime{},
+			Egress:  &egress.Policy{},
+			Log:     slog.New(slog.DiscardHandler),
+			Getenv:  func(string) string { return "" },
+		}, kernel.Config{})
+		s := surface{kernel: Dependencies{Entry: gw.Entry, Settle: gw.Settle, Log: gw.Services.Log}}
+		pre := httptest.NewRecorder()
+		xPre := gw.Entry.SessionCall(pre, httptest.NewRequest(http.MethodPost, "/v1/videos", nil), wire.VideoCreate, "unary")
+		s.failMediaOutcome(xPre, pre, kernel.NewAttemptFailure(kernel.AttemptFailureSpec{Class: kernel.ClassUpstreamServer}))
+		if pre.Header().Get("X-Olp-Attempts") != "" {
+			t.Errorf("pre-dispatch unexpectedly emitted X-Olp-Attempts = %q", pre.Header().Get("X-Olp-Attempts"))
+		}
+
+		post := httptest.NewRecorder()
+		xPost := gw.Entry.SessionCall(post, httptest.NewRequest(http.MethodPost, "/v1/videos", nil), wire.VideoCreate, "unary")
+		xPost.Accounting.NoteAttempt(events.AttemptFact{Ordinal: 1, VendorID: "openai", UpstreamModel: "sora-2"})
+		s.failMediaOutcome(xPost, post, kernel.NewAttemptFailure(kernel.AttemptFailureSpec{Class: kernel.ClassUpstreamServer}))
+		if post.Header().Get("X-Olp-Attempts") != "1" || post.Header().Get("X-Olp-Overhead-Duration-Ms") == "" {
+			t.Errorf("post-attempt missing telemetry headers: %v", post.Header())
+		}
+	})
 }
