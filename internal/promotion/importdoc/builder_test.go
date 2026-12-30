@@ -80,7 +80,8 @@ func TestEnsureProviderDeduplicationTruncationAndCollision(t *testing.T) {
 	if first.Name != "openai" {
 		t.Fatalf("first.Name = %q, want %q", first.Name, "openai")
 	}
-	if !first.inlineSecretStripped {
+	_, slots := b.Build()
+	if len(slots) != 1 || !slots[0].InlineSecretStripped {
 		t.Fatalf("expected inlineSecretStripped to propagate to true on reuse")
 	}
 
