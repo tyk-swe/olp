@@ -8,14 +8,16 @@
 
 **[SC 2.4.11 Focus Not Obscured (Minimum) (AA)](https://www.w3.org/TR/WCAG22/#focus-not-obscured-minimum)**
 
-Visit `/identity/sso` at 320 × 640 with an unconfigured SAML provider. Tab through the form from the beginning of `main`, leaving Metadata URL empty. After that input, **Identity provider metadata XML** receives focus. In Chromium the textarea starts at y=523 and in WebKit at y=542. The opaque action bar covers y=519–640. The remainder is below the viewport. A keyboard user sees no part of the focused control. Firefox scrolled it clear.
+Visit `/identity/sso` at 320 × 640 with an unconfigured SAML provider. Tab through the form from the beginning of `main`, leaving Metadata URL empty. After that input, **Identity provider metadata XML** receives focus. In Chromium and WebKit the textarea started at y=523 after scrolling settled. The opaque action bar covers y=519–640. The remainder is below the viewport. A keyboard user sees no part of the focused control. Firefox scrolled it clear.
 
-The two actions wrap to a 121 px bar while the page reserves 5.5 rem (88 px at default size). Let the bar scroll normally when it wraps, or measure its actual height and keep focused fields clear of it. In a Chromium trial, static positioning brought the field back into view at y=466. Retest Tab and Shift+Tab with one and two rows of actions. Check that the focused field itself is visible.
+![At 320 by 640 the SAML field label is visible, but the entire focused textarea is under the Save and Reload actions or below the viewport.](../images/accessibility-saml.png)
+
+The two actions wrap to a 121 px bar while the page reserves 5.5 rem (88 px at default size). Let the bar scroll normally when it wraps, or measure its actual height and keep focused fields clear of it. In a Chromium trial, static positioning brought the field back into view at y=466. Retest Tab and Shift+Tab with one and two rows of actions. Check that the focused field itself is visible. The [provider forms](accessibility-providers.md#p33--sticky-provider-actions-hide-focused-controls-with-increased-text-spacing) also need a wrapped-action check.
 
 [SAMLConfigurationPanel.svelte:114–132](../../console/src/lib/features/identity/saml/SAMLConfigurationPanel.svelte#L114-L132) ·
 [SAMLConfigurationPanel.svelte:205–213](../../console/src/lib/features/identity/saml/SAMLConfigurationPanel.svelte#L205-L213) ·
 [FormActions.svelte:25–31](../../console/src/lib/components/FormActions.svelte#L25-L31) ·
-[controls.css:445–475](../../console/src/styles/controls.css#L445-L475) ·
+[controls.css:489–520](../../console/src/styles/controls.css#L489-L520) ·
 [base.css:85–87](../../console/src/styles/base.css#L85-L87) ·
 [tokens.css:71](../../console/src/styles/tokens.css#L71)
 
@@ -23,9 +25,9 @@ The two actions wrap to a 121 px bar while the page reserves 5.5 rem (88 px at d
 
 **[SC 2.4.7 Focus Visible (AA)](https://www.w3.org/TR/WCAG22/#focus-visible)**
 
-With the owner account at 1280 × 768, press Ctrl+K, Up Arrow to wrap to the last result, then type `a`. In all three engines, the outlined **Add a provider** option moved to y=−1458 while the visible list started at y=172. Enter still opens that unseen option. The input keeps its ring, but the [active descendant treated as focused](https://www.w3.org/TR/wai-aria-1.2/#managingfocus) has no visible indicator.
+With the owner account at 1280 × 768, press Ctrl+K, Up Arrow to wrap to the last result, then type `a`. In Chromium, Firefox and WebKit, the outlined **Add a provider** option moved above y=−2256 while the visible list started near y=171. Enter still opens that unseen option. The input keeps its ring, but the [active descendant treated as focused](https://www.w3.org/TR/wai-aria-1.2/#managingfocus) has no visible indicator.
 
-The arrow handler scrolls, while typing, clearing and changing scope reset the cursor without revealing the new active descendant. After rendering keyboard or search changes, scroll the active option into the results viewport. Avoid pulling a pointer user's scroll position back on hover. Calling `scrollIntoView({ block: 'nearest' })` on the new selection restored it to y=172. Repeat with delayed entity results and check that the highlighted row, `aria-activedescendant` and Enter destination agree. The [W3C combobox example](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-autocomplete-list/) explains why authors must manage this scroll.
+The arrow handler scrolls, while typing, clearing and changing scope reset the cursor without revealing the new active descendant. After rendering keyboard or search changes, scroll the active option into the results viewport. Avoid pulling a pointer user's scroll position back on hover. Calling `scrollIntoView({ block: 'nearest' })` on the new selection restored it to the visible top edge. Repeat with delayed entity results and check that the highlighted row, `aria-activedescendant` and Enter destination agree. The [W3C combobox example](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-autocomplete-list/) explains why authors must manage this scroll.
 
 [CommandPalette.svelte:170–171](../../console/src/lib/shell/CommandPalette.svelte#L170-L171) ·
 [CommandPalette.svelte:190–215](../../console/src/lib/shell/CommandPalette.svelte#L190-L215) ·
@@ -52,7 +54,7 @@ Use the available viewport height on short screens. Collapse the shortcut hints,
 
 **[SC 2.4.7 Focus Visible (AA)](https://www.w3.org/TR/WCAG22/#focus-visible)**
 
-On `/keys` at 1280 × 720, use Enter on **Actions for** a key. Leave the menu open, narrow the viewport to 320 px, then press Tab. All three browsers moved focus to **Usage** outside the viewport. In Chromium the fixed menu still started at x=1010 and the link at x=1017. The page cannot scroll to those coordinates. On `/audit`, open a raw action value before resizing. The next Tab focused its Copy button at x=568 in Chromium, off the 320 px page.
+On `/keys` at 1280 × 720, use Enter on **Actions for** a key. Leave the menu open, narrow the viewport to 320 px, then press Tab. Chromium and WebKit moved focus to **Usage** outside the viewport. In Chromium the fixed menu still started at x=1010 and the link at x=1017. The page cannot scroll to those coordinates. On `/audit`, open a raw action value before resizing. The next Tab focused its Copy button at x=529 in Chromium, off the 320 px page.
 
 Reposition on viewport and anchor changes or close and restore focus to a visible trigger when the anchor disappears. Clamp both axes, limit panel height and allow internal scrolling. Verify every menu item and the popover Copy button remain visible on focus after resizing, rotating or zooming with the panel open.
 
@@ -75,31 +77,31 @@ Make the hover area continuous above and below the trigger, including when the p
 [InfoPopover.svelte:122–139](../../console/src/lib/components/InfoPopover.svelte#L122-L139) ·
 [InfoPopover.svelte:176–199](../../console/src/lib/components/InfoPopover.svelte#L176-L199) ·
 [TruncatedValue.svelte:32–37](../../console/src/lib/components/TruncatedValue.svelte#L32-L37) ·
-[AuditPage.svelte:265–272](../../console/src/lib/features/access/audit/AuditPage.svelte#L265-L272)
+[AuditPage.svelte:280–287](../../console/src/lib/features/access/audit/AuditPage.svelte#L280-L287)
 
 ### S07 · The entity picker accepts a choice before the user can see it
 
 **[SC 2.4.7 Focus Visible (AA)](https://www.w3.org/TR/WCAG22/#focus-visible)**
 
-In the desktop audit log, focus **Action**, press Up Arrow to reach the last of 86 options, then type `a`. Chromium highlighted the first match at y=−3135 while the list occupied y=200–440. The same problem occurs on initial focus. At 320 × 640, Tab from the start of the media jobs filters to **Provider**. The active option began at y=649, entirely below the viewport. Enter committed that unseen provider. At 320 × 256 the audit Action picker also opened below the screen.
+In the desktop audit log, focus **Action**, press Up Arrow to reach the last of 88 options, then type `a`. Chromium highlighted the first match at y=−3188 while the list occupied y=200–440. The same problem occurs on initial focus. At 320 × 640, Tab from the start of the media jobs filters to **Provider**. The active option began at y=649, entirely below the viewport. Enter committed that unseen provider. At 320 × 256 the audit Action picker also opened below the screen.
 
 Only the arrow handlers routinely reveal the active option. After opening, filtering, loading or toggling a selection, wait for rendering and reveal the active descendant within both the list and the viewport. Place the popup above the input when necessary and reserve room for the focused field. Retest keyboard selection after network delay, with one match, many matches and a previously selected value.
 
-[EntityPicker.svelte:155–163](../../console/src/lib/components/EntityPicker.svelte#L155-L163) ·
-[EntityPicker.svelte:246–256](../../console/src/lib/components/EntityPicker.svelte#L246-L256) ·
-[EntityPicker.svelte:286–305](../../console/src/lib/components/EntityPicker.svelte#L286-L305) ·
-[EntityPicker.svelte:343–364](../../console/src/lib/components/EntityPicker.svelte#L343-L364) ·
-[EntityPicker.svelte:374–405](../../console/src/lib/components/EntityPicker.svelte#L374-L405) ·
-[EntityPicker.svelte:530–535](../../console/src/lib/components/EntityPicker.svelte#L530-L535) ·
-[EntityPicker.svelte:834–853](../../console/src/lib/components/EntityPicker.svelte#L834-L853) ·
-[AuditPage.svelte:148–159](../../console/src/lib/features/access/audit/AuditPage.svelte#L148-L159) ·
+[EntityPicker.svelte:157–165](../../console/src/lib/components/EntityPicker.svelte#L157-L165) ·
+[EntityPicker.svelte:269–279](../../console/src/lib/components/EntityPicker.svelte#L269-L279) ·
+[EntityPicker.svelte:309–328](../../console/src/lib/components/EntityPicker.svelte#L309-L328) ·
+[EntityPicker.svelte:366–387](../../console/src/lib/components/EntityPicker.svelte#L366-L387) ·
+[EntityPicker.svelte:397–428](../../console/src/lib/components/EntityPicker.svelte#L397-L428) ·
+[EntityPicker.svelte:584–589](../../console/src/lib/components/EntityPicker.svelte#L584-L589) ·
+[EntityPicker.svelte:906–925](../../console/src/lib/components/EntityPicker.svelte#L906-L925) ·
+[AuditPage.svelte:163–174](../../console/src/lib/features/access/audit/AuditPage.svelte#L163-L174) ·
 [AsyncJobList.svelte:101–114](../../console/src/lib/components/AsyncJobList.svelte#L101-L114)
 
 ### S08 · Dialog notifications are invisible to the accessibility tree
 
 **[SC 4.1.3 Status Messages (AA)](https://www.w3.org/TR/WCAG22/#status-messages)**
 
-In Playground, load a saved prompt and choose **Save to prompt library**. With a fixture returning HTTP 412 on **Update draft**, choose **Reload latest version**. The dialog stays open. A toast reports that the latest version loaded and edits were preserved. Chromium's accessibility tree excluded both the visible toast and its live-region copy, reporting `activeModalDialog` as the reason. It also excluded Dismiss. Checking only the DOM would miss this. Saving guardrail check and policy drafts uses the same notification path while their dialogs stay open.
+On `/guardrails/checks`, choose **New check**, enter a name, select a project and save the draft. With a successful fixture response, the dialog stayed open and “Draft saved. Activate it when it is ready” appeared over it. Chromium’s accessibility tree excluded the toast, its live-region copy and the Dismiss button, giving `activeModalDialog` as the reason for all three. The Linux AT-SPI tree likewise exposed the dialog and its Activate button, but neither the success message nor Dismiss. A screen reader user can miss the confirmation and the remaining activation step. The same notification path runs when saving a guardrail policy draft and when choosing **Reload latest version** after a Playground prompt conflict.
 
 The root announcers are siblings of the modal. Raising a popover visually does not undo modal inertness. Mount the status region and any actions inside the active dialog, or render that feedback inline there. Route a message to one live region only. Verify the message is present in the platform accessibility tree while the dialog remains open, is announced once without moving focus and can be dismissed from the keyboard.
 
@@ -115,16 +117,16 @@ The root announcers are siblings of the modal. Raising a popover visually does n
 
 **[SC 1.4.11 Non-text Contrast (AA)](https://www.w3.org/TR/WCAG22/#non-text-contrast)**
 
-On a request detail page, inspect the provider name on an attempt before hovering. In Chromium the link and enclosing text share color and weight. The custom underline is the only link cue. Its computed contrast against the card was **1.67:1** in light mode (`#c8c8c8` on `#ffffff`) and **1.99:1** in dark mode (`#494949` on `#171717`). The [W3C underline example, figure 41](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) applies the 3:1 threshold to this cue. Provider table and health links reuse the same faint decoration. Check the surrounding context before classifying every use as a failure.
+On a request detail page, inspect the provider name on an attempt before hovering. In Chromium the link and enclosing text share color and weight. The custom underline is the only link cue. Its computed contrast against the card was **1.67:1** in light mode (`#c8c8c8` on `#ffffff`) and **1.99:1** in dark mode (`#494949` on `#171717`). The [W3C underline example, figure 41](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) applies the 3:1 threshold to this cue. Provider table and health links reuse the same faint decoration. So do the shared request links. Check the surrounding context before classifying every use as a failure.
 
 Use `currentColor` for the default underline or a dedicated token reaching at least 3:1 on each adjacent surface. Keep a visible cue before hover. Check both themes and focused, hovered and selected row backgrounds without darkening decorative dividers globally.
 
 [EntityLink.svelte:41–53](../../console/src/lib/components/EntityLink.svelte#L41-L53) ·
-[EntityLink.svelte:98–115](../../console/src/lib/components/EntityLink.svelte#L98-L115) ·
+[EntityLink.svelte:98–119](../../console/src/lib/components/EntityLink.svelte#L98-L119) ·
 [AttemptCard.svelte:38–43](../../console/src/lib/features/usage/history/AttemptCard.svelte#L38-L43) ·
 [tokens.css:8–10](../../console/src/styles/tokens.css#L8-L10) ·
 [tokens.css:16–23](../../console/src/styles/tokens.css#L16-L23) ·
-[controls.css:137–151](../../console/src/styles/controls.css#L137-L151) ·
+[controls.css:166–191](../../console/src/styles/controls.css#L166-L191) ·
 [ProviderList.svelte:108–115](../../console/src/lib/features/providers/ProviderList.svelte#L108-L115) ·
 [ProviderHealthPanel.svelte:663–666](../../console/src/lib/features/health/ProviderHealthPanel.svelte#L663-L666)
 
@@ -141,27 +143,27 @@ Use `--foreground-muted` for the selected offset, which yields **5.71:1** agains
 [WaterfallTimeline.svelte:532–542](../../console/src/lib/components/waterfall/WaterfallTimeline.svelte#L532-L542) ·
 [WaterfallTimeline.svelte:555–565](../../console/src/lib/components/waterfall/WaterfallTimeline.svelte#L555-L565) ·
 [tokens.css:13–19](../../console/src/styles/tokens.css#L13-L19) ·
-[TraceWaterfallPage.svelte:139–148](../../console/src/lib/features/usage/traces/TraceWaterfallPage.svelte#L139-L148) ·
+[TraceWaterfallPage.svelte:170–179](../../console/src/lib/features/usage/traces/TraceWaterfallPage.svelte#L170-L179) ·
 [RunDetailPage.svelte:225–230](../../console/src/lib/features/agents/activity/RunDetailPage.svelte#L225-L230)
 
 ### C01 · Empty entity pickers report an expanded popup with no listbox
 
 **[SC 4.1.2 Name, Role, Value (A)](https://www.w3.org/TR/WCAG22/#name-role-value)**
 
-On `/keys/new`, focus **Routes** and enter a string with no matches. Chromium and WebKit exposed an expanded combobox, “No matching options” and the manual entry button. There was no listbox to navigate and no `aria-controls` relationship. Chromium’s accessibility tree confirmed the expanded state, and axe reported `aria-required-attr`. The same markup occurs while loading with no options. A screen reader user is told a list is open even though arrow keys have no options to reach.
+On `/keys/new`, focus **Routes** and enter a string with no matches. Chromium and WebKit exposed an expanded combobox, “No matching options” and the manual entry button. There was no listbox to navigate and no `aria-controls` relationship. Linux AT-SPI also exposed Routes as focused and expanded with no associated option list. In Chromium, axe reported `aria-required-attr`. The same markup occurs while loading with no options. A screen reader user is told a list is open even though arrow keys have no options to reach.
 
 Follow the [W3C combobox requirements](https://www.w3.org/TR/wai-aria-1.2/#combobox). Use the actual listbox visibility for `aria-expanded`, keep a stable popup ID and link it with `aria-controls`. Keep loading, no-match text and manual entry separate from the option list. Verify that pending, empty and populated searches expose consistent states, and every active descendant resolves to an available option.
 
-[EntityPicker.svelte:145–152](../../console/src/lib/components/EntityPicker.svelte#L145-L152) ·
-[EntityPicker.svelte:517–539](../../console/src/lib/components/EntityPicker.svelte#L517-L539) ·
-[EntityPicker.svelte:588–606](../../console/src/lib/components/EntityPicker.svelte#L588-L606) ·
-[ApiKeyPolicyForm.svelte:211–230](../../console/src/lib/features/access/api-keys/ApiKeyPolicyForm.svelte#L211-L230)
+[EntityPicker.svelte:147–154](../../console/src/lib/components/EntityPicker.svelte#L147-L154) ·
+[EntityPicker.svelte:571–593](../../console/src/lib/components/EntityPicker.svelte#L571-L593) ·
+[EntityPicker.svelte:642–660](../../console/src/lib/components/EntityPicker.svelte#L642-L660) ·
+[ApiKeyPolicyForm.svelte:228–247](../../console/src/lib/features/access/api-keys/ApiKeyPolicyForm.svelte#L228-L247)
 
 ### C02 · Console search reports a count while hiding the pending search
 
 **[SC 4.1.3 Status Messages (AA)](https://www.w3.org/TR/WCAG22/#status-messages)**
 
-Open console search with Ctrl+K, leave **All** selected and type `key`. With one delayed route response, Chromium and WebKit visibly showed “Searching…” alongside four matches. The pending indicator was hidden from assistive technology, the input had no busy state and the live region said only “4 results”. A user may treat a partial list as final. In the local Chromium run without response interception, “Searching…” also persisted over four seconds after typing despite successful responses. On a subsequent unmatched query the live text still said “Searching…” at the same checkpoint.
+Open console search with Ctrl+K, leave **All** selected and type `key`. Delay the routes response by 1.6 seconds. In all three browsers, “Searching…” appeared alongside five matches on the seeded installation. The indicator was hidden from assistive technology, the input had no busy state and the live region said only “5 results”. When the request finished without adding a match, the indicator disappeared and the live text stayed identical. A user may treat a partial list as final. A query with no matches did report its eventual empty result.
 
 Use one result status that distinguishes partial counts from settled results. Recompute it as each active query settles and ignore earlier query results when the search changes. Test a static match plus a delayed entity match, a delayed response adding no rows and a query with zero matches. The last update must convey completion even when the count stays the same.
 
@@ -174,7 +176,7 @@ Use one result status that distinguishes partial counts from settled results. Re
 
 **[SC 2.4.11 Focus Not Obscured (Minimum) (AA)](https://www.w3.org/TR/WCAG22/#focus-not-obscured-minimum)** · **[SC 2.4.7 Focus Visible (AA)](https://www.w3.org/TR/WCAG22/#focus-visible)**
 
-Enable **Keep notifications open**, then open a saved prompt in `/agents/prompts`. At 320 × 256 CSS pixels in Chromium, load a revision into the draft twice using Enter, Tab and Shift+Tab to return to the trigger. Tab to the next revision’s **Inspect** button. With fixture revisions, the button occupied x=216–284 and y=102–146, entirely beneath a fixed notification occupying x=16–289 and y=62–147. Hit testing returned the notification across the button. The manual popover stays open on Escape.
+Enable **Keep notifications open**, then open a saved prompt in `/agents/prompts`. At 320 × 256 CSS pixels in Chromium, load a revision into the draft twice using Enter, Tab and Shift+Tab to return to the trigger. Tab to the next revision’s **Inspect** button. With fixture revisions, the button occupied x=204–272 and y=102–146, entirely beneath a fixed notification occupying x=16–289 and y=62–147. Hit testing returned the notification across the button. The manual popover stays open on Escape.
 
 At 320 × 640, nine such messages formed an 829 px stack with no internal scrolling. Tab reached the first two Dismiss buttons at y=−184 to −140 and y=−91 to −47. Users cannot see which notification they are dismissing.
 
@@ -184,14 +186,14 @@ Reserve space for persistent messages, or collapse the stack into a keyboard-acc
 [toasts.svelte.ts:57–64](../../console/src/lib/components/toasts.svelte.ts#L57-L64) ·
 [Toaster.svelte:76–109](../../console/src/lib/components/Toaster.svelte#L76-L109) ·
 [Toaster.svelte:111–158](../../console/src/lib/components/Toaster.svelte#L111-L158) ·
-[PublicationEditor.svelte:138–151](../../console/src/lib/features/agents/publications/PublicationEditor.svelte#L138-L151) ·
-[PublicationEditor.svelte:316–336](../../console/src/lib/features/agents/publications/PublicationEditor.svelte#L316-L336)
+[PublicationEditor.svelte:139–152](../../console/src/lib/features/agents/publications/PublicationEditor.svelte#L139-L152) ·
+[PublicationEditor.svelte:322–342](../../console/src/lib/features/agents/publications/PublicationEditor.svelte#L322-L342)
 
 ### V01 · Forced colors make selection and keyboard focus look identical
 
 **[SC 2.4.7 Focus Visible (AA)](https://www.w3.org/TR/WCAG22/#focus-visible)**
 
-In Chromium forced-colors emulation, tab from sidebar Search to the current Overview link. Also try the current profile link on `/settings/profile`, Summary on `/usage`, and All after opening search with Ctrl+K. The forced-colors rules permanently draw the same inset Highlight outline on the active item. They override the ordinary focus indication. With focus moved between adjacent items, each active item rendered identically with and without keyboard focus. Users cannot tell when Enter will activate it.
+In Chromium forced-colors emulation, tab from sidebar Search to the current Overview link. Also try the current profile link on `/settings/profile`, Summary on `/usage`, and All after opening search with Ctrl+K. The forced-colors rules permanently draw the same inset Highlight outline on the active item. They override the ordinary focus indication. The current link’s own outline and text looked the same with and without keyboard focus. An adjacent control may still show its own focus outline. Users cannot tell when Enter will activate it.
 
 Use a persistent underline or marker for selection and reserve the outline for `:focus-visible`. A local style trial made the current link underlined and gave it a separate ring on Tab. Check forward and backward navigation with light and dark forced palettes. The current item should remain identifiable as focus enters and leaves.
 
@@ -221,7 +223,7 @@ In forced colors, use Canvas behind LinkText or CanvasText. Retain selection wit
 
 [base.css:144–162](../../console/src/styles/base.css#L144-L162) ·
 [base.css:222–245](../../console/src/styles/base.css#L222-L245) ·
-[AppShell.svelte:67](../../console/src/lib/shell/AppShell.svelte#L67) ·
+[AppShell.svelte:71](../../console/src/lib/shell/AppShell.svelte#L71) ·
 [SetupFrame.svelte:11](../../console/src/lib/shell/SetupFrame.svelte#L11) ·
 [Sidebar.svelte:346–355](../../console/src/lib/shell/Sidebar.svelte#L346-L355)
 
@@ -231,65 +233,135 @@ In forced colors, use Canvas behind LinkText or CanvasText. Retain selection wit
 
 On Price changes, add a window period, press a weekday and move focus away. In Chromium forced colors, the entire weekday strip rendered identically before and after toggling. With a batch fixture containing both files, switching to Error stream left its button visually unchanged. The application exposes `aria-pressed` but uses button color alone for the visible state. A user can save the wrong billing days or inspect the wrong file.
 
-A trace fixture also produced identical selected and unselected row images in Chromium and Firefox. The selection relies on a surface fill and inset shadow, which disappear in forced colors. The agent run view reuses the same component at [RunDetailPage.svelte:223–235](../../console/src/lib/features/agents/activity/RunDetailPage.svelte#L223-L235).
+In a trace fixture in Chromium and Firefox, the selected row lost its highlight and looked like the unselected row after focus moved away. The selection relies on a surface fill and inset shadow, which disappear in forced colors. The agent run view reuses the same component at [RunDetailPage.svelte:223–235](../../console/src/lib/features/agents/activity/RunDetailPage.svelte#L223-L235).
 
 Give pressed controls and selected rows a persistent checkmark or solid contrasting border, independent of keyboard focus. A temporary bold underline distinguished the chosen day. Toggle each state in both palettes and verify that its indicator remains visible at 3:1 or better against its surroundings after focus moves.
 
 [PriceExtraFields.svelte:154–170](../../console/src/lib/features/usage/pricing/PriceExtraFields.svelte#L154-L170) ·
 [BatchJobDetail.svelte:319–338](../../console/src/lib/features/batches/BatchJobDetail.svelte#L319-L338) ·
-[controls.css:68–78](../../console/src/styles/controls.css#L68-L78) ·
-[controls.css:550–553](../../console/src/styles/controls.css#L550-L553) ·
+[controls.css:97–107](../../console/src/styles/controls.css#L97-L107) ·
+[controls.css:594–597](../../console/src/styles/controls.css#L594-L597) ·
 [WaterfallTimeline.svelte:133–165](../../console/src/lib/components/waterfall/WaterfallTimeline.svelte#L133-L165) ·
 [WaterfallTimeline.svelte:325–334](../../console/src/lib/components/waterfall/WaterfallTimeline.svelte#L325-L334)
 
-### V04 · Sticky drawer actions completely hide focused fields at larger font sizes
+### V04 · Sticky drawer actions hide focused fields on short screens
 
 **[SC 2.4.11 Focus Not Obscured (Minimum) (AA)](https://www.w3.org/TR/WCAG22/#focus-not-obscured-minimum)**
 
+At 320 × 256 with default text settings, choose **Code Mode → Create route manually**, expand the disclosures and Tab from the dialog’s Close button to **Permit paid API targets**. In Chromium and WebKit the checkbox occupied y=142–158 and in Firefox y=143–159. The sticky actions filled y=135–256. The whole checkbox was hidden in all three browsers. A user can press Space without seeing which paid option will change.
+
+![The focused checkbox is hidden behind Save and publish, Save draft and Cancel. Only part of its outline extends past the bar.](../images/accessibility-paid-targets.png)
+![With the action bar temporarily in normal flow, the focused Permit paid API targets checkbox and label are visible.](../images/accessibility-paid-targets-trial.png)
+
 At 512 × 320 CSS px in Firefox 162 with the browser default font doubled from 16 to 32 px, open **Code Mode → Create route manually** or **Prompt capture → New policy**. Tab to Route slug or Project. The content viewport began at y=136. The 241 px footer occupied y=79–320 before clipping and covered the full visible field width, x=37–476. The fields received focus at y=89–177 and 96–184 respectively. Hit tests found no exposed part of either control. A thin edge of the outline did not reveal the field.
+
+The same obstruction occurred in Firefox at 320 × 256 with the default font and [WCAG text spacing](https://www.w3.org/TR/WCAG22/#text-spacing). In Prompt capture the Project selector occupied y=149–193 under a footer that started at y=138. In Code Mode the Protocol translation disclosure occupied y=146–190 under a footer starting at y=135.
 
 Let actions scroll in normal flow when their height would crowd out the body. A local static-position trial exposed both fields. Verify Tab and Shift+Tab through every input and action with enlarged browser fonts and the footer wrapped onto multiple lines. This is a [focus obstruction](https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum.html) finding. Ordinary page zoom with a 640 × 360 CSS viewport did not recreate this obstruction.
 
 [Dialog.svelte:230–242](../../console/src/lib/components/Dialog.svelte#L230-L242) ·
 [Dialog.svelte:275–285](../../console/src/lib/components/Dialog.svelte#L275-L285) ·
-[controls.css:460–467](../../console/src/styles/controls.css#L460-L467) ·
-[controls.css:478–481](../../console/src/styles/controls.css#L478-L481) ·
+[controls.css:504–511](../../console/src/styles/controls.css#L504-L511) ·
+[controls.css:522–525](../../console/src/styles/controls.css#L522-L525) ·
 [ResourceEditorForm.svelte:126–150](../../console/src/lib/features/code-mode/ResourceEditorForm.svelte#L126-L150) ·
 [RouteEditor.svelte:59–77](../../console/src/lib/features/code-mode/routes/RouteEditor.svelte#L59-L77) ·
-[CapturePolicyDialog.svelte:148–165](../../console/src/lib/features/exports/CapturePolicyDialog.svelte#L148-L165) ·
-[CapturePolicyDialog.svelte:303–310](../../console/src/lib/features/exports/CapturePolicyDialog.svelte#L303-L310)
+[RouteEditor.svelte:121–134](../../console/src/lib/features/code-mode/routes/RouteEditor.svelte#L121-L134) ·
+[RouteEditor.svelte:168–179](../../console/src/lib/features/code-mode/routes/RouteEditor.svelte#L168-L179) ·
+[CodePaidRoutingFields.svelte:36–44](../../console/src/lib/features/code-mode/routes/CodePaidRoutingFields.svelte#L36-L44) ·
+[CapturePolicyDialog.svelte:150–167](../../console/src/lib/features/exports/CapturePolicyDialog.svelte#L150-L167) ·
+[CapturePolicyDialog.svelte:312–319](../../console/src/lib/features/exports/CapturePolicyDialog.svelte#L312-L319)
 
-## Other observed risks
+### S16 · Opening navigation scrolls its focused Close button offscreen
 
-### S06 · The active SDK can disappear at the edge of a radio group
+**[SC 2.4.7 Focus Visible (AA)](https://www.w3.org/TR/WCAG22/#focus-visible)**
+
+On `/audit` at 320 × 256, focus **Open navigation** and press Enter. Wait for the drawer to settle. Chromium and Firefox focused **Close navigation** at y=−165 to −121. The visible black Audit log row was the current destination. Pressing Enter would close the drawer. WebKit kept Close visible.
+
+Opening the modal puts focus on its first button. The sidebar then scrolls the current page into view, moving that button out of the short drawer. Either keep the initial focus target in view or deliberately focus and reveal the current link after rendering, with Close as the fallback. In Chromium and Firefox, focusing the visible link put the indicator at y=231–256. Extend the navigation journey to check the actual focused control immediately after opening, then verify Tab, Shift+Tab and Escape with the first and last sections active.
+
+[AppShell.svelte:82–95](../../console/src/lib/shell/AppShell.svelte#L82-L95) ·
+[AppShell.svelte:144–157](../../console/src/lib/shell/AppShell.svelte#L144-L157) ·
+[AppShell.svelte:369–379](../../console/src/lib/shell/AppShell.svelte#L369-L379) ·
+[Sidebar.svelte:68–73](../../console/src/lib/shell/Sidebar.svelte#L68-L73) ·
+[navigation-reflow.spec.ts:3–35](../../console/tests/e2e/navigation-reflow.spec.ts#L3-L35)
+
+### S17 · Removing an installation bookmark immediately erases the saved origin
+
+**[SC 3.3.4 Error Prevention (Legal, Financial, Data) (AA)](https://www.w3.org/TR/WCAG22/#error-prevention-legal-financial-data)** · **[SC 2.4.6 Headings and Labels (AA)](https://www.w3.org/TR/WCAG22/#headings-and-labels)**
+
+In **Choose installation**, save two bookmarks named Staging for `https://one.example.test` and `https://two.example.test`. The switch list distinguishes the origins. The removal rows both say Staging and both buttons have the name “Remove Staging bookmark”. The rows give no way to tell which destination will be removed. One Enter on the first button deletes that entire saved record and moves focus to the other identically named Remove button. In all three browsers, reopening after a reload showed only the second entry. Only the local bookmark is lost. The remote installation is unaffected.
+
+Display each origin in its row and include it after the visible Remove label in the accessible name. Confirm the specific record with Cancel focused before updating storage, or offer a way to restore the complete bookmark. This concerns [deletion of a user-managed record](https://www.w3.org/WAI/WCAG22/Understanding/error-prevention-legal-financial-data.html). Retest repeated names in both orders and ensure canceling leaves both entries intact after reload.
+
+[InstallationSwitcher.svelte:32–36](../../console/src/lib/shell/installations/InstallationSwitcher.svelte#L32-L36) ·
+[InstallationSwitcher.svelte:63–79](../../console/src/lib/shell/installations/InstallationSwitcher.svelte#L63-L79) ·
+[InstallationSwitcher.svelte:134–159](../../console/src/lib/shell/installations/InstallationSwitcher.svelte#L134-L159) ·
+[installations.ts:55–81](../../console/src/lib/shell/installations/installations.ts#L55-L81) ·
+[ConfirmDialog.svelte:25–44](../../console/src/lib/components/ConfirmDialog.svelte#L25-L44)
+
+### S18 · The alert count updates automatically with no pause control
+
+**[SC 2.2.2 Pause, Stop, Hide (A)](https://www.w3.org/TR/WCAG22/#pause-stop-hide)**
+
+As an owner, leave focus in **Key name** on `/keys/new` without opening Alerts. With three successive fixture counts, the visible badge and button name changed from 1 to 7 to 3 at roughly 0, 60 and 120 seconds in Chromium. The count updates alongside unrelated work throughout the signed-in shell. **Keep notifications open** controls toast expiry only. A user distracted by changing information cannot suspend the badge. Live counts are unnecessary for editing a key. The [auto-updating branch of the criterion](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html) has no five-second threshold.
+
+Offer an accessible way to hide or pause the count, or update it only on request. Leave the Alerts link available and fetch the current count on resume. Test across two intervals while editing and after changing pages. Check that pausing avoids visual changes without holding focus on the bell.
+
+[AppShell.svelte:120–126](../../console/src/lib/shell/AppShell.svelte#L120-L126) ·
+[AlertBell.svelte:32–41](../../console/src/lib/features/notifications/AlertBell.svelte#L32-L41) ·
+[AlertBell.svelte:64–80](../../console/src/lib/features/notifications/AlertBell.svelte#L64-L80) ·
+[notifications/api.ts:157–164](../../console/src/lib/features/notifications/api.ts#L157-L164) ·
+[Sidebar.svelte:180–190](../../console/src/lib/shell/Sidebar.svelte#L180-L190) ·
+[LiveRefreshControl.svelte:145–150](../../console/src/lib/components/LiveRefreshControl.svelte#L145-L150)
+
+### S19 · Focusing a picker can remove the focused field when loading fails
+
+**[SC 3.2.1 On Focus (A)](https://www.w3.org/TR/WCAG22/#on-focus)**
+
+With an owner session, return HTTP 400 after 300 ms for the routes list. On `/keys/new`, Tab to **Routes** without typing or making a selection. Focus alone starts the request. When it fails, the component replaces the combobox with a manual input. In Chromium and Firefox focus fell to the document body. The next Tab reached the replacement instead of advancing. The same sequence occurred for **Provider** on `/media-jobs` with a failed provider list. A user who begins typing after the response has no focused control to receive the text.
+
+Keep the input mounted on failure and expose the error, Retry and manual-entry choice beside it. If replacing the input is necessary, preserve focus and the draft only when that field still has focus. The [W3C distinction between extra content and a focus change](https://www.w3.org/WAI/WCAG22/Understanding/on-focus.html) matters here. Verify failed and successful retries, then Tab away before a delayed failure and ensure the response cannot steal focus back.
+
+[ApiKeyPolicyForm.svelte:228–247](../../console/src/lib/features/access/api-keys/ApiKeyPolicyForm.svelte#L228-L247) ·
+[AsyncJobList.svelte:105–114](../../console/src/lib/components/AsyncJobList.svelte#L105-L114) ·
+[EntityPicker.svelte:55–68](../../console/src/lib/components/EntityPicker.svelte#L55-L68) ·
+[EntityPicker.svelte:109–113](../../console/src/lib/components/EntityPicker.svelte#L109-L113) ·
+[EntityPicker.svelte:269–279](../../console/src/lib/components/EntityPicker.svelte#L269-L279) ·
+[EntityPicker.svelte:295–328](../../console/src/lib/components/EntityPicker.svelte#L295-L328) ·
+[EntityPicker.svelte:449–507](../../console/src/lib/components/EntityPicker.svelte#L449-L507) ·
+[EntityPicker.svelte:567–599](../../console/src/lib/components/EntityPicker.svelte#L567-L599)
+
+### S20 · Distinct route names look identical in narrow search results
 
 **[SC 1.4.10 Reflow (AA)](https://www.w3.org/TR/WCAG22/#reflow)**
 
-At 320 px, open **Connect** for an OpenAI-compatible generation route. Focus cURL and press Right Arrow four times. Chromium displayed only 24 px of the 109 px **Vercel AI SDK** label and WebKit displayed about 2 px. The snippet changed, but a user reading the updated code could not identify the selected SDK without a separate horizontal scroll. Focus goes to a transparent 1 px input at the start of the label.
+In one project, use routes named `customer-service-support-eu` and `customer-service-support-us`. Open search with Ctrl+K and type `customer`. Both fixture names fit at desktop width. At 320 × 640 Chromium gave each 216 px name just 132 px, hiding the only difference behind an ellipsis. Firefox and WebKit clipped the same suffixes. Selecting the next row with the keyboard did not reveal the name. A sighted user has to guess which destination will open. The full names remain in the accessibility tree.
 
-The partial label is reproducible. How the [guidance for independently scrolling panels](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) applies to a row of separate choices needs review. A clipped label by itself does not show the whole focused target is obscured.
+Allow the slug to wrap, break long tokens and move the project to its own line when necessary. A browser trial exposed both suffixes without horizontal scrolling. Check both options, long unbroken identifiers and a short viewport with the keyboard and touch. Verify that Enter opens the route displayed as active.
 
-Allow text choices to wrap across rows at narrow widths, retaining their single native radio group and DOM order. A browser trial reduced the group's scroll width from 532 to 233 px, matching its available width. Check each option and its focus ring in both directions, including the shared Quickstart dialog. No choice should require horizontal panning to read.
+![Both route names end visibly at customer-servic… and both display Production.](../images/accessibility-route-search.png)
+![In a browser-only wrapping trial the EU and US suffixes are visible above the project name.](../images/accessibility-route-search-trial.png)
 
-[SegmentedRadioGroup.svelte:26–44](../../console/src/lib/components/SegmentedRadioGroup.svelte#L26-L44) ·
-[SegmentedRadioGroup.svelte:58–87](../../console/src/lib/components/SegmentedRadioGroup.svelte#L58-L87) ·
-[SegmentedRadioGroup.svelte:96–119](../../console/src/lib/components/SegmentedRadioGroup.svelte#L96-L119) ·
-[ConnectQuickstart.svelte:71–81](../../console/src/lib/features/access/api-keys/ConnectQuickstart.svelte#L71-L81) ·
-[RouteConnectDialog.svelte:14–22](../../console/src/lib/features/routes/drafts/RouteConnectDialog.svelte#L14-L22) ·
-[OverviewQuickstartDialog.svelte:40–53](../../console/src/lib/features/overview/OverviewQuickstartDialog.svelte#L40-L53)
+[options.ts:69–83](../../console/src/lib/domain/options.ts#L69-L83) ·
+[CommandPalette.svelte:96–110](../../console/src/lib/shell/CommandPalette.svelte#L96-L110) ·
+[CommandPalette.svelte:279–297](../../console/src/lib/shell/CommandPalette.svelte#L279-L297) ·
+[CommandPalette.svelte:516–552](../../console/src/lib/shell/CommandPalette.svelte#L516-L552)
+
+## Other observed risks
 
 ### S11 · Initial Tab can bypass the skip link
 
 **[SC 2.4.1 Bypass Blocks (A)](https://www.w3.org/TR/WCAG22/#bypass-blocks)** · **[SC 2.4.3 Focus Order (A)](https://www.w3.org/TR/WCAG22/#focus-order)**
 
-On a fresh Chromium load of `/providers` at desktop width, the first Tab went to **Models**, immediately after the current sidebar entry. On `/identity/sso` at 320 px it went to **Directory sync**, after the active section link. The document body was initially active in both cases. Firefox and WebKit reached the skip link first on Providers. The main landmark and headings still provide [other bypass mechanisms](https://www.w3.org/WAI/WCAG22/Understanding/bypass-blocks.html). Treat this as a keyboard usability risk.
+On a fresh Chromium load of `/providers` at desktop width, the first Tab went to **Models**, immediately after the current sidebar entry. On a direct load of `/identity/sso` at 320 × 256 it went to **Directory sync**, after the active section link. On the MCP server detail page the first stop was **Certified tools** at all three sizes. The document body was initially active. Firefox and WebKit reached the skip link first on Providers. The main landmark and headings still provide [other bypass mechanisms](https://www.w3.org/WAI/WCAG22/Understanding/bypass-blocks.html). Treat this as a keyboard usability risk.
 
 Adjust the navigation container's scroll offsets directly when the active entry is outside it. Suppressing the two navigation `scrollIntoView` calls in a browser trial restored **Skip to main content** as the first Tab stop. Verify direct loads, client-side navigation, Enter on the skip link and the next Tab into the main content.
 
-[AppShell.svelte:67](../../console/src/lib/shell/AppShell.svelte#L67) ·
-[AppShell.svelte:122](../../console/src/lib/shell/AppShell.svelte#L122) ·
+[AppShell.svelte:71](../../console/src/lib/shell/AppShell.svelte#L71) ·
+[AppShell.svelte:129](../../console/src/lib/shell/AppShell.svelte#L129) ·
 [Sidebar.svelte:68–73](../../console/src/lib/shell/Sidebar.svelte#L68-L73) ·
-[Tabs.svelte:31–37](../../console/src/lib/components/Tabs.svelte#L31-L37)
+[Tabs.svelte:31–37](../../console/src/lib/components/Tabs.svelte#L31-L37) ·
+[MCPServerDetailPage.svelte:124–129](../../console/src/lib/features/agents/servers/MCPServerDetailPage.svelte#L124-L129)
 
 ### S12 · Different tasks share a generic page title
 
@@ -301,7 +373,7 @@ Pass the actual task or detail title to `PageTitle`, with a safe identifying nam
 
 [PageTitle.svelte:7–9](../../console/src/lib/shell/branding/PageTitle.svelte#L7-L9) ·
 [ApiKeysPage.svelte:18](../../console/src/lib/features/access/api-keys/ApiKeysPage.svelte#L18) ·
-[ApiKeyEditorPage.svelte:236](../../console/src/lib/features/access/api-keys/ApiKeyEditorPage.svelte#L236) ·
+[ApiKeyEditorPage.svelte:273](../../console/src/lib/features/access/api-keys/ApiKeyEditorPage.svelte#L273) ·
 [routes/(console)/providers/+page.svelte:9](../../console/src/routes/(console)/providers/+page.svelte#L9) ·
 [routes/(console)/providers/new/+page.svelte:6](../../console/src/routes/(console)/providers/new/+page.svelte#L6) ·
 [routes/(console)/providers/[providerId]/+page.svelte:7](../../console/src/routes/(console)/providers/[providerId]/+page.svelte#L7) ·
@@ -310,6 +382,38 @@ Pass the actual task or detail title to `PageTitle`, with a safe identifying nam
 [BatchJobsPage.svelte:139–140](../../console/src/lib/features/batches/BatchJobsPage.svelte#L139-L140) ·
 [MediaJobsPage.svelte:116–117](../../console/src/lib/features/media/MediaJobsPage.svelte#L116-L117) ·
 [PlaygroundPage.svelte:58–65](../../console/src/lib/features/playground/PlaygroundPage.svelte#L58-L65)
+
+### C04 · The routing order arrows crowd one another and Remove
+
+**[SC 2.5.8 Target Size (Minimum) (AA)](https://www.w3.org/TR/WCAG22/#target-size-minimum)**
+
+On `/settings/routing`, open **More routing options** and add three tokens to **Preferred order**. Inspect the middle item. Both arrows measure 18 × 18 CSS px with centers 22 px apart. Their 24 px test circles intersect. The expanded Remove hit area also reaches into the right arrow’s circle. In Chromium and WebKit, a point 10 px to the right of its center hit Remove. In Firefox 11 px did. This can delete the item from the draft instead of moving it.
+
+The [spacing exception](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) fails. The separate **Enter tokens manually** field can represent the same ordering, so assess the equivalent-control exception before calling this a failure. Make the three actual hit areas at least 24 × 24 without overlap or flex shrinkage. A trial with square targets put the centers 28 px apart. Retest the first, middle and last items at 320 px, including long names and positions where one arrow is disabled.
+
+[RoutingPreferencesForm.svelte:92–97](../../console/src/lib/features/routes/routing/RoutingPreferencesForm.svelte#L92-L97) ·
+[RoutingPreferencesForm.svelte:119–138](../../console/src/lib/features/routes/routing/RoutingPreferencesForm.svelte#L119-L138) ·
+[EntityPicker.svelte:519–554](../../console/src/lib/components/EntityPicker.svelte#L519-L554) ·
+[EntityPicker.svelte:710–721](../../console/src/lib/components/EntityPicker.svelte#L710-L721) ·
+[EntityPicker.svelte:777–812](../../console/src/lib/components/EntityPicker.svelte#L777-L812) ·
+[controls.css:6–18](../../console/src/styles/controls.css#L6-L18)
+
+### C05 · A failed refresh produces conflicting live messages
+
+**[SC 4.1.3 Status Messages (AA)](https://www.w3.org/TR/WCAG22/#status-messages)**
+
+Load `/requests` successfully, then return HTTP 400 on the next list read. Activate **Refresh**. In Chromium, Firefox and WebKit the alert reported the failure while the screen-reader-only status said “Refreshed” with the previous timestamp. The same happened on `/health` when the readiness read failed. Linux AT-SPI exposed both the success status and the failure notification on Health. A listener may infer that stale information is current. Both messages have live roles, so the contradiction alone does not establish a missing programmatic status under this criterion.
+
+The callbacks resolve even with a query error. Have them reject on failure or return an explicit outcome and wait for any dependent refreshes. Use one accurate result message. Compare the existing async job implementation. Verify successful, partial and failed updates with a screen reader, checking that no success follows failure. Also cover runner logs and plugin staging, which use the same callback pattern.
+
+[LiveRefreshControl.svelte:164–175](../../console/src/lib/components/LiveRefreshControl.svelte#L164-L175) ·
+[LiveRefreshControl.svelte:201–205](../../console/src/lib/components/LiveRefreshControl.svelte#L201-L205) ·
+[RequestResultsList.svelte:83–86](../../console/src/lib/features/usage/history/RequestResultsList.svelte#L83-L86) ·
+[SessionTimeline.svelte:66–68](../../console/src/lib/features/usage/history/SessionTimeline.svelte#L66-L68) ·
+[HealthPage.svelte:45–65](../../console/src/lib/features/health/HealthPage.svelte#L45-L65) ·
+[AsyncJobsPage.svelte:63–70](../../console/src/lib/components/AsyncJobsPage.svelte#L63-L70) ·
+[RunnerLogsDrawer.svelte:45–54](../../console/src/lib/features/code-mode/runners/RunnerLogsDrawer.svelte#L45-L54) ·
+[StageAndApproveDrawer.svelte:163–171](../../console/src/lib/features/plugins/builds/StageAndApproveDrawer.svelte#L163-L171)
 
 ## Optional Level AAA findings
 
@@ -328,8 +432,8 @@ Offer an in-place reauthentication flow that keeps the protected editor inaccess
 [routes/(console)/+layout.svelte:50–55](../../console/src/routes/(console)/+layout.svelte#L50-L55) ·
 [routes/(console)/+layout.svelte:102–111](../../console/src/routes/(console)/+layout.svelte#L102-L111) ·
 [LoginPage.svelte:47–66](../../console/src/lib/features/identity/login/LoginPage.svelte#L47-L66) ·
-[ApiKeyPolicyForm.svelte:111](../../console/src/lib/features/access/api-keys/ApiKeyPolicyForm.svelte#L111) ·
-[ApiKeyPolicyForm.svelte:176](../../console/src/lib/features/access/api-keys/ApiKeyPolicyForm.svelte#L176)
+[ApiKeyPolicyForm.svelte:115](../../console/src/lib/features/access/api-keys/ApiKeyPolicyForm.svelte#L115) ·
+[ApiKeyPolicyForm.svelte:193](../../console/src/lib/features/access/api-keys/ApiKeyPolicyForm.svelte#L193)
 
 ### S14 · Common desktop actions fall below the enhanced target size
 
@@ -342,9 +446,9 @@ Apply the existing touch height to these actions on desktop as well. Verify a 44
 [LoginPage.svelte:141–143](../../console/src/lib/features/identity/login/LoginPage.svelte#L141-L143) ·
 [Sidebar.svelte:120–124](../../console/src/lib/shell/Sidebar.svelte#L120-L124) ·
 [Sidebar.svelte:216–223](../../console/src/lib/shell/Sidebar.svelte#L216-L223) ·
-[ApiKeyPolicyForm.svelte:353–365](../../console/src/lib/features/access/api-keys/ApiKeyPolicyForm.svelte#L353-L365) ·
-[controls.css:40–52](../../console/src/styles/controls.css#L40-L52) ·
-[controls.css:517–525](../../console/src/styles/controls.css#L517-L525) ·
+[ApiKeyPolicyForm.svelte:373–389](../../console/src/lib/features/access/api-keys/ApiKeyPolicyForm.svelte#L373-L389) ·
+[controls.css:69–81](../../console/src/styles/controls.css#L69-L81) ·
+[controls.css:561–569](../../console/src/styles/controls.css#L561-L569) ·
 [tokens.css:65–70](../../console/src/styles/tokens.css#L65-L70)
 
 ### S15 · The search shortcut misses enhanced text contrast
@@ -358,4 +462,10 @@ Use the foreground token for the key hint. Check the computed colors of the shor
 [Sidebar.svelte:120–124](../../console/src/lib/shell/Sidebar.svelte#L120-L124) ·
 [Sidebar.svelte:226–234](../../console/src/lib/shell/Sidebar.svelte#L226-L234) ·
 [tokens.css:8–18](../../console/src/styles/tokens.css#L8-L18) ·
-[controls.css:74–79](../../console/src/styles/controls.css#L74-L79)
+[controls.css:103–108](../../console/src/styles/controls.css#L103-L108)
+
+## Resolved since the previous audit
+
+| ID | WCAG 2.2 | Evidence and regression check |
+| --- | --- | --- |
+| S06 | [1.4.10 Reflow (AA)](https://www.w3.org/TR/WCAG22/#reflow) | [SegmentedRadioGroup.svelte:123–139](../../console/src/lib/components/SegmentedRadioGroup.svelte#L123-L139) wraps text choices at narrow widths. At 320 × 640, open [Connect](../../console/src/lib/features/routes/drafts/RouteConnectDialog.svelte#L14-L22) on a generation route. From cURL, press Right Arrow four times. In Chromium the full 109 px Vercel AI SDK label fit in a 233 px group. In Firefox and WebKit the group was 248 px wide. In all three the scroll width matched the available width. Retest [Quickstart](../../console/src/lib/features/access/api-keys/ConnectQuickstart.svelte#L71-L81) in both directions. |
