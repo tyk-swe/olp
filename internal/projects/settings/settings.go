@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/guardrails/publication"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage/retention/periods"
 )
 
 const (
@@ -29,10 +30,10 @@ const (
 )
 
 var defaultInstallationSettings = []struct{ key, value string }{
-	{"retention.requests_days", "30"},
+	{periods.RequestKey, strconv.Itoa(periods.DefaultRequestDays)},
 	{"trace_url_template", ""},
-	{"retention.usage_days", "90"},
-	{"retention.audit_days", "365"},
+	{periods.UsageKey, strconv.Itoa(periods.DefaultUsageDays)},
+	{periods.AuditKey, strconv.Itoa(periods.DefaultAuditDays)},
 	{"limits.valkey_unavailable", "fail_closed"},
 	{"budgets.time_zone", "UTC"},
 	{"guardrails.stream_window_bytes", "65536"},
@@ -99,9 +100,8 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		if !validTraceURLTemplate(input.Value) {
 			return httpkit.Reply{}, problem.Invalid("value", "Use an HTTP or HTTPS URL with {trace_id}, or leave it empty.")
 		}
-	case "retention.requests_days", "retention.usage_days", "retention.audit_days":
-		n, err := strconv.Atoi(input.Value)
-		if err != nil || n < 1 || n > 3650 {
+	case periods.RequestKey, periods.UsageKey, periods.AuditKey:
+		if _, ok := periods.ParseDays(input.Value); !ok {
 			return httpkit.Reply{}, problem.Invalid("value", "Use an integer from 1 to 3650.")
 		}
 	case "guardrails.stream_window_bytes":

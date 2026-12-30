@@ -17,7 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/usage/billing/source"
-	"github.com/tyk-swe/olp/internal/usage/retention"
+	"github.com/tyk-swe/olp/internal/usage/retention/periods"
 )
 
 const (
@@ -180,11 +180,11 @@ func (in importInputs) Cloud(ctx context.Context) (source.Cloud, error) {
 	context.AfterFunc(ctx, authClient.CloseIdleConnections)
 	now := in.worker.deps.Now().UTC()
 	today := now.Truncate(24 * time.Hour)
-	retention, err := retention.RetentionDays(ctx, in.worker.deps.Pool)
+	days, err := periods.UsageDays(ctx, in.worker.deps.Pool)
 	if err != nil {
 		return source.Cloud{}, err
 	}
-	earliest := today.AddDate(0, 0, -retention)
+	earliest := today.AddDate(0, 0, -days)
 	completed, err := completedMonths(ctx, in.worker.deps.Pool, in.record, in.scope, earliest, now)
 	if err != nil {
 		return source.Cloud{}, err
@@ -226,9 +226,9 @@ func (in importInputs) networkSecret(ctx context.Context, options *egress.Connec
 }
 
 func (w *Worker) purge(ctx context.Context) error {
-	retention, err := retention.RetentionDays(ctx, w.deps.Pool)
+	days, err := periods.UsageDays(ctx, w.deps.Pool)
 	if err != nil {
 		return err
 	}
-	return purge(ctx, w.deps.Pool, w.today().AddDate(0, 0, -retention))
+	return purge(ctx, w.deps.Pool, w.today().AddDate(0, 0, -days))
 }

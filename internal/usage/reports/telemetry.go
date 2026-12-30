@@ -2,16 +2,12 @@ package reports
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/usage/retention/periods"
 )
-
-const defaultRequestRetentionDays = 30
 
 // TelemetryCoverage reports whether the requested time window falls entirely
 // within the retained raw request history used to compute latency and error
@@ -269,7 +265,7 @@ func (f Filters) telemetryBreakdownRows(q *filterQuery, dimension Dimension) {
 }
 
 func readTelemetryCoverage(ctx context.Context, q database.Queryer, f Filters, now time.Time) (TelemetryCoverage, error) {
-	retentionDays, err := readRequestRetentionDays(ctx, q)
+	retentionDays, err := periods.RequestDays(ctx, q)
 	if err != nil {
 		return TelemetryCoverage{}, err
 	}
@@ -279,22 +275,6 @@ func readTelemetryCoverage(ctx context.Context, q database.Queryer, f Filters, n
 		RetentionDays: retentionDays,
 		RetainedSince: retainedSince,
 	}, nil
-}
-
-func readRequestRetentionDays(ctx context.Context, q database.Queryer) (int, error) {
-	var value string
-	err := q.QueryRow(ctx, `SELECT value FROM olp.settings WHERE key = 'retention.requests_days'`).Scan(&value)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return defaultRequestRetentionDays, nil
-	}
-	if err != nil {
-		return 0, fmt.Errorf("read retention.requests_days: %w", err)
-	}
-	days, err := strconv.Atoi(value)
-	if err != nil || days < 1 || days > 3650 {
-		return 0, fmt.Errorf("retention setting retention.requests_days is invalid: %q", value)
-	}
-	return days, nil
 }
 
 // ReadTelemetry computes summary and bucketed latency and error-rate telemetry

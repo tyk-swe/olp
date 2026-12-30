@@ -8,7 +8,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/tyk-swe/olp/internal/platform/metric"
-	"github.com/tyk-swe/olp/internal/usage/retention"
+	"github.com/tyk-swe/olp/internal/usage/retention/periods"
 )
 
 const pendingSQL = `WITH sinks AS (
@@ -38,7 +38,7 @@ func (w *Worker) Metrics(ctx context.Context) []prometheus.Metric {
 
 func (w *Worker) pendingSamples(ctx context.Context) []prometheus.Metric {
 	now := w.Now()
-	days, err := retention.RetentionDays(ctx, w.Pool)
+	days, err := periods.UsageDays(ctx, w.Pool)
 	if err != nil {
 		return nil
 	}

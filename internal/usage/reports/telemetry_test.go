@@ -9,6 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+const defaultRequestRetentionDays = 30
+
 type telemetryStubQueryer struct {
 	retentionDays *string
 	retentionErr  error
