@@ -1,11 +1,19 @@
 package authority
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/attribution"
+)
+
+// Sentinel admission errors.
+var (
+	ErrStaleAuthority = errors.New("key authority is stale")
+	ErrInvalidKey     = errors.New("invalid API key")
+	ErrPausedKey      = errors.New("api key is paused")
 )
 
 // Authority is durable input for the independent runtime authority refresh. Lookup never

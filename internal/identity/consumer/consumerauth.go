@@ -3,14 +3,14 @@ package consumer
 import (
 	"context"
 	"errors"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/release"
 	"net"
 	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
 	"time"
+
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 )
 
 type Authenticator interface {
@@ -100,9 +100,9 @@ func Authenticate(auth Authenticator, r *http.Request, token, scope string, trus
 	}
 	authority, err := authenticate(auth, r, token, scope)
 	switch {
-	case errors.Is(err, release.ErrStaleAuthority):
+	case errors.Is(err, keyauthority.ErrStaleAuthority):
 		return keyauthority.Authority{}, &Failure{Status: http.StatusServiceUnavailable, Code: "authority_unavailable", Message: "Key authority is unavailable; retry shortly."}
-	case errors.Is(err, release.ErrPausedKey):
+	case errors.Is(err, keyauthority.ErrPausedKey):
 		return keyauthority.Authority{}, &Failure{Status: http.StatusForbidden, Code: "api_key_paused", Message: "This API key is paused."}
 	case err != nil || authority == nil:
 		return keyauthority.Authority{}, &Failure{Status: http.StatusUnauthorized, Code: "invalid_api_key", Message: "Incorrect API key provided."}
@@ -125,7 +125,7 @@ func authenticate(auth Authenticator, r *http.Request, token, scope string) (*ke
 	if strings.HasPrefix(token, "olpt_") {
 		capability, ok := auth.(TaskCapabilityAuthenticator)
 		if !ok || (scope != "inference" && scope != "tools") {
-			return nil, release.ErrInvalidKey
+			return nil, keyauthority.ErrInvalidKey
 		}
 		return capability.AuthenticateTaskCapability(r.Context(), token)
 	}
@@ -137,7 +137,7 @@ func authenticate(auth Authenticator, r *http.Request, token, scope string) (*ke
 	}
 	delegation, ok := auth.(DelegationAuthenticator)
 	if !ok || (scope != "inference" && scope != "tools" && scope != "agents") {
-		return nil, release.ErrInvalidKey
+		return nil, keyauthority.ErrInvalidKey
 	}
 	return delegation.AuthenticateDelegation(r.Context(), token, strings.TrimSpace(r.Header.Get("X-OLP-Agent-Identity")))
 }
