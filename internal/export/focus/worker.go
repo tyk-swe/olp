@@ -75,7 +75,7 @@ const (
  WHERE sink_id=$1::uuid AND charge_date=$2::date AND attempts=$9`
 
 	failedDaySQL = `UPDATE olp.focus_datasets SET last_error_code=$3, failures=failures+1,
- next_attempt_at=now() + (LEAST(60 * power(2, failures)::float8, 3600)::text || ' seconds')::interval
+ next_attempt_at=now() + (GREATEST(LEAST(60 * power(2, failures)::float8, 3600), LEAST($5::int, 3600))::text || ' seconds')::interval
  WHERE sink_id=$1::uuid AND charge_date=$2::date AND attempts=$4`
 )
 
@@ -258,13 +258,23 @@ func (w *Worker) deliverDay(ctx context.Context, s sink, due dueDay) (bool, erro
 	g, err := w.generateAndSend(ctx, s, day)
 	if err != nil {
 		w.count(s.id, failed)
-		_, recordErr := w.Pool.Exec(ctx, failedDaySQL, s.id, day, errorCode(err), attempts)
+		_, recordErr := w.Pool.Exec(ctx, failedDaySQL, s.id, day, errorCode(err), attempts, retryAfterSeconds(err))
 		return true, errors.Join(err, recordErr)
 	}
 	w.count(s.id, delivered)
 	_, err = w.Pool.Exec(ctx, deliveredDaySQL, s.id, day, g.dirtyVersion, g.generatedAt,
 		g.rowCount, g.partCount, g.sum.billed.String(), g.sum.effective.String(), attempts, g.commitments)
 	return true, err
+}
+
+const maxRetrySeconds = 3600
+
+func retryAfterSeconds(err error) int {
+	retryAfter := min(destination.DeliveryRetryAfter(err), maxRetrySeconds*time.Second)
+	if retryAfter <= 0 {
+		return 0
+	}
+	return int((retryAfter + time.Second - 1) / time.Second)
 }
 
 func errorCode(err error) string {

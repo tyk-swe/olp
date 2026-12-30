@@ -27,10 +27,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
-	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
-
-const maxOTLPRetryAfter = 3600 * time.Second
 
 type otlpLogsSpec struct{}
 
@@ -173,7 +170,7 @@ func (s *Sender) otlpResponse(req *http.Request) (*http.Response, error) {
 	switch response.StatusCode {
 	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		rejected = false
-		retryAfter = parseOTLPRetryAfter(response.Header.Get("Retry-After"), time.Now())
+		retryAfter = parseRetryAfter(response.Header.Get("Retry-After"), time.Now())
 	case http.StatusBadGateway, http.StatusGatewayTimeout:
 		rejected = false
 	}
@@ -184,14 +181,6 @@ func (s *Sender) otlpResponse(req *http.Request) (*http.Response, error) {
 		RetryAfter: retryAfter,
 		Err:        fmt.Errorf("destination answered %d", response.StatusCode),
 	}
-}
-
-func parseOTLPRetryAfter(value string, now time.Time) time.Duration {
-	delay := upstream.RetryAfter(value, now)
-	if delay <= 0 {
-		return 0
-	}
-	return min(delay, maxOTLPRetryAfter)
 }
 
 func buildTraceRequest(installation string, record Record) (*coltracepb.ExportTraceServiceRequest, error) {

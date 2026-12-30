@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/shopspring/decimal"
 
@@ -195,7 +196,20 @@ func (m stripeMeter) send(ctx context.Context, s *Sender, target Target, endpoin
 	if response.StatusCode == http.StatusBadRequest && json.Unmarshal(body, &failure) == nil && failure.Error.Code == "duplicate_meter_event" {
 		return nil
 	}
-	return sendError("status", fmt.Errorf("stripe meter answered %d", response.StatusCode))
+	rejected, retryAfter := classifyStripeStatus(response.StatusCode, response.Header.Get("Retry-After"), time.Now())
+	return &SendError{
+		Rejected:   rejected,
+		Code:       "status",
+		RetryAfter: retryAfter,
+		Err:        fmt.Errorf("stripe meter answered %d", response.StatusCode),
+	}
+}
+
+func classifyStripeStatus(status int, retryAfterHeader string, now time.Time) (bool, time.Duration) {
+	if status == http.StatusConflict {
+		return false, 0
+	}
+	return classifyHTTPStatus(status, retryAfterHeader, now)
 }
 
 func meteringValue(kind meteringKind, data json.RawMessage) (decimal.Decimal, bool) {
