@@ -271,7 +271,7 @@ func UpstreamError(f *AttemptFailure) *fault.Error {
 				param := f.upstream.Param
 				out.Param = &param
 			}
-		} else if f.class != ClassCredential && isCanonicalBedrockException(f.upstream.Code) {
+		} else if f.class != ClassCredential && f.Status != fault.StatusOverloaded && isCanonicalBedrockException(f.upstream.Code) {
 			out.Code = f.upstream.Code
 			if f.upstream.Message != "" {
 				out.Message = f.upstream.Message

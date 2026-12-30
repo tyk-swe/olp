@@ -292,6 +292,11 @@ func (f *AttemptFailure) Fault() (result *fault.Error) {
 		err.RetryAfter = f.retryAfter
 		return err
 	case ClassUpstreamServer:
+		if f.Status == fault.StatusOverloaded {
+			err := fault.ServerError(fault.StatusOverloaded, "upstream_overloaded", "The upstream provider is temporarily overloaded.")
+			err.RetryAfter = f.retryAfter
+			return err
+		}
 		err := fault.ServerError(http.StatusBadGateway, "upstream_unavailable", "The upstream provider failed with HTTP "+strconv.Itoa(f.Status)+".")
 		if f.Status == http.StatusServiceUnavailable {
 			err.RetryAfter = f.retryAfter

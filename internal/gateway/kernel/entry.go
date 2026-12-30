@@ -114,7 +114,7 @@ func (s *Admission) Refuse(x *Run, w http.ResponseWriter, e *fault.Error) {
 
 func (s *Admission) RefuseOn(x *Run, w http.ResponseWriter, e *fault.Error, surface string) {
 	x.Accounting.Failure = e
-	defer s.settle.Finish(x, nil, e.Status)
+	defer s.settle.Finish(x, nil, e.SurfaceStatus(surface))
 	x.WriteSurfaceError(w, e, surface)
 }
 
