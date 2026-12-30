@@ -366,8 +366,8 @@ func encodeGeminiGeneration(c *Generation, model string, count bool, signatureFr
 			}
 			f["toolConfig"] = raw(Object{"functionCallingConfig": raw(choice)})
 		}
-	} else if v := c.Parameters["tool_choice"]; present(v) && str(v) != "none" && str(v) != "auto" {
-		return nil, unsupported("tool choice without tools")
+	} else if err := checkToolChoiceWithoutTools(c.Parameters["tool_choice"]); err != nil {
+		return nil, err
 	}
 	if count {
 		delete(f, "generationConfig")
@@ -420,23 +420,9 @@ func encodeGeminiToolChoice(v json.RawMessage, toolNames map[string]struct{}) (O
 	case "required":
 		choice["mode"] = raw("ANY")
 	default:
-		o, e := object(v)
-		if e != nil {
-			return nil, unsupported("tool_choice")
-		}
-		if str(o["type"]) != "function" {
-			return nil, unsupported("tool_choice")
-		}
-		fun, e := object(o["function"])
-		if e != nil {
-			return nil, unsupported("tool_choice")
-		}
-		name := str(fun["name"])
-		if name == "" {
-			return nil, unsupported("tool_choice")
-		}
-		if _, ok := toolNames[name]; !ok {
-			return nil, unsupported("unknown named tool")
+		name, err := declaredToolChoice(v, toolNames)
+		if err != nil {
+			return nil, err
 		}
 		choice["mode"] = raw("ANY")
 		choice["allowedFunctionNames"] = raw([]string{name})

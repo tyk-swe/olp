@@ -161,10 +161,7 @@ func encodeBedrockInference(params Object) (Object, error) {
 
 func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, error) {
 	if len(input) == 0 {
-		if present(choice) && str(choice) != "none" && str(choice) != "auto" {
-			return nil, unsupported("tool choice without tools")
-		}
-		return nil, nil
+		return nil, checkToolChoiceWithoutTools(choice)
 	}
 	if present(choice) && str(choice) == "none" {
 		return nil, nil

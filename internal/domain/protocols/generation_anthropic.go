@@ -292,65 +292,52 @@ func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object,
 }
 
 func validateAnthropicToolChoiceWithoutTools(params Object) error {
-	if v := params["parallel_tool_calls"]; present(v) {
-		var parallel bool
-		if json.Unmarshal(v, &parallel) != nil {
-			return unsupported("parallel_tool_calls")
-		}
+	if _, _, err := parallelToolCalls(params); err != nil {
+		return err
 	}
-	if v := params["tool_choice"]; present(v) && str(v) != "none" && str(v) != "auto" {
-		return unsupported("tool choice without tools")
+	return checkToolChoiceWithoutTools(params["tool_choice"])
+}
+
+// parallelToolCalls reads the parallel_tool_calls parameter. set reports whether
+// the request carries it.
+func parallelToolCalls(params Object) (parallel, set bool, err error) {
+	v := params["parallel_tool_calls"]
+	if !present(v) {
+		return false, false, nil
 	}
-	return nil
+	if json.Unmarshal(v, &parallel) != nil {
+		return false, false, unsupported("parallel_tool_calls")
+	}
+	return parallel, true, nil
 }
 
 func encodeAnthropicToolChoice(params Object, toolNames map[string]struct{}) (Object, error) {
+	var choice Object
 	if v := params["tool_choice"]; present(v) {
-		choice := Object{}
 		switch str(v) {
 		case "auto", "none":
-			choice["type"] = v
+			choice = Object{"type": v}
 		case "required":
-			choice["type"] = raw("any")
+			choice = Object{"type": raw("any")}
 		default:
-			o, e := object(v)
-			if e != nil {
-				return nil, unsupported("tool_choice")
+			name, err := declaredToolChoice(v, toolNames)
+			if err != nil {
+				return nil, err
 			}
-			if str(o["type"]) != "function" {
-				return nil, unsupported("tool_choice")
-			}
-			fun, e := object(o["function"])
-			if e != nil {
-				return nil, unsupported("tool_choice")
-			}
-			name := str(fun["name"])
-			if name == "" {
-				return nil, unsupported("tool_choice")
-			}
-			if _, ok := toolNames[name]; !ok {
-				return nil, unsupported("unknown named tool")
-			}
-			choice["type"] = raw("tool")
-			choice["name"] = raw(name)
+			choice = Object{"type": raw("tool"), "name": raw(name)}
 		}
-		if v := params["parallel_tool_calls"]; present(v) {
-			var parallel bool
-			if json.Unmarshal(v, &parallel) != nil {
-				return nil, unsupported("parallel_tool_calls")
-			}
-			if str(choice["type"]) != "none" {
-				choice["disable_parallel_tool_use"] = raw(!parallel)
-			}
-		}
-		return choice, nil
 	}
-	if v := params["parallel_tool_calls"]; present(v) {
-		var parallel bool
-		if json.Unmarshal(v, &parallel) != nil {
-			return nil, unsupported("parallel_tool_calls")
-		}
-		return Object{"type": raw("auto"), "disable_parallel_tool_use": raw(!parallel)}, nil
+	parallel, set, err := parallelToolCalls(params)
+	if err != nil {
+		return nil, err
 	}
-	return nil, nil
+	if set {
+		if choice == nil {
+			choice = Object{"type": raw("auto")}
+		}
+		if str(choice["type"]) != "none" {
+			choice["disable_parallel_tool_use"] = raw(!parallel)
+		}
+	}
+	return choice, nil
 }
