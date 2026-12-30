@@ -334,3 +334,325 @@ func TestOpenAPIRejectsUnboundedAndUnsafeOperations(t *testing.T) {
 		t.Fatalf("expected bounded expansion failure, got %v", err)
 	}
 }
+
+func TestCompileParameterStylesAndDefaults(t *testing.T) {
+	spec := `
+openapi: 3.0.3
+info:
+  title: Styles API
+  version: 1.0.0
+servers:
+  - url: https://api.example.com
+paths:
+  /items/{ids}/{label_id}/{matrix_id}:
+    get:
+      operationId: get_items
+      parameters:
+        - name: ids
+          in: path
+          required: true
+          schema:
+            type: array
+            items:
+              type: integer
+        - name: label_id
+          in: path
+          required: true
+          style: label
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - name: matrix_id
+          in: path
+          required: true
+          style: matrix
+          schema:
+            type: object
+            additionalProperties:
+              type: string
+        - name: filter
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: object
+            properties:
+              status:
+                type: string
+        - name: tags
+          in: query
+          style: form
+          explode: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: spaces
+          in: query
+          style: spaceDelimited
+          schema:
+            type: array
+            items:
+              type: string
+        - name: pipes
+          in: query
+          style: pipeDelimited
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - name: deep
+          in: query
+          style: deepObject
+          explode: true
+          schema:
+            type: object
+            additionalProperties:
+              type: string
+        - name: X-Flags
+          in: header
+          schema:
+            type: array
+            items:
+              type: string
+        - name: X-Meta
+          in: header
+          style: simple
+          explode: true
+          schema:
+            type: object
+            additionalProperties:
+              type: string
+        - name: optional_session
+          in: cookie
+          required: false
+          schema:
+            type: string
+        - name: optional_content
+          in: query
+          required: false
+          content:
+            application/json:
+              schema:
+                type: object
+      responses:
+        '200':
+          description: OK
+`
+	compiled, err := CompileBytes([]byte(spec), permissivePolicy(), Options{})
+	if err != nil {
+		t.Fatalf("CompileBytes failed: %v", err)
+	}
+	if len(compiled.Binding.Operations) != 1 {
+		t.Fatalf("got %d ops, want 1", len(compiled.Binding.Operations))
+	}
+	op := compiled.Binding.Operations[0]
+	byName := map[string]routing.MCPOpenAPIParameter{}
+	for _, p := range op.Parameters {
+		byName[p.Name] = p
+	}
+	if _, exists := byName["optional_session"]; exists {
+		t.Fatal("optional cookie parameter should be skipped")
+	}
+	if _, exists := byName["optional_content"]; exists {
+		t.Fatal("optional content-encoded parameter should be skipped")
+	}
+
+	// Default styles and explode values must be omitted to keep catalog digests stable.
+	for _, name := range []string{"ids", "filter", "X-Flags"} {
+		p, ok := byName[name]
+		if !ok {
+			t.Fatalf("missing parameter %q", name)
+		}
+		if p.Style != "" || p.Explode != nil {
+			t.Errorf("param %q = {Style:%q Explode:%v}, want omitted defaults", name, p.Style, p.Explode)
+		}
+	}
+
+	if p := byName["label_id"]; p.Style != "label" || p.Explode == nil || !*p.Explode {
+		t.Errorf("label_id = %+v, want style=label explode=true", p)
+	}
+	if p := byName["matrix_id"]; p.Style != "matrix" || p.Explode != nil {
+		t.Errorf("matrix_id = %+v, want style=matrix explode=nil", p)
+	}
+	if p := byName["tags"]; p.Style != "" || p.Explode == nil || *p.Explode {
+		t.Errorf("tags = %+v, want style='' explode=false", p)
+	}
+	if p := byName["spaces"]; p.Style != "spaceDelimited" || p.Explode != nil {
+		t.Errorf("spaces = %+v, want style=spaceDelimited explode=nil", p)
+	}
+	if p := byName["pipes"]; p.Style != "pipeDelimited" || p.Explode == nil || !*p.Explode {
+		t.Errorf("pipes = %+v, want style=pipeDelimited explode=true", p)
+	}
+	if p := byName["deep"]; p.Style != "deepObject" || p.Explode != nil {
+		t.Errorf("deep = %+v, want style=deepObject explode=nil", p)
+	}
+	if p := byName["X-Meta"]; p.Style != "" || p.Explode == nil || !*p.Explode {
+		t.Errorf("X-Meta = %+v, want style='' explode=true", p)
+	}
+}
+
+func TestCompileRejectsRequiredCookiesContentAndUnsupportedStyles(t *testing.T) {
+	cases := []struct {
+		name    string
+		spec    string
+		wantSub string
+	}{
+		{
+			name: "required cookie parameter",
+			spec: `{
+				"openapi": "3.0.3",
+				"info": {"title": "Cookie API", "version": "1"},
+				"servers": [{"url": "https://api.example.com"}],
+				"paths": {
+					"/me": {
+						"get": {
+							"operationId": "get_profile",
+							"parameters": [{"name": "session", "in": "cookie", "required": true, "schema": {"type": "string"}}],
+							"responses": {"200": {"description": "OK"}}
+						}
+					}
+				}
+			}`,
+			wantSub: "cookie",
+		},
+		{
+			name: "required content-encoded parameter",
+			spec: `{
+				"openapi": "3.0.3",
+				"info": {"title": "Content Param API", "version": "1"},
+				"servers": [{"url": "https://api.example.com"}],
+				"paths": {
+					"/search": {
+						"get": {
+							"operationId": "search_items",
+							"parameters": [{"name": "filter", "in": "query", "required": true, "content": {"application/json": {"schema": {"type": "object"}}}}],
+							"responses": {"200": {"description": "OK"}}
+						}
+					}
+				}
+			}`,
+			wantSub: "content-encoded",
+		},
+		{
+			name: "deepObject with explode false",
+			spec: `{
+				"openapi": "3.0.3",
+				"info": {"title": "Bad Style API", "version": "1"},
+				"servers": [{"url": "https://api.example.com"}],
+				"paths": {
+					"/search": {
+						"get": {
+							"operationId": "search_items",
+							"parameters": [{"name": "filter", "in": "query", "style": "deepObject", "explode": false, "schema": {"type": "object"}}],
+							"responses": {"200": {"description": "OK"}}
+						}
+					}
+				}
+			}`,
+			wantSub: "deepObject",
+		},
+		{
+			name: "form style in path",
+			spec: `{
+				"openapi": "3.0.3",
+				"info": {"title": "Bad Path Style API", "version": "1"},
+				"servers": [{"url": "https://api.example.com"}],
+				"paths": {
+					"/items/{id}": {
+						"get": {
+							"operationId": "get_item",
+							"parameters": [{"name": "id", "in": "path", "required": true, "style": "form", "schema": {"type": "string"}}],
+							"responses": {"200": {"description": "OK"}}
+						}
+					}
+				}
+			}`,
+			wantSub: "unsupported path parameter style",
+		},
+		{
+			name: "label style in header",
+			spec: `{
+				"openapi": "3.0.3",
+				"info": {"title": "Bad Header Style API", "version": "1"},
+				"servers": [{"url": "https://api.example.com"}],
+				"paths": {
+					"/items": {
+						"get": {
+							"operationId": "list_items",
+							"parameters": [{"name": "X-Flags", "in": "header", "style": "label", "schema": {"type": "string"}}],
+							"responses": {"200": {"description": "OK"}}
+						}
+					}
+				}
+			}`,
+			wantSub: "unsupported header parameter style",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := CompileBytes([]byte(tc.spec), permissivePolicy(), Options{})
+			if err == nil {
+				t.Fatalf("expected CompileError containing %q, got nil", tc.wantSub)
+			}
+			var compileErr *CompileError
+			if !strings.Contains(err.Error(), tc.wantSub) {
+				t.Fatalf("error = %q, want substring %q", err.Error(), tc.wantSub)
+			}
+			if ce, ok := err.(*CompileError); !ok {
+				t.Fatalf("error type = %T, want *CompileError", err)
+			} else {
+				compileErr = ce
+			}
+			if tc.name == "required cookie parameter" && !strings.Contains(compileErr.Message, "get_profile") {
+				t.Fatalf("cookie error %q should name tool get_profile", compileErr.Message)
+			}
+		})
+	}
+}
+
+func TestCompileParameterizedRequestMediaTypes(t *testing.T) {
+	mediaTypes := []string{
+		"application/json; charset=utf-8",
+		"application/merge-patch+json; charset=utf-8",
+		"application/x-www-form-urlencoded; charset=utf-8",
+		"text/plain; charset=utf-8",
+	}
+	for _, mt := range mediaTypes {
+		t.Run(mt, func(t *testing.T) {
+			schema := `{"type":"object","properties":{"name":{"type":"string"}}}`
+			if strings.HasPrefix(mt, "text/plain") {
+				schema = `{"type":"string"}`
+			}
+			spec := fmt.Sprintf(`{
+				"openapi": "3.0.3",
+				"info": {"title": "Media API", "version": "1"},
+				"servers": [{"url": "https://api.example.com"}],
+				"paths": {
+					"/submit": {
+						"post": {
+							"operationId": "submit_item",
+							"requestBody": {
+								"required": true,
+								"content": {
+									%q: { "schema": %s }
+								}
+							},
+							"responses": {"200": {"description": "OK"}}
+						}
+					}
+				}
+			}`, mt, schema)
+			compiled, err := CompileBytes([]byte(spec), permissivePolicy(), Options{})
+			if err != nil {
+				t.Fatalf("CompileBytes(%q) failed: %v", mt, err)
+			}
+			if got := compiled.Binding.Operations[0].BodyMediaType; got != mt {
+				t.Fatalf("BodyMediaType = %q, want %q", got, mt)
+			}
+		})
+	}
+}

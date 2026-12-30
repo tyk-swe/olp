@@ -352,3 +352,75 @@ func BenchmarkMCPToolsetLookup(b *testing.B) {
 		}
 	})
 }
+
+func TestMCPOpenAPIBindingStyleValidationAndClone(t *testing.T) {
+	boolPtr := func(v bool) *bool { return &v }
+	makeBinding := func(path string, param MCPOpenAPIParameter) *MCPOpenAPIBinding {
+		return &MCPOpenAPIBinding{
+			Operations: []MCPOpenAPIOperation{{
+				ToolName:    "op",
+				Method:      "GET",
+				Path:        path,
+				InputSchema: json.RawMessage(`{"type":"object"}`),
+				Parameters:  []MCPOpenAPIParameter{param},
+			}},
+		}
+	}
+
+	validCases := []struct {
+		name  string
+		path  string
+		param MCPOpenAPIParameter
+	}{
+		{"path default", "/items/{id}", MCPOpenAPIParameter{PropertyName: "id", Name: "id", In: "path", Required: true}},
+		{"path simple explode", "/items/{id}", MCPOpenAPIParameter{PropertyName: "id", Name: "id", In: "path", Required: true, Style: "simple", Explode: boolPtr(true)}},
+		{"path label", "/items/{id}", MCPOpenAPIParameter{PropertyName: "id", Name: "id", In: "path", Required: true, Style: "label", Explode: boolPtr(true)}},
+		{"path matrix", "/items/{id}", MCPOpenAPIParameter{PropertyName: "id", Name: "id", In: "path", Required: true, Style: "matrix", Explode: boolPtr(false)}},
+		{"header default", "/items", MCPOpenAPIParameter{PropertyName: "X-Flags", Name: "X-Flags", In: "header"}},
+		{"header simple explode", "/items", MCPOpenAPIParameter{PropertyName: "X-Flags", Name: "X-Flags", In: "header", Style: "simple", Explode: boolPtr(true)}},
+		{"query default", "/items", MCPOpenAPIParameter{PropertyName: "q", Name: "q", In: "query"}},
+		{"query form no explode", "/items", MCPOpenAPIParameter{PropertyName: "q", Name: "q", In: "query", Style: "form", Explode: boolPtr(false)}},
+		{"query spaceDelimited", "/items", MCPOpenAPIParameter{PropertyName: "q", Name: "q", In: "query", Style: "spaceDelimited"}},
+		{"query pipeDelimited", "/items", MCPOpenAPIParameter{PropertyName: "q", Name: "q", In: "query", Style: "pipeDelimited", Explode: boolPtr(true)}},
+		{"query deepObject default", "/items", MCPOpenAPIParameter{PropertyName: "q", Name: "q", In: "query", Style: "deepObject"}},
+		{"query deepObject explode true", "/items", MCPOpenAPIParameter{PropertyName: "q", Name: "q", In: "query", Style: "deepObject", Explode: boolPtr(true)}},
+	}
+	for _, tc := range validCases {
+		t.Run("valid/"+tc.name, func(t *testing.T) {
+			if !makeBinding(tc.path, tc.param).Valid() {
+				t.Fatalf("expected valid binding for %+v", tc.param)
+			}
+		})
+	}
+
+	invalidCases := []struct {
+		name  string
+		path  string
+		param MCPOpenAPIParameter
+	}{
+		{"path form", "/items/{id}", MCPOpenAPIParameter{PropertyName: "id", Name: "id", In: "path", Required: true, Style: "form"}},
+		{"path deepObject", "/items/{id}", MCPOpenAPIParameter{PropertyName: "id", Name: "id", In: "path", Required: true, Style: "deepObject"}},
+		{"header form", "/items", MCPOpenAPIParameter{PropertyName: "X-Flags", Name: "X-Flags", In: "header", Style: "form"}},
+		{"header label", "/items", MCPOpenAPIParameter{PropertyName: "X-Flags", Name: "X-Flags", In: "header", Style: "label"}},
+		{"header cookie blocked", "/items", MCPOpenAPIParameter{PropertyName: "Cookie", Name: "Cookie", In: "header"}},
+		{"header authorization blocked", "/items", MCPOpenAPIParameter{PropertyName: "Authorization", Name: "Authorization", In: "header"}},
+		{"query simple", "/items", MCPOpenAPIParameter{PropertyName: "q", Name: "q", In: "query", Style: "simple"}},
+		{"query matrix", "/items", MCPOpenAPIParameter{PropertyName: "q", Name: "q", In: "query", Style: "matrix"}},
+		{"query deepObject explode false", "/items", MCPOpenAPIParameter{PropertyName: "q", Name: "q", In: "query", Style: "deepObject", Explode: boolPtr(false)}},
+		{"cookie location", "/items", MCPOpenAPIParameter{PropertyName: "sid", Name: "sid", In: "cookie", Required: true}},
+	}
+	for _, tc := range invalidCases {
+		t.Run("invalid/"+tc.name, func(t *testing.T) {
+			if makeBinding(tc.path, tc.param).Valid() {
+				t.Fatalf("expected invalid binding for %+v", tc.param)
+			}
+		})
+	}
+
+	orig := makeBinding("/items", MCPOpenAPIParameter{PropertyName: "tags", Name: "tags", In: "query", Style: "pipeDelimited", Explode: boolPtr(false)})
+	cloned := orig.Clone()
+	*cloned.Operations[0].Parameters[0].Explode = true
+	if *orig.Operations[0].Parameters[0].Explode {
+		t.Fatal("MCPOpenAPIBinding.Clone shared Explode pointer")
+	}
+}

@@ -101,6 +101,66 @@ type MCPOpenAPIParameter struct {
 	Name         string `json:"name"`
 	In           string `json:"in"`
 	Required     bool   `json:"required,omitempty"`
+	Style        string `json:"style,omitempty"`
+	Explode      *bool  `json:"explode,omitempty"`
+}
+
+func DefaultOpenAPIParameterStyle(in string) string {
+	switch in {
+	case "path", "header":
+		return "simple"
+	case "query":
+		return "form"
+	default:
+		return ""
+	}
+}
+
+func DefaultOpenAPIParameterExplode(style string) bool {
+	return style == "form" || style == "deepObject"
+}
+
+func EffectiveOpenAPIParameterStyle(in, style string, explode *bool) (string, bool) {
+	if style == "" {
+		style = DefaultOpenAPIParameterStyle(in)
+	}
+	if explode != nil {
+		return style, *explode
+	}
+	return style, DefaultOpenAPIParameterExplode(style)
+}
+
+func ValidOpenAPIParameterStyle(in, style string, explode *bool) bool {
+	effectiveStyle, effectiveExplode := EffectiveOpenAPIParameterStyle(in, style, explode)
+	switch in {
+	case "path":
+		return effectiveStyle == "simple" || effectiveStyle == "label" || effectiveStyle == "matrix"
+	case "header":
+		return effectiveStyle == "simple"
+	case "query":
+		switch effectiveStyle {
+		case "form", "spaceDelimited", "pipeDelimited":
+			return true
+		case "deepObject":
+			return effectiveExplode
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+}
+
+func CloneOpenAPIParameters(params []MCPOpenAPIParameter) []MCPOpenAPIParameter {
+	if params == nil {
+		return nil
+	}
+	copied := make([]MCPOpenAPIParameter, len(params))
+	for i, param := range params {
+		param.Explode = ptr.Clone(param.Explode)
+		copied[i] = param
+	}
+	return copied
 }
 
 type MCPOpenAPIOperation struct {
@@ -149,7 +209,7 @@ func (b *MCPOpenAPIBinding) Clone() *MCPOpenAPIBinding {
 				Path:          op.Path,
 				Description:   op.Description,
 				InputSchema:   slices.Clone(op.InputSchema),
-				Parameters:    slices.Clone(op.Parameters),
+				Parameters:    CloneOpenAPIParameters(op.Parameters),
 				BodyMediaType: op.BodyMediaType,
 				BodyProperty:  op.BodyProperty,
 				BodyIsRoot:    op.BodyIsRoot,
@@ -206,6 +266,9 @@ func (b *MCPOpenAPIBinding) Valid() bool {
 				path = strings.ReplaceAll(path, placeholder, "")
 			}
 			if param.PropertyName == "" || param.Name == "" || (param.In != "path" && param.In != "query" && param.In != "header") {
+				return false
+			}
+			if !ValidOpenAPIParameterStyle(param.In, param.Style, param.Explode) {
 				return false
 			}
 		}

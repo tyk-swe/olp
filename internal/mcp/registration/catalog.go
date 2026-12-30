@@ -141,7 +141,7 @@ func requestMappings(binding *routing.MCPOpenAPIBinding) map[string]*requestMapp
 	for _, op := range binding.Operations {
 		mappings[op.ToolName] = &requestMapping{
 			OperationID: op.OperationID, Method: op.Method, Path: op.Path,
-			Parameters:    append([]routing.MCPOpenAPIParameter(nil), op.Parameters...),
+			Parameters:    routing.CloneOpenAPIParameters(op.Parameters),
 			BodyMediaType: op.BodyMediaType, BodyProperty: op.BodyProperty, BodyIsRoot: op.BodyIsRoot,
 		}
 	}
