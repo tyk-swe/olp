@@ -19,7 +19,7 @@ Keep the trigger and reveal the review immediately after it, or give the review 
 
 **[SC 3.2.2 On Input (A)](https://www.w3.org/TR/WCAG22/#on-input)**
 
-Open `/code-mode/activity?project_id=…` with two project memberships. In Chromium with a second membership fixture, Arrow Down on **Project** changed the URL, moved focus to `body` and made **Skip to main content** the next Tab stop. The select gives no warning of this navigation. Keyboard users cannot continue browsing project choices in place.
+Open `/code-mode/activity?project_id=…` with multiple project memberships. In Chromium, Arrow Down on **Project** changed the URL, moved focus to `body` and made **Skip to main content** the next Tab stop. The select gives no warning of this navigation. Keyboard users cannot continue browsing project choices in place. On a direct visit without the query parameter the same change kept focus on Project.
 
 Keep focus on the persistent select and update the scoped results and URL without a navigation reset, or provide an explicit **Apply project** button. Check both a direct activity visit and a project link. Arrow keys should stay in the select and Tab should continue to Activity view.
 
@@ -31,7 +31,7 @@ Keep focus on the persistent select and update the scoped results and URL withou
 
 **[SC 3.2.2 On Input (A)](https://www.w3.org/TR/WCAG22/#on-input)**
 
-In `/providers/new` with publishing permission, select one model, filter to another and press Space on its checkbox. With a fixture of three discovered models, Chromium, Firefox and WebKit moved focus to `body`, cleared the filter and returned the next Tab to **Search models**. Crossing the two-model threshold replaces the whole list, changing keyboard context without warning.
+In `/providers/new` with publishing permission, clear the initial selection, select one model, filter to another and press Space on its checkbox. With a fixture of three discovered models, Chromium, Firefox and WebKit moved focus to `body`, cleared the filter and returned the next Tab to **Search models**. Crossing the two-model threshold replaces the whole list, changing keyboard context without warning.
 
 Render one persistent list and conditionally add the bulk publication panel alongside it. Test both directions across the threshold. Keep the search string, scroll position and focus on the toggled checkbox.
 
@@ -40,32 +40,23 @@ Render one persistent list and conditionally add the bulk publication panel alon
 [ProviderModelList.svelte:35–46](../../console/src/lib/features/providers/models/ProviderModelList.svelte#L35-L46) ·
 [ProviderModelList.svelte:55–100](../../console/src/lib/features/providers/models/ProviderModelList.svelte#L55-L100)
 
-### P04 · Code Mode activity filters extend beyond the viewport
-
-**[SC 1.4.10 Reflow (AA)](https://www.w3.org/TR/WCAG22/#reflow)**
-
-At 320 CSS pixels on `/code-mode/activity`, Chromium measured a 451 px document. The unwrapped Activity view control expands the implicit grid column to 435 px. **Token windows**, **Apply** and **Clear** extend past the right edge even when there are no results. Reading down the page requires horizontal panning to reach these ordinary controls.
-
-Use `grid-template-columns: minmax(0, 1fr)` on `.code-mode` and let the radio labels wrap at narrow widths. A temporary style override reduced the document width to 320 px. Check that every option and filter action fits without horizontal scrolling at that width.
-
-[CodeModeLayout.svelte:134–138](../../console/src/lib/features/code-mode/CodeModeLayout.svelte#L134-L138) ·
-[CodeDiagnostics.svelte:225–242](../../console/src/lib/features/code-mode/diagnostics/CodeDiagnostics.svelte#L225-L242) ·
-[CodeDiagnostics.svelte:319–330](../../console/src/lib/features/code-mode/diagnostics/CodeDiagnostics.svelte#L319-L330) ·
-[SegmentedRadioGroup.svelte:58–78](../../console/src/lib/components/SegmentedRadioGroup.svelte#L58-L78) ·
-[CodeDiagnosticFilters.svelte:50–77](../../console/src/lib/features/code-mode/diagnostics/CodeDiagnosticFilters.svelte#L50-L77)
-
-### P05 · The external secret checkbox crowds the disclosure above it
+### P05 · Secret and translation checkboxes crowd the disclosure above them
 
 **[SC 2.5.8 Target Size (Minimum) (AA)](https://www.w3.org/TR/WCAG22/#target-size-minimum)**
 
-On a provider with API key authentication, expand **External secret reference**. Chromium measured a 16 × 16 px checkbox and a 266 × 21 px clickable label at desktop width immediately below the summary. The author sets the input size. Even counting the full label, the 24 px spacing circle overlaps the summary. Hit testing 11.5 px above the label center reached the summary, so an imprecise tap can collapse the section.
+On a provider with API key authentication, expand **External secret reference**. Chromium measured a 16 × 16 px checkbox and a 266 × 21 px clickable label at desktop width immediately below the summary. The author sets the input size and uses a standalone flex label. Even counting the full label, the 24 px spacing circle overlaps the summary. Hit testing 11.5 px above the label center reached the summary, so an imprecise tap can collapse the section.
+
+In **Code Mode → Create route manually**, expand **Protocol translation & compatibility**. At 320 × 256 the clickable label for **Translate between client protocols** measured 268 × 21 CSS px in Chromium and 283 × 21 in Firefox and WebKit. The summary ends exactly where the label starts. A point 11.5 px above the label center hit the summary in all three browsers.
 
 Give the clickable label a minimum block size of 24 CSS px or add sufficient space above it. Check the expanded target and its adjacent disclosure at desktop and narrow widths.
 
 [ProviderCredentialsSection.svelte:92–102](../../console/src/lib/features/providers/credentials/ProviderCredentialsSection.svelte#L92-L102) ·
+[RouteEditor.svelte:123–134](../../console/src/lib/features/code-mode/routes/RouteEditor.svelte#L123-L134) ·
+[CodePublicationOptIns.svelte:12–21](../../console/src/lib/features/code-mode/routes/CodePublicationOptIns.svelte#L12-L21) ·
 [Advanced.svelte:25–36](../../console/src/lib/components/Advanced.svelte#L25-L36) ·
-[controls.css:253–257](../../console/src/styles/controls.css#L253-L257) ·
-[controls.css:426–430](../../console/src/styles/controls.css#L426-L430)
+[CheckField.svelte:11–14](../../console/src/lib/components/CheckField.svelte#L11-L14) ·
+[controls.css:297–301](../../console/src/styles/controls.css#L297-L301) ·
+[controls.css:470–474](../../console/src/styles/controls.css#L470-L474)
 
 ### P06 · Subscription import replaces the visible JSON field name
 
@@ -85,13 +76,14 @@ Remove the overriding `aria-label` or append the provider to the full visible la
 
 **[SC 3.3.1 Error Identification (A)](https://www.w3.org/TR/WCAG22/#error-identification)**
 
-On `/code-mode/accounts`, choose **Create account** and **New connection**. Fill Account name and add a valid native model, then press **Save** without creating the connection. With a subscription service fixture, focus stayed on Save and the dialog contained no error. Validation reports missing provider and credential, but the creation branch omits the provider error and the credential block requires a provider ID. Users get no explanation of how to continue.
+On `/code-mode/accounts`, choose **Create account** and **New connection**. With no existing project connections the creation form opens directly. Fill Account name and add a valid native model, then press **Save** without creating the connection. With a subscription service fixture, Chromium kept focus on Save and the dialog contained no error. Validation reports missing provider and credential, but the creation branch omits the provider error and the credential block requires a provider ID. Users get no explanation of how to continue.
 
 Display the connection error beside **Subscription service** and tie it to the picker. If installation is needed, show that prerequisite in the error summary. Retest with and without installed services. A failed Save should announce the missing step and lead to an available remedy.
 
 [drafts.ts:91–104](../../console/src/lib/features/code-mode/drafts.ts#L91-L104) ·
 [AccountEditor.svelte:104–118](../../console/src/lib/features/code-mode/accounts/AccountEditor.svelte#L104-L118) ·
 [AccountEditor.svelte:136–138](../../console/src/lib/features/code-mode/accounts/AccountEditor.svelte#L136-L138) ·
+[SubscriptionProviderPicker.svelte:63–74](../../console/src/lib/features/code-mode/accounts/SubscriptionProviderPicker.svelte#L63-L74) ·
 [SubscriptionProviderPicker.svelte:146–152](../../console/src/lib/features/code-mode/accounts/SubscriptionProviderPicker.svelte#L146-L152) ·
 [SubscriptionProviderPicker.svelte:188–217](../../console/src/lib/features/code-mode/accounts/SubscriptionProviderPicker.svelte#L188-L217) ·
 [ResourceEditorForm.svelte:81–90](../../console/src/lib/features/code-mode/ResourceEditorForm.svelte#L81-L90) ·
@@ -103,7 +95,7 @@ Display the connection error beside **Subscription service** and tie it to the p
 
 At 320 CSS pixels, open `/models/catalog` or `/catalog/public/[projectId]` with upstream model disclosure enabled. With a fixture containing `gemini-` followed by 88 letters, Chromium measured a 737 px document in both views. The card wraps headings and definition values but leaves the disclosed models paragraph unbreakable. Zoom users must pan to read the ID.
 
-Allow `overflow-wrap: anywhere` on `.catalog-card` or the disclosure paragraph. An in-browser override returned the public catalog to 320 px. Verify both views with several long IDs, including one without hyphens, and preserve the text when copied.
+Allow `overflow-wrap: anywhere` on `.catalog-card` or the disclosure paragraph. An in-browser override returned both catalogs to 320 px. Verify both views with several long IDs, including one without hyphens, and preserve the text when copied.
 
 [CatalogPage.svelte:97–100](../../console/src/lib/features/providers/model-catalog/CatalogPage.svelte#L97-L100) ·
 [CatalogPage.svelte:145–149](../../console/src/lib/features/providers/model-catalog/CatalogPage.svelte#L145-L149) ·
@@ -113,7 +105,7 @@ Allow `overflow-wrap: anywhere` on `.catalog-card` or the disclosure paragraph. 
 
 **[SC 2.5.8 Target Size (Minimum) (AA)](https://www.w3.org/TR/WCAG22/#target-size-minimum)**
 
-In **Create pool**, choose shared access with multiple accounts and keys. In the manual route editor, enable research for an eligible Z.ai account. With short fixture names in Chromium, consecutive clickable labels were 21 CSS px high with centers 21 px apart in all three groups. The author sizes the checkboxes to 16 px. Even including each label, adjacent 24 px diameter spacing circles intersect. Imprecise taps can change access or enable the wrong service.
+In **Create pool**, choose shared access with multiple accounts and keys. In the manual route editor, enable research for an eligible Z.ai account. With short fixture names in Chromium, consecutive clickable labels were 21 CSS px high with centers 21 px apart in all three groups. These are standalone rows with author-sized 16 px checkboxes. Even including each label, adjacent 24 px diameter spacing circles intersect. Imprecise taps can change access or enable the wrong service.
 
 Give each full label at least 24 CSS px of height or space the rows so circles clear neighboring targets. Retest single-line names at desktop and narrow widths, including the unavailable rows.
 
@@ -121,8 +113,8 @@ Give each full label at least 24 CSS px of height or space the rows so circles c
 [PoolEditor.svelte:222–252](../../console/src/lib/features/code-mode/PoolEditor.svelte#L222-L252) ·
 [PoolEditor.svelte:263–267](../../console/src/lib/features/code-mode/PoolEditor.svelte#L263-L267) ·
 [CodeResearchFields.svelte:56–64](../../console/src/lib/features/code-mode/routes/CodeResearchFields.svelte#L56-L64) ·
-[controls.css:253–257](../../console/src/styles/controls.css#L253-L257) ·
-[controls.css:426–430](../../console/src/styles/controls.css#L426-L430)
+[controls.css:297–301](../../console/src/styles/controls.css#L297-L301) ·
+[controls.css:470–474](../../console/src/styles/controls.css#L470-L474)
 
 ### P11 · Setup progress loses the current step or total step count
 
@@ -224,12 +216,13 @@ Share a validation message specific to each grammar. For `-bad`, explain that th
 
 **[SC 4.1.3 Status Messages (AA)](https://www.w3.org/TR/WCAG22/#status-messages)**
 
-Use **Select all** in provider discovery, the page checkbox on `/models` or the provider Models tab, or **Select all** during runner activation. The new totals are plain text or a fieldset legend. The existing filter status counts matches. **Edit capabilities** also updates a count in its legend. A user hearing the current checkbox state alone cannot tell how many items are now included across filters or how close they are to a limit.
+Use **Select all** in provider discovery, the page checkbox on `/models` or the provider Models tab, or **Select all** during runner activation. After selecting a second discovered model in Chromium, the visible total changed to “2 selected” while the status regions were empty. The new totals are plain text or a fieldset legend. The existing filter status counts matches. **Edit capabilities** also updates a count in its legend. A user hearing the current checkbox state alone cannot tell how many items are now included across filters or how close they are to a limit.
 
 Keep a polite atomic status mounted near each selection group, including before the inventory bulk bar appears. Announce the resulting total and applicable limit once per action. Verify zero, one, many and a filtered selection that retains hidden items without reading the whole list.
 
 [ProviderModelList.svelte:55–83](../../console/src/lib/features/providers/models/ProviderModelList.svelte#L55-L83) ·
 [ModelInventoryWorkspace.svelte:343–363](../../console/src/lib/features/providers/provider-models/ModelInventoryWorkspace.svelte#L343-L363) ·
+[BulkActionBar.svelte:12–19](../../console/src/lib/components/BulkActionBar.svelte#L12-L19) ·
 [ProviderModelsSection.svelte:52–54](../../console/src/lib/features/providers/models/ProviderModelsSection.svelte#L52-L54) ·
 [CapabilityEditor.svelte:109–122](../../console/src/lib/features/providers/provider-models/CapabilityEditor.svelte#L109-L122) ·
 [ActivationForm.svelte:110–150](../../console/src/lib/features/code-mode/runners/ActivationForm.svelte#L110-L150)
@@ -251,12 +244,14 @@ Update an existing polite status with the outcome and next action, including par
 
 **[SC 4.1.3 Status Messages (AA)](https://www.w3.org/TR/WCAG22/#status-messages)**
 
-With a simulated empty success response to **Delete agent** on `/provider-resources`, Chromium exposed “Resource deleted.” only in a `region` after the waiting status disappeared. On `/code-mode/accounts`, a simulated upgrade requiring republication replaced the form with a `note` while focus fell to `body`. Users can miss deletion confirmation or the instruction to republish before inference resumes.
+On `/provider-resources`, open **More provider resource actions → List and manage agents → Create or manage an agent by ID**. Enter a fixture key and valid agent ID, then confirm **Delete agent** against an intercepted HTTP 204. Chromium exposed “Resource deleted.” only in a `region` after the waiting status disappeared. On `/code-mode/accounts`, a simulated upgrade requiring republication replaced the form with a `note` while focus fell to `body`. Users can miss deletion confirmation or the instruction to republish before inference resumes.
 
 Announce deletion and upgrade completion in a persistent status. If the form disappears, focus a summary instead. Include the republication requirement for affected routes. Test both success responses without announcing raw JSON, credentials or an entire route list.
 
-[AgentResources.svelte:59–63](../../console/src/lib/features/resources/AgentResources.svelte#L59-L63) ·
-[AgentResources.svelte:179–183](../../console/src/lib/features/resources/AgentResources.svelte#L179-L183) ·
+[ProviderResourcesPage.svelte:118–123](../../console/src/lib/features/resources/ProviderResourcesPage.svelte#L118-L123) ·
+[ProviderResourcesPage.svelte:240–255](../../console/src/lib/features/resources/ProviderResourcesPage.svelte#L240-L255) ·
+[AgentResources.svelte:73–79](../../console/src/lib/features/resources/AgentResources.svelte#L73-L79) ·
+[AgentResources.svelte:190–204](../../console/src/lib/features/resources/AgentResources.svelte#L190-L204) ·
 [CodeBlock.svelte:21–28](../../console/src/lib/components/CodeBlock.svelte#L21-L28) ·
 [UpgradeRunnerDialog.svelte:26–43](../../console/src/lib/features/code-mode/runners/UpgradeRunnerDialog.svelte#L26-L43) ·
 [UpgradeRunnerDialog.svelte:59–68](../../console/src/lib/features/code-mode/runners/UpgradeRunnerDialog.svelte#L59-L68) ·
@@ -266,7 +261,7 @@ Announce deletion and upgrade completion in a persistent status. If the form dis
 
 **[SC 1.4.10 Reflow (AA)](https://www.w3.org/TR/WCAG22/#reflow)**
 
-At 320 CSS px, choose an existing subscription in **Set up a client**. A fixture with a 100-character model ID made the 304 px drawer content scroll to 725 px, pushing even the client choices sideways. In **Create pool**, a 73-character account name expanded the same area to 498 px. Both lengths are permitted and the ordinary text can wrap.
+At 320 CSS px, choose an existing subscription in **Set up a client**. In Chromium a fixture with a model ID of 100 lowercase `m` characters made the 304 px drawer content scroll to 1,218 px, pushing even the client choices sideways. In **Create pool**, an account name of 73 lowercase `n` characters expanded the same area to 602 px. Both lengths are permitted and the ordinary text can wrap.
 
 Allow breaks anywhere in the available-model text and pool names and constrain the grid and flex children to their container. A temporary wrapping rule removed both overflows. Retest with long names and IDs and verify the entire form, including its actions, fits at 320 px.
 
@@ -281,9 +276,9 @@ Allow breaks anywhere in the available-model text and pool names and constrain t
 
 **[SC 1.4.10 Reflow (AA)](https://www.w3.org/TR/WCAG22/#reflow)**
 
-At 320 CSS px with the long-name fixtures, the Model cell on `/models` was 724 px wide. In `/code-mode/pools`, expanding the account count produced a 508 px Accounts cell. Reading one name requires panning within the table. The [W3C reflow guidance](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) distinguishes the table’s two-dimensional layout from text in an individual cell.
+At 320 CSS px in Chromium, a display name of 100 lowercase `m` characters made the Model cell on `/models` 1,220 px wide. In `/code-mode/pools`, expanding the account count with the 73-character name from P20 produced a 612 px Accounts cell. Reading one name requires panning within the table. The [W3C reflow guidance](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) distinguishes the table’s two-dimensional layout from text in an individual cell.
 
-Allow `overflow-wrap: anywhere` for the model display name and expanded account and key names. A temporary override brought the individual cells below 320 px. Check both the global and provider-scoped tables and ensure each name fits in the visible cell area while table scrolling remains available.
+Allow `overflow-wrap: anywhere` for the model display name and expanded account and key names. Temporary wrapping rules reduced the Model cell to 168 px and Accounts to 206 px. Check both the global and provider-scoped tables and ensure each name fits in the visible cell area while table scrolling remains available.
 
 [ModelInventoryTable.svelte:100–105](../../console/src/lib/features/providers/provider-models/ModelInventoryTable.svelte#L100-L105) ·
 [ModelInventoryTable.svelte:215–217](../../console/src/lib/features/providers/provider-models/ModelInventoryTable.svelte#L215-L217) ·
@@ -311,10 +306,13 @@ Set `required` on both build and provider input variants and on Protocol. Tell u
 
 **[SC 3.3.2 Labels or Instructions (A)](https://www.w3.org/TR/WCAG22/#labels-or-instructions)**
 
-Select **Skill** creation in `/provider-resources`. The file picker says “4 MiB total.” Using a fixture route, Chromium sent a 5 MiB file to the intercepted request, while a 64 MiB file triggered “Uploads are limited to 64 MiB in this console.” The calculation includes metadata and per-file overhead. The shared container upload picker carries the same hint. Users cannot tell which size to prepare.
+On `/provider-resources`, open **Create resource**, choose **Skill** and select a published route that supports it. The file picker says “4 MiB total.” Using a fixture route, Chromium sent a 5 MiB file to the intercepted request, while a 64 MiB file triggered “Uploads are limited to 64 MiB in this console.” The calculation includes metadata and per-file overhead. Both the creation drawer and **List and manage native resources** give the same hint for Skill and container file uploads. Users cannot tell which size to prepare.
 
 Generate the hint and correction from the same effective limit. Explain that the total includes metadata and show any lower endpoint limit separately. Verify one-file and multi-file cases below and above the actual threshold. These measurements cover console validation only.
 
+[ResourceDrawer.svelte:174–181](../../console/src/lib/features/resources/ResourceDrawer.svelte#L174-L181) ·
+[ResourceDrawer.svelte:328–341](../../console/src/lib/features/resources/ResourceDrawer.svelte#L328-L341) ·
+[ResourceDrawer.svelte:804–817](../../console/src/lib/features/resources/ResourceDrawer.svelte#L804-L817) ·
 [NativeResourceFields.svelte:144–161](../../console/src/lib/features/resources/NativeResourceFields.svelte#L144-L161) ·
 [nativeLifecycle.ts:54](../../console/src/lib/features/resources/nativeLifecycle.ts#L54) ·
 [nativeLifecycle.ts:184–197](../../console/src/lib/features/resources/nativeLifecycle.ts#L184-L197) ·
@@ -324,15 +322,163 @@ Generate the hint and correction from the same effective limit. Explain that the
 
 **[SC 3.3.2 Labels or Instructions (A)](https://www.w3.org/TR/WCAG22/#labels-or-instructions)**
 
-In a supported provider’s **Billing import** form, compare Azure’s mandatory Container with the optional Storage directory prefix. Both have plain labels with no required state or general instruction. The source also requires Bedrock report fields, Vertex billing and export IDs, and credentials that vary with authentication mode and whether an import already exists. Users have to submit to learn which values can be omitted.
+In a supported provider’s **Settings → Billing, commitments & credential pool → Billing import** form, compare Azure’s mandatory Container with the optional Storage directory prefix. Both have plain labels with no required state or general instruction. In Chromium with an Azure fixture, **Create import** with both blank flagged Container and left the prefix valid. The source also requires Bedrock report fields, Vertex billing and export IDs, and credentials that vary with authentication mode and whether an import already exists. Users have to submit to learn which values can be omitted.
 
 Derive visible and programmatic requirements from the same conditions as the validator. Add the required marker legend and explain when an existing credential can be retained. Check create and edit modes for each billing source, including credential replacement.
 
 [ProviderDetail.svelte:138–153](../../console/src/lib/features/providers/ProviderDetail.svelte#L138-L153) ·
+[BillingImportSection.svelte:80–85](../../console/src/lib/features/providers/billing/BillingImportSection.svelte#L80-L85) ·
 [BillingImportFields.svelte:52–97](../../console/src/lib/features/providers/billing/BillingImportFields.svelte#L52-L97) ·
 [BillingImportFields.svelte:101–131](../../console/src/lib/features/providers/billing/BillingImportFields.svelte#L101-L131) ·
 [BillingImportFields.svelte:133–175](../../console/src/lib/features/providers/billing/BillingImportFields.svelte#L133-L175) ·
 [billingImportForm.ts:148–206](../../console/src/lib/features/providers/billing/billingImportForm.ts#L148-L206)
+
+### P25 · Loading retrieval targets interrupts typing in Target ID
+
+**[SC 3.2.2 On Input (A)](https://www.w3.org/TR/WCAG22/#on-input)**
+
+On `/provider-resources/retrieval-bindings`, choose **Add binding**. Delay the route lookup by about 1.4 seconds, select a route with targets and Tab to **Target ID**. Type `be` before the response and `tail` after it. In Chromium, the response replaced the focused textbox with a select and moved focus to `body`. The select included the partial `be` as an option and passed native required-field validation even though the response contained no such target. The remaining keystrokes never reached the field. The loading hint gives no warning that choosing a route can take focus away during entry.
+
+Keep an editable combobox mounted while suggestions arrive, or leave manual entry active until the user explicitly switches to the list. Test a fast lookup, a delayed lookup and a failed lookup. Verify focus and the full typed value survive, and flag an unmatched value before saving if the route requires a listed target.
+
+[RetrievalBindings.svelte:152–171](../../console/src/lib/features/resources/RetrievalBindings.svelte#L152-L171) ·
+[RetrievalBindingFields.svelte:32–50](../../console/src/lib/features/resources/RetrievalBindingFields.svelte#L32-L50) ·
+[RetrievalBindingFields.svelte:150–175](../../console/src/lib/features/resources/RetrievalBindingFields.svelte#L150-L175)
+
+### P26 · Arrowing through resource choices opens a discard dialog without warning
+
+**[SC 3.2.2 On Input (A)](https://www.w3.org/TR/WCAG22/#on-input)**
+
+On `/provider-resources`, open **Create resource**, edit the managed agent Description and return to **Resource family**. With native operations available, press Arrow Down on the closed select. In Chromium the value changed to Fine tuning and focus immediately moved to **Cancel** in the **Discard unsaved changes?** dialog. Escape restored the original selection, focus and draft. The picker gives no advance warning. A keyboard user browsing options must dismiss a modal to continue. The native request drawer shares the same handler for family and action changes. The resource action radios have an equivalent confirmation path.
+
+Retain the discard safeguard. Give users an explicit **Apply** action before replacing a draft, or explain the confirmation before each affected control, as in [W3C technique G13](https://www.w3.org/WAI/WCAG22/Techniques/general/G13). Retest modified and untouched drafts. Check that cancellation restores the previous choice, focus and input.
+
+[ResourceDrawer.svelte:72–77](../../console/src/lib/features/resources/ResourceDrawer.svelte#L72-L77) ·
+[ResourceDrawer.svelte:680–695](../../console/src/lib/features/resources/ResourceDrawer.svelte#L680-L695) ·
+[requestSelection.ts:5–22](../../console/src/lib/features/resources/requestSelection.ts#L5-L22) ·
+[NativeResources.svelte:237–261](../../console/src/lib/features/resources/NativeResources.svelte#L237-L261) ·
+[ResourceDrawer.svelte:253–263](../../console/src/lib/features/resources/ResourceDrawer.svelte#L253-L263) ·
+[ResourceDrawer.svelte:491–502](../../console/src/lib/features/resources/ResourceDrawer.svelte#L491-L502)
+
+### P27 · Resource ID errors omit the required format
+
+**[SC 3.3.3 Error Suggestion (AA)](https://www.w3.org/TR/WCAG22/#error-suggestion)**
+
+On `/provider-resources`, choose **More provider resource actions → List and manage agents**. Fill the key in a test session, expand **Create or manage an agent by ID**, enter `agent_resource_191` and select **Inspect agent**. Chromium showed “Enter a gateway agent resource ID.” The prefix matches the placeholder. The validator also requires exactly 32 hexadecimal digits after the final underscore, a rule the user cannot infer from this message. Native resource and parent IDs use the same check.
+
+Explain the prefix, length and allowed characters for the specific kind and direct users to the inventory ID. Retest short IDs, a wrong prefix and a non-hexadecimal character. Verify a correctly formatted ID passes the local check using an intercepted request.
+
+[AgentResources.svelte:175–189](../../console/src/lib/features/resources/AgentResources.svelte#L175-L189) ·
+[lifecycle.ts:50–52](../../console/src/lib/features/resources/lifecycle.ts#L50-L52) ·
+[lifecycle.ts:155–156](../../console/src/lib/features/resources/lifecycle.ts#L155-L156) ·
+[NativeResourceFields.svelte:82–99](../../console/src/lib/features/resources/NativeResourceFields.svelte#L82-L99) ·
+[nativeLifecycle.ts:131–148](../../console/src/lib/features/resources/nativeLifecycle.ts#L131-L148) ·
+[ResourceDrawer.svelte:773–781](../../console/src/lib/features/resources/ResourceDrawer.svelte#L773-L781)
+
+### P28 · The resource drawer leaves the mandatory inference key unmarked
+
+**[SC 3.3.2 Labels or Instructions (A)](https://www.w3.org/TR/WCAG22/#labels-or-instructions)**
+
+In a fresh session, open **Create resource** on `/provider-resources`, choose **Skill**, pick an eligible route and attach a small file. The drawer marks the route and files as required. The Inference API key field explains session storage but gives no required indication. In Chromium **Create resource** stayed disabled until the key was filled. Users who completed every marked field receive no explanation of the remaining prerequisite.
+
+Mark the shared key input as required, explain the marker and associate a short instruction with the input. See [W3C technique H90](https://www.w3.org/WAI/WCAG22/Techniques/html/H90). Verify that the requirement is visible and exposed to assistive technology in the creation and API request drawers. Clear a saved key and check that users can identify what is blocking submission.
+
+[ResourceCredential.svelte:9–42](../../console/src/lib/features/resources/ResourceCredential.svelte#L9-L42) ·
+[ResourceDrawer.svelte:186–188](../../console/src/lib/features/resources/ResourceDrawer.svelte#L186-L188) ·
+[ResourceDrawer.svelte:487–489](../../console/src/lib/features/resources/ResourceDrawer.svelte#L487-L489) ·
+[ResourceDrawer.svelte:763–771](../../console/src/lib/features/resources/ResourceDrawer.svelte#L763-L771) ·
+[ResourceDrawer.svelte:804–817](../../console/src/lib/features/resources/ResourceDrawer.svelte#L804-L817) ·
+[ResourceDrawer.svelte:844–855](../../console/src/lib/features/resources/ResourceDrawer.svelte#L844-L855) ·
+[NativeResources.svelte:262–277](../../console/src/lib/features/resources/NativeResources.svelte#L262-L277) ·
+[NativeResourceFields.svelte:166–169](../../console/src/lib/features/resources/NativeResourceFields.svelte#L166-L169)
+
+### P29 · Code Mode budget instructions omit the minimum of one cap
+
+**[SC 3.3.2 Labels or Instructions (A)](https://www.w3.org/TR/WCAG22/#labels-or-instructions)**
+
+Open **Create budget** on `/code-mode/budgets`. The two empty inputs say “No daily cap” and “No monthly cap”. Neither has a required marker and the scope instructions do not explain the relationship. In Chromium, Save with both empty produced “Set at least one daily or monthly token limit.” Users can only discover that combination is prohibited after submitting.
+
+Group the two controls under a legend explaining that at least one positive whole-number cap is required. Keep each field individually optional. See [W3C technique G184](https://www.w3.org/WAI/WCAG22/Techniques/general/G184). Verify the instruction precedes the inputs, both empty produces the same rule, and either cap alone passes validation.
+
+[BudgetEditor.svelte:64–72](../../console/src/lib/features/code-mode/BudgetEditor.svelte#L64-L72) ·
+[BudgetEditor.svelte:90–106](../../console/src/lib/features/code-mode/BudgetEditor.svelte#L90-L106) ·
+[drafts.ts:67–75](../../console/src/lib/features/code-mode/drafts.ts#L67-L75) ·
+[drafts.ts:124–137](../../console/src/lib/features/code-mode/drafts.ts#L124-L137)
+
+### P30 · Repeated retry controls lose their failure category
+
+**[SC 1.3.1 Info and Relationships (A)](https://www.w3.org/TR/WCAG22/#info-and-relationships)**
+
+On `/routes/new`, expand **Failover, retries & timeouts** and enable **Connection failures** and **Timeouts**. The grid visually groups each category with its settings. Chromium exposed a single “Retries on the same target” group containing two sets of identically named Retries, Base backoff, Maximum backoff and Honor Retry-After controls. Only the enabling checkboxes have the category names. Users navigating directly between spinbuttons cannot tell which rule they are editing.
+
+Give each set a group name that includes its retry category, or include that category in each label. [W3C technique H71](https://www.w3.org/WAI/WCAG22/Techniques/html/H71) illustrates grouping with a fieldset and legend. Check that each backoff value can be attributed to the correct category when two or more rules are enabled and after an earlier rule is removed.
+
+[routeBehavior.ts:20–27](../../console/src/lib/features/routes/drafts/routeBehavior.ts#L20-L27) ·
+[RouteResilienceEditor.svelte:257–304](../../console/src/lib/features/routes/drafts/RouteResilienceEditor.svelte#L257-L304) ·
+[RouteResilienceEditor.svelte:507–516](../../console/src/lib/features/routes/drafts/RouteResilienceEditor.svelte#L507-L516)
+
+### P31 · Skill upload errors omit the reserved metadata key
+
+**[SC 3.3.1 Error Identification (A)](https://www.w3.org/TR/WCAG22/#error-identification)** · **[SC 3.3.3 Error Suggestion (AA)](https://www.w3.org/TR/WCAG22/#error-suggestion)**
+
+On `/provider-resources`, choose **Create resource → Skill**, supply the key and route and attach a small file. Under **Multipart text fields** add `display_title` with value `My skill` and `file` with value `readme`. Submit. Chromium kept focus on Create resource and marked neither row invalid. The alert advised using string fields and the file picker. Both values are strings and a file is already attached. The validator rejects the reserved names `file` and `files[]` but omits the name, row and restriction, leaving users with no way to locate the problem from the alert.
+
+Report the specific reserved key and row, explain that the file picker sets it, and suggest removing that metadata row or choosing a different field name. Link the message to the key input. Verify both reserved names in different rows and check a non-string JSON value gets its own correction.
+
+[ResourceDrawer.svelte:793–817](../../console/src/lib/features/resources/ResourceDrawer.svelte#L793-L817) ·
+[KeyValueField.svelte:137–167](../../console/src/lib/components/KeyValueField.svelte#L137-L167) ·
+[nativeLifecycle.ts:198–208](../../console/src/lib/features/resources/nativeLifecycle.ts#L198-L208) ·
+[ResourceDrawer.svelte:328–341](../../console/src/lib/features/resources/ResourceDrawer.svelte#L328-L341) ·
+[ResourceDrawer.svelte:864–867](../../console/src/lib/features/resources/ResourceDrawer.svelte#L864-L867) ·
+[NativeResourceFields.svelte:120–132](../../console/src/lib/features/resources/NativeResourceFields.svelte#L120-L132)
+
+### P32 · A long project option widens every Code Mode page
+
+**[SC 1.4.10 Reflow (AA)](https://www.w3.org/TR/WCAG22/#reflow)**
+
+Open `/code-mode` with at least two project memberships at 320 CSS px. Give an unselected project the name `Research engineering development and maintenance tools`, within the 100-character form limit. In Chromium the Project select measured 481 px wide and the document measured 497 px. The select takes its width from the options and enlarges the grid column. Users must pan to reach its right edge on Routes, Accounts, Pools, Budgets and Activity. This occurs independently of the Activity view control in P04.
+
+Set the grid track to `minmax(0, 1fr)` and constrain the select to `max-width: 100%` with a shrinkable minimum, following [W3C technique C38](https://www.w3.org/WAI/WCAG22/Techniques/css/C38). These overrides restored all five pages to 320 px. Retest with the long option selected and unselected and ensure the full name is readable in the picker.
+
+[ProjectsPage.svelte:83–88](../../console/src/lib/features/access/projects/ProjectsPage.svelte#L83-L88) ·
+[CodeModeLayout.svelte:112–129](../../console/src/lib/features/code-mode/CodeModeLayout.svelte#L112-L129) ·
+[CodeModeLayout.svelte:134–157](../../console/src/lib/features/code-mode/CodeModeLayout.svelte#L134-L157)
+
+### P33 · Sticky provider actions hide focused controls with increased text spacing
+
+**[SC 2.4.11 Focus Not Obscured (Minimum) (AA)](https://www.w3.org/TR/WCAG22/#focus-not-obscured-minimum)**
+
+At 320 × 256 CSS px, apply the [W3C text spacing settings](https://www.w3.org/TR/WCAG22/#text-spacing) together. Use line height 1.5, letter spacing 0.12 em and word spacing 0.16 em on body descendants, plus 2 em bottom margins on paragraphs. In Chromium, Tab from **Models** to **Provider name** on the Settings page of an active provider with editing permission. The input occupied y=102–146, entirely beneath the three stacked actions at y=83–256. On `/providers/new` with OpenAI, Tab from **API key** to **Advanced settings**. The summary occupied y=124–168 beneath the bar at y=123–256. After scrolling settled, hit testing across each control found the bar or its buttons at every point. Users cannot see which control will receive their keystrokes.
+
+Let the buttons scroll with the form when space is tight, as in [W3C technique C34](https://www.w3.org/WAI/WCAG22/Techniques/css/C34). Static positioning exposed both controls. The fixed 5.5 rem bottom allowance is smaller than either wrapped bar. Retest Tab and Shift+Tab with default and adjusted spacing and with all available actions.
+
+[ProviderConnectionFields.svelte:94–102](../../console/src/lib/features/providers/configuration/ProviderConnectionFields.svelte#L94-L102) ·
+[ProviderConfigurationSection.svelte:86–92](../../console/src/lib/features/providers/configuration/ProviderConfigurationSection.svelte#L86-L92) ·
+[ProviderActivationControls.svelte:45–81](../../console/src/lib/features/providers/ProviderActivationControls.svelte#L45-L81) ·
+[ProviderConnectorForm.svelte:103–121](../../console/src/lib/features/providers/configuration/ProviderConnectorForm.svelte#L103-L121) ·
+[ProviderConnectorForm.svelte:171–183](../../console/src/lib/features/providers/configuration/ProviderConnectorForm.svelte#L171-L183) ·
+[FormActions.svelte:26–32](../../console/src/lib/components/FormActions.svelte#L26-L32) ·
+[controls.css:489–520](../../console/src/styles/controls.css#L489-L520) ·
+[base.css:85–87](../../console/src/styles/base.css#L85-L87) ·
+[tokens.css:71](../../console/src/styles/tokens.css#L71)
+
+### P34 · The new credential form tells users to retain a nonexistent secret
+
+**[SC 3.3.2 Labels or Instructions (A)](https://www.w3.org/TR/WCAG22/#labels-or-instructions)**
+
+On `/providers/[providerId]` with API key authentication, open **Billing, commitments & credential pool → Add credential**. The Credential field says “Leave blank to retain the stored secret” even for a new slot. Name the slot, leave it enabled and select **Save credential** with the PUT intercepted. Chromium sent both the credential and version ID as `null`. The server code retains a credential only for an existing slot. A new empty slot can be staged, but it blocks activation while enabled. Following the hint leaves users unable to publish the provider.
+
+Show the retention hint only for a slot with a stored credential. Explain when a secret or external reference is needed for activation and how to stage an incomplete slot. Test new and existing slots, enabled and disabled, with and without stored secrets. Verify the advice matches both staging and activation rules for each authentication mode.
+
+[CredentialSlotForm.svelte:53–79](../../console/src/lib/features/providers/credentials/CredentialSlotForm.svelte#L53-L79) ·
+[credentialSlotDraft.ts:8–15](../../console/src/lib/features/providers/credentials/credentialSlotDraft.ts#L8-L15) ·
+[ProviderCredentialPool.svelte:89–106](../../console/src/lib/features/providers/credentials/ProviderCredentialPool.svelte#L89-L106) ·
+[ProviderCredentialPool.svelte:111–134](../../console/src/lib/features/providers/credentials/ProviderCredentialPool.svelte#L111-L134) ·
+[slot_writes.go:167–183](../../internal/providers/slot_writes.go#L167-L183) ·
+[slot_writes.go:194–223](../../internal/providers/slot_writes.go#L194-L223) ·
+[document.go:122](../../internal/providers/connection/document.go#L122) ·
+[hosting.go:156–163](../../internal/connectors/hosting.go#L156-L163) ·
+[activation.go:122–132](../../internal/providers/activation.go#L122-L132)
 
 ## Other observed risks
 
@@ -340,7 +486,7 @@ Derive visible and programmatic requirements from the same conditions as the val
 
 **[SC 3.3.1 Error Identification (A)](https://www.w3.org/TR/WCAG22/#error-identification)**
 
-In `/providers/new`, edit **Advanced settings → Health and failover** and submit. A simulated HTTP 400 containing only a field error on `configuration.options.health_policy.failure_threshold` for a locally valid value left no error text or invalid control in Chromium. The shared action suppresses the summary for mapped fields, but the wizard passes only the profile error to the nested editor. This is conditional on a server-only rejection. The current [client checks](../../console/src/lib/features/settings/validation.ts#L41-L114) and [server limits](../../internal/routing/health.go#L189-L231) normally agree. The [local editor](../../console/src/lib/features/providers/configuration/ProviderHealthPolicyEditor.svelte#L76-L84) can display its own checks and [mapped field errors](../../console/src/lib/features/providers/configuration/ProviderHealthPolicyEditor.svelte#L116-L140). The injected rejection isolates the error path. No ordinary out-of-range value was shown to bypass those checks.
+In `/providers/new`, edit **Advanced settings → Health and failover** and submit. A simulated HTTP 400 containing only a field error on `configuration.options.health_policy.failure_threshold` for a locally valid value left no error text or invalid control in Chromium. The shared action suppresses the summary for mapped fields, but the wizard passes only the profile error to the nested editor. This is conditional on a server-only rejection. The current [client checks](../../console/src/lib/features/settings/validation.ts#L41-L114) and [server limits](../../internal/routing/health.go#L179-L221) normally agree. The [local editor](../../console/src/lib/features/providers/configuration/ProviderHealthPolicyEditor.svelte#L76-L84) can display its own checks and [mapped field errors](../../console/src/lib/features/providers/configuration/ProviderHealthPolicyEditor.svelte#L116-L140). The injected rejection isolates the error path. No ordinary out-of-range value was shown to bypass those checks.
 
 Forward the full error map, open both enclosing disclosures on health errors and retain a summary for any error without a rendered control. Stub each mapped field in turn and verify the corresponding input receives its message and focus.
 
@@ -351,3 +497,9 @@ Forward the full error map, open both enclosing disclosures on health errors and
 [ProviderConnectorForm.svelte:160–168](../../console/src/lib/features/providers/configuration/ProviderConnectorForm.svelte#L160-L168) ·
 [ProviderProfileEditor.svelte:62–72](../../console/src/lib/features/providers/configuration/ProviderProfileEditor.svelte#L62-L72) ·
 [ProviderProfileEditor.svelte:179–181](../../console/src/lib/features/providers/configuration/ProviderProfileEditor.svelte#L179-L181)
+
+## Resolved since the previous audit
+
+| ID | WCAG 2.2 | Evidence and regression check |
+| --- | --- | --- |
+| P04 | [1.4.10 Reflow (AA)](https://www.w3.org/TR/WCAG22/#reflow) | On `/code-mode/activity`, the [Activity view options](../../console/src/lib/features/code-mode/diagnostics/CodeDiagnostics.svelte#L225-L239) now [wrap at narrow widths](../../console/src/lib/components/SegmentedRadioGroup.svelte#L123-L139). At 320 CSS px in Chromium the document measured 320 px, down from 451 px. Retest every option and both [filter actions](../../console/src/lib/features/code-mode/diagnostics/CodeDiagnosticFilters.svelte#L50-L77) without horizontal panning. |
