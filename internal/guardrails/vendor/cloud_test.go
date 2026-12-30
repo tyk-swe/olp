@@ -3,6 +3,7 @@ package vendor_test
 import (
 	"io"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -78,6 +79,170 @@ func TestCloudContracts(t *testing.T) {
 			}
 			if spans := decision.Spans(); tc.kind == "presidio" && (len(spans) != 1 || spans[0].Start != 2 || spans[0].End != 5) {
 				t.Fatalf("Presidio character offsets are not UTF-8 byte offsets: %+v", spans)
+			}
+		})
+	}
+}
+
+func TestBedrockAssessments(t *testing.T) {
+	const (
+		extra = `"region":"us-east-1","guardrail":"id","version":"1"`
+		input = "email alice@example.com"
+	)
+	overlong := strings.Repeat("a", 4097)
+
+	for _, tc := range []struct {
+		name        string
+		text        string
+		response    string
+		wantFlagged bool
+		wantSpans   []vendor.Span
+		wantErr     bool
+	}{
+		{
+			name:        "none",
+			text:        input,
+			response:    `{"action":"NONE"}`,
+			wantFlagged: false,
+		},
+		{
+			name:        "missing assessments with output fails closed",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Sorry, the model cannot answer this question."}]}`,
+			wantFlagged: true,
+		},
+		{
+			name:        "empty assessments with output fails closed",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Sorry, the model cannot answer this question."}],"assessments":[]}`,
+			wantFlagged: true,
+		},
+		{
+			name:        "content policy blocked refusal",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Blocked by content policy."}],"assessments":[{"contentPolicy":{"filters":[{"action":"BLOCKED","detected":true}]}}]}`,
+			wantFlagged: true,
+		},
+		{
+			name:        "topic policy blocked refusal",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Blocked by topic policy."}],"assessments":[{"topicPolicy":{"topics":[{"action":"BLOCKED"}]}}]}`,
+			wantFlagged: true,
+		},
+		{
+			name:        "word policy custom word blocked refusal",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Blocked by word policy."}],"assessments":[{"wordPolicy":{"customWords":[{"action":"BLOCKED","detected":true}]}}]}`,
+			wantFlagged: true,
+		},
+		{
+			name:        "word policy managed word blocked refusal",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Blocked by managed word policy."}],"assessments":[{"wordPolicy":{"managedWordLists":[{"action":"BLOCKED","detected":true}]}}]}`,
+			wantFlagged: true,
+		},
+		{
+			name:        "contextual grounding policy blocked refusal",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Blocked by grounding policy."}],"assessments":[{"contextualGroundingPolicy":{"filters":[{"action":"BLOCKED","detected":true}]}}]}`,
+			wantFlagged: true,
+		},
+		{
+			name:        "sensitive information policy blocked refusal",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Blocked by PII policy."}],"assessments":[{"sensitiveInformationPolicy":{"piiEntities":[{"action":"BLOCKED","detected":true}]}}]}`,
+			wantFlagged: true,
+		},
+		{
+			name:        "automated reasoning findings fail closed",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Blocked by reasoning policy."}],"assessments":[{"automatedReasoningPolicy":{"findings":[{"invalid":{}}]}}]}`,
+			wantFlagged: true,
+		},
+		{
+			name:        "anonymized PII entity emits replacement span",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"email {EMAIL}"}],"assessments":[{"sensitiveInformationPolicy":{"piiEntities":[{"action":"ANONYMIZED","detected":true}]}}]}`,
+			wantFlagged: true,
+			wantSpans:   []vendor.Span{{Start: 0, End: len(input), Replacement: "email {EMAIL}"}},
+		},
+		{
+			name:        "anonymized regex with omitted detected emits replacement span",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"email [REDACTED]"}],"assessments":[{"sensitiveInformationPolicy":{"regexes":[{"action":"ANONYMIZED"}]}}]}`,
+			wantFlagged: true,
+			wantSpans:   []vendor.Span{{Start: 0, End: len(input), Replacement: "email [REDACTED]"}},
+		},
+		{
+			name:        "anonymized with inactive blocked filter emits replacement span",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"email {EMAIL}"}],"assessments":[{"contentPolicy":{"filters":[{"action":"BLOCKED","detected":false}]},"sensitiveInformationPolicy":{"piiEntities":[{"action":"ANONYMIZED","detected":true}]}}]}`,
+			wantFlagged: true,
+			wantSpans:   []vendor.Span{{Start: 0, End: len(input), Replacement: "email {EMAIL}"}},
+		},
+		{
+			name:        "inactive anonymized filter only fails closed",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"email {EMAIL}"}],"assessments":[{"sensitiveInformationPolicy":{"piiEntities":[{"action":"ANONYMIZED","detected":false}]}}]}`,
+			wantFlagged: true,
+		},
+		{
+			name:        "mixed blocked and anonymized in same assessment fails closed",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Blocked."}],"assessments":[{"contentPolicy":{"filters":[{"action":"BLOCKED","detected":true}]},"sensitiveInformationPolicy":{"piiEntities":[{"action":"ANONYMIZED","detected":true}]}}]}`,
+			wantFlagged: true,
+		},
+		{
+			name:        "mixed blocked and anonymized across assessments fails closed",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Blocked."}],"assessments":[{"sensitiveInformationPolicy":{"piiEntities":[{"action":"ANONYMIZED","detected":true}]}},{"sensitiveInformationPolicy":{"regexes":[{"action":"BLOCKED","detected":true}]}}]}`,
+			wantFlagged: true,
+		},
+		{
+			name:        "mixed anonymized and automated reasoning findings fails closed",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"Blocked."}],"assessments":[{"sensitiveInformationPolicy":{"piiEntities":[{"action":"ANONYMIZED","detected":true}]},"automatedReasoningPolicy":{"findings":[{"invalid":{}}]}}]}`,
+			wantFlagged: true,
+		},
+		{
+			name:        "anonymized unchanged output drops no-op span",
+			text:        input,
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":` + strconv.Quote(input) + `}],"assessments":[{"sensitiveInformationPolicy":{"piiEntities":[{"action":"ANONYMIZED","detected":true}]}}]}`,
+			wantFlagged: true,
+		},
+		{
+			name:     "anonymized overlong output fails as unavailable",
+			text:     input,
+			response: `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":` + strconv.Quote(overlong) + `}],"assessments":[{"sensitiveInformationPolicy":{"piiEntities":[{"action":"ANONYMIZED","detected":true}]}}]}`,
+			wantErr:  true,
+		},
+		{
+			name:        "empty input with anonymized assessment flags without error",
+			text:        "",
+			response:    `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"{EMAIL}"}],"assessments":[{"sensitiveInformationPolicy":{"piiEntities":[{"action":"ANONYMIZED","detected":true}]}}]}`,
+			wantFlagged: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := serve(t, reply(tc.response))
+			decision, err := evaluate(t, server, "bedrock", configuration(server.URL, extra), vendor.Request{Role: vendor.User, Text: tc.text})
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got decision=%+v spans=%+v", decision, decision.Spans())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if decision.Flagged() != tc.wantFlagged {
+				t.Fatalf("flagged=%t, want %t (decision=%+v)", decision.Flagged(), tc.wantFlagged, decision)
+			}
+			if tc.wantFlagged && !reflect.DeepEqual(decision.Categories(), []string{"vendor.bedrock"}) {
+				t.Fatalf("categories=%+v, want [vendor.bedrock]", decision.Categories())
+			}
+			if !reflect.DeepEqual(decision.Spans(), tc.wantSpans) {
+				t.Fatalf("spans=%+v, want %+v", decision.Spans(), tc.wantSpans)
 			}
 		})
 	}
