@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -115,6 +116,7 @@ type retainedListQuery struct {
 	limit     int
 	cursor    string
 	ascending bool
+	beta      bool
 	route     string
 }
 
@@ -197,7 +199,7 @@ func readRetainedListQuery(r *http.Request, e retained.Endpoint) (retainedListQu
 	sizeParam, cursorParam := retainedListParameters(e)
 	asked := r.URL.Query()
 	for _, name := range slices.Sorted(maps.Keys(asked)) {
-		if name == sizeParam || name == cursorParam || name == "order" || (e.Surface == "gemini" && name == "key") {
+		if name == sizeParam || name == cursorParam || name == "order" || (e.Surface == "gemini" && name == "key") || (e.Surface == "anthropic" && e.Operation == "skill" && name == "beta") {
 			continue
 		}
 		return retainedListQuery{}, unsupportedRetainedListQueryParam(name)
@@ -210,8 +212,22 @@ func readRetainedListQuery(r *http.Request, e retained.Endpoint) (retainedListQu
 	if refusal != nil {
 		return retainedListQuery{}, refusal
 	}
+	beta := false
+	if values, ok := asked["beta"]; ok {
+		if len(values) == 0 {
+			param := "beta"
+			return retainedListQuery{}, fault.InvalidRequest("invalid_parameter", "beta must be true.", &param)
+		}
+		for _, v := range values {
+			if v != "true" {
+				param := "beta"
+				return retainedListQuery{}, fault.InvalidRequest("invalid_parameter", "beta must be true.", &param)
+			}
+		}
+		beta = true
+	}
 	cursor := asked.Get(cursorParam)
-	return retainedListQuery{limit: limit, cursor: cursor, ascending: order == "asc", route: strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader))}, nil
+	return retainedListQuery{limit: limit, cursor: cursor, ascending: order == "asc", beta: beta, route: strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader))}, nil
 }
 
 func retainedPageSize(raw string) (int, *fault.Error) {
@@ -471,13 +487,17 @@ func (l retainedListing) fetchItem(waveCtx, parentCtx context.Context, ledger *k
 	}
 }
 
-func retainedObjectURL(e retained.Endpoint, p *kernel.Pin, upstreamID string) (string, error) {
+func retainedObjectURL(e retained.Endpoint, p *kernel.Pin, upstreamID string, query retainedListQuery) (string, error) {
 	object := retained.Endpoint{Family: e.Family, Action: "get", Method: "GET", Pattern: e.Path + "/{id}"}
-	return p.Provider.Connector().ResourceURL(p.Model, retainedUpstreamPath(object, map[string]string{"id": upstreamID}), nil)
+	var params url.Values
+	if query.beta {
+		params = url.Values{"beta": {"true"}}
+	}
+	return p.Provider.Connector().ResourceURL(p.Model, retainedUpstreamPath(object, map[string]string{"id": upstreamID}), params)
 }
 
 func (l retainedListing) ask(ctx context.Context, entry kernel.RetainedListEntry) (*kernel.PinnedResponse, *kernel.PinnedExchange, bool, *fault.Error) {
-	endpoint, urlErr := retainedObjectURL(l.endpoint, entry.Pin, entry.Resource.UpstreamID)
+	endpoint, urlErr := retainedObjectURL(l.endpoint, entry.Pin, entry.Resource.UpstreamID, l.query)
 	if urlErr != nil {
 		return nil, nil, false, pinned.PinUnavailable()
 	}
