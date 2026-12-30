@@ -173,3 +173,50 @@ func TestLiveRelayForwardsUpstreamCloseCodeAndRedactedReason(t *testing.T) {
 		})
 	}
 }
+
+func TestLiveRelayZeroOutputTurnsCompleteAccounting(t *testing.T) {
+	t.Parallel()
+
+	t.Run("zero output turn preserves input cached tool-use and modality tokens", func(t *testing.T) {
+		t.Parallel()
+		st := &liveRelay{x: newStrictGeminiRun(""), maxBytes: 4096}
+		frame := []byte(`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"cachedContentTokenCount":3,"toolUsePromptTokenCount":4,"totalTokenCount":14,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":8}]}}`)
+		if _, providerErr, err := st.providerPayload(frame); err != nil || providerErr {
+			t.Fatalf("providerPayload = (providerErr=%v, err=%v), want (false, nil)", providerErr, err)
+		}
+		usage, complete, err := st.finalize(duplex.Result{CloseCode: websocket.StatusNormalClosure})
+		if err != nil || !complete {
+			t.Fatalf("finalize = (complete=%v, err=%v), want (true, nil)", complete, err)
+		}
+		if usage == nil || usage.InputTokens != 14 || usage.OutputTokens != 0 || usage.TotalTokens != 14 {
+			t.Fatalf("usage = %+v, want in=14 out=0 total=14", usage)
+		}
+		if usage.CachedInputTokens == nil || *usage.CachedInputTokens != 3 {
+			t.Fatalf("CachedInputTokens = %v, want 3", usage.CachedInputTokens)
+		}
+		if usage.AudioInputTokens == nil || *usage.AudioInputTokens != 8 {
+			t.Fatalf("AudioInputTokens = %v, want 8", usage.AudioInputTokens)
+		}
+	})
+
+	t.Run("thinking-only turn with omitted output completes accounting", func(t *testing.T) {
+		t.Parallel()
+		st := &liveRelay{x: newStrictGeminiRun(""), maxBytes: 4096}
+		if _, providerErr, err := st.providerPayload([]byte(`{"usageMetadata":{"promptTokenCount":10,"thoughtsTokenCount":6,"totalTokenCount":16}}`)); err != nil || providerErr {
+			t.Fatalf("usage providerPayload = (providerErr=%v, err=%v), want (false, nil)", providerErr, err)
+		}
+		if _, providerErr, err := st.providerPayload([]byte(`{"serverContent":{"turnComplete":true}}`)); err != nil || providerErr {
+			t.Fatalf("turnComplete providerPayload = (providerErr=%v, err=%v), want (false, nil)", providerErr, err)
+		}
+		usage, complete, err := st.finalize(duplex.Result{CloseCode: websocket.StatusNormalClosure})
+		if err != nil || !complete {
+			t.Fatalf("finalize = (complete=%v, err=%v), want (true, nil)", complete, err)
+		}
+		if usage == nil || usage.InputTokens != 10 || usage.OutputTokens != 6 || usage.TotalTokens != 16 {
+			t.Fatalf("usage = %+v, want in=10 out=6 total=16", usage)
+		}
+		if usage.ReasoningTokens == nil || *usage.ReasoningTokens != 6 {
+			t.Fatalf("ReasoningTokens = %v, want 6", usage.ReasoningTokens)
+		}
+	})
+}
