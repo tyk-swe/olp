@@ -20,9 +20,9 @@ import (
 	"github.com/tyk-swe/olp/internal/code/auth/codex"
 	"github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/grants"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/providers"
-	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 

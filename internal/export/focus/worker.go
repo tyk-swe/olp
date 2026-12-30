@@ -16,14 +16,15 @@ import (
 	"github.com/tyk-swe/olp/internal/export/destination"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/worker"
-	"github.com/tyk-swe/olp/internal/usage/retention"
+	"github.com/tyk-swe/olp/internal/usage/retention/periods"
 )
 
 const (
-	interval    = 60 * time.Second
-	passBudget  = 5 * time.Minute
-	daysPerSink = 4
-	claimLease  = 5 * time.Minute
+	interval        = 60 * time.Second
+	passBudget      = 5 * time.Minute
+	daysPerSink     = 4
+	claimLease      = 5 * time.Minute
+	commitmentBatch = 512
 )
 
 const (
@@ -139,7 +140,7 @@ func (w *Worker) Run(ctx context.Context) {
 
 func (w *Worker) Pass(ctx context.Context) (bool, error) {
 	now := w.Now()
-	days, err := retention.RetentionDays(ctx, w.Pool)
+	days, err := periods.UsageDays(ctx, w.Pool)
 	if err != nil {
 		return false, err
 	}
@@ -147,8 +148,8 @@ func (w *Worker) Pass(ctx context.Context) (bool, error) {
 	if _, err := w.Pool.Exec(ctx, purgeDirtyDaysSQL, retained); err != nil {
 		return false, err
 	}
-	if err := retention.MaintainCommitments(ctx, w.Pool, now, retained); err != nil {
-		return false, err
+	if _, err := w.Pool.Exec(ctx, `SELECT olp.materialize_commitments($1,$2,$3)`, now, retained, commitmentBatch); err != nil {
+		return false, fmt.Errorf("materialize commitments: %w", err)
 	}
 	sinks, err := w.sinks(ctx, retained)
 	if err != nil {

@@ -222,6 +222,33 @@ func encodeGeneration(c *Generation, family wire.Format, model, operation string
 	return fields, nil
 }
 
+// declaredToolChoice returns the name in a function tool_choice object, which
+// must be one of the declared tools.
+func declaredToolChoice(v json.RawMessage, toolNames map[string]struct{}) (string, error) {
+	choice, err := object(v)
+	if err != nil || str(choice["type"]) != "function" {
+		return "", unsupported("tool_choice")
+	}
+	function, err := object(choice["function"])
+	name := str(function["name"])
+	if err != nil || name == "" {
+		return "", unsupported("tool_choice")
+	}
+	if _, ok := toolNames[name]; !ok {
+		return "", unsupported("unknown named tool")
+	}
+	return name, nil
+}
+
+// checkToolChoiceWithoutTools permits only the choices that a request can drop
+// when it declares no tools.
+func checkToolChoiceWithoutTools(choice json.RawMessage) error {
+	if present(choice) && str(choice) != "none" && str(choice) != "auto" {
+		return unsupported("tool choice without tools")
+	}
+	return nil
+}
+
 type turnMessage struct {
 	Content []any  `json:"content"`
 	Role    string `json:"role"`

@@ -12,6 +12,9 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/authority"
 )
 
+// LiveGrantCondition checks the provider grant joined as g in code account queries.
+const LiveGrantCondition = "g.lapsed_at IS NULL AND (g.expires_at IS NULL OR g.expires_at>now())"
+
 const LiveKeyIssuerCondition = `(k.workload_issuer_id IS NULL OR wi.document->>'enabled'='true') AND u.active AND u.oidc_authorized
 	AND (u.access_scope='global' OR EXISTS(SELECT 1 FROM olp.effective_project_members m WHERE m.user_id=u.id AND m.project_id=r.project_id))`
 

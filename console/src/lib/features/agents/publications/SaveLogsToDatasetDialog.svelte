@@ -4,18 +4,14 @@
   import Callout from '#lib/components/Callout.svelte';
   import FormDialog from '#lib/components/FormDialog.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { listProjects, type Project } from '#lib/domain/projects/api.js';
   import type { RequestFilters } from '#lib/domain/requests/api.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { useRole } from '#lib/session/useRole.svelte.js';
+  import DatasetTargetFields from './DatasetTargetFields.svelte';
+  import { DatasetTarget } from './datasetTarget.svelte.js';
   import {
-    createEvalDataset,
     importEvalDatasetItemsFromLogs,
-    listEvalDatasets,
-    type EvalDataset,
     type EvalDatasetImportFromLogsResponse,
     type EvalDatasetLogFilters
   } from './evalApi.js';
@@ -30,66 +26,17 @@
     onClose: () => void;
   } = $props();
 
-  const role = useRole();
-  const canCreateDataset = $derived(role.allows('POST /api/v1/evals/datasets'));
-
-  let datasets = $state<EvalDataset[]>([]);
-  let projects = $state<Project[]>([]);
-  let loadingLists = $state(true);
-  let selectedDatasetId = $state('');
-  let selectedProjectId = $state('');
-  let newDatasetName = $state('');
   let maxItems = $state('50');
   let saving = $state(false);
   let saved = $state(false);
   let error = $state('');
 
-  $effect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    loadingLists = true;
-    error = '';
-    const load = async () => {
-      try {
-        const [datasetRes, projectList] = await Promise.all([
-          listEvalDatasets(filters.project_id || undefined, signal),
-          !filters.project_id && canCreateDataset ? listProjects(signal).catch(() => []) : Promise.resolve([])
-        ]);
-        if (signal.aborted) return;
-        datasets = datasetRes.items;
-        projects = projectList;
-        if (datasets.length > 0 && !selectedDatasetId) {
-          selectedDatasetId = datasets[0].id;
-        }
-        if (filters.project_id) {
-          selectedProjectId = filters.project_id;
-        } else if (!selectedProjectId && projectList.length > 0) {
-          selectedProjectId = projectList[0].id;
-        }
-      } catch (cause) {
-        if (!signal.aborted) {
-          error = errorMessage(cause, 'Failed to load evaluation datasets.');
-        }
-      } finally {
-        if (!signal.aborted) {
-          loadingLists = false;
-        }
-      }
-    };
-    void load();
-    return () => {
-      controller.abort();
-    };
-  });
-
-  const datasetOptions = $derived(
-    datasets.map((ds) => {
-      const project = projects.find((item) => item.id === ds.project_id);
-      return { value: ds.id, label: `${project ? project.name + ' / ' : ''}${ds.name} (${ds.item_count} items)` };
-    })
+  const target = new DatasetTarget(
+    'logs',
+    () => filters.project_id,
+    (message) => (error = message)
   );
-  const projectOptions = $derived(projects.map((proj) => ({ value: proj.id, label: proj.name })));
-  const isDirty = $derived(!saved && (Boolean(newDatasetName.trim()) || maxItems !== '50'));
+  const isDirty = $derived(!saved && (Boolean(target.newDatasetName.trim()) || maxItems !== '50'));
 
   function toLogFilters(applied: Omit<RequestFilters, 'cursor' | 'limit'>): EvalDatasetLogFilters {
     const out: EvalDatasetLogFilters = {};
@@ -133,26 +80,8 @@
     saving = true;
     error = '';
     try {
-      let targetDatasetId = selectedDatasetId;
-      if (!targetDatasetId && newDatasetName.trim()) {
-        const owningProjectId = filters.project_id || selectedProjectId;
-        if (!owningProjectId) {
-          error = 'Choose a project before creating a new dataset.';
-          return;
-        }
-        const created = await createEvalDataset(
-          { project_id: owningProjectId, name: newDatasetName.trim() },
-          crypto.randomUUID()
-        );
-        datasets = [created, ...datasets];
-        targetDatasetId = created.id;
-        selectedDatasetId = created.id;
-        newDatasetName = '';
-      }
-      if (!targetDatasetId) {
-        error = 'Choose an existing dataset or enter a new dataset name.';
-        return;
-      }
+      const targetDatasetId = target.selectedDatasetId || (await target.create());
+      if (!targetDatasetId) return;
       const result = await importEvalDatasetItemsFromLogs(
         targetDatasetId,
         { max_items: parsedMax, filters: toLogFilters(filters) },
@@ -187,27 +116,10 @@
         <Callout tone="danger">{error}</Callout>
       {/if}
 
-      {#if loadingLists}
+      {#if target.loading}
         <Skeleton label="Loading evaluation datasets…" rows={2} />
       {:else}
-        <SelectField
-          label="Target dataset"
-          placeholder={canCreateDataset ? 'Create new dataset…' : 'Choose a dataset…'}
-          options={datasetOptions}
-          bind:value={selectedDatasetId}
-        />
-
-        {#if !selectedDatasetId && canCreateDataset}
-          {#if !filters.project_id && projectOptions.length > 0}
-            <SelectField
-              label="Project"
-              placeholder="Choose a project…"
-              options={projectOptions}
-              bind:value={selectedProjectId}
-            />
-          {/if}
-          <InputField label="New dataset name" bind:value={newDatasetName} />
-        {/if}
+        <DatasetTargetFields {target} />
 
         <InputField label="Max items (1–500)" inputmode="numeric" bind:value={maxItems} />
 

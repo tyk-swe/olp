@@ -17,7 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/export/destination"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/usage/retention"
+	"github.com/tyk-swe/olp/internal/usage/retention/periods"
 )
 
 func checkName(name string) error {
@@ -159,7 +159,7 @@ func checkStart(ctx context.Context, q database.Queryer, spec destination.FOCUS,
 	if prior, ok := previous.(destination.FOCUS); ok && prior.StartDate != nil && *prior.StartDate == *spec.StartDate {
 		return nil
 	}
-	days, err := retention.RetentionDays(ctx, q)
+	days, err := periods.UsageDays(ctx, q)
 	if err != nil {
 		return err
 	}

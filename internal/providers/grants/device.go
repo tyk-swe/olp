@@ -8,20 +8,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/grants"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
-const (
-	MaxDeviceTTL    = 30 * time.Minute
-	maxUserCode     = 64
-	maxInterval     = 5 * time.Minute
-	defaultInterval = 5 * time.Second
-	slowDown        = 5 * time.Second
-	PollLease       = time.Minute
-)
+const maxUserCode = 64
 
 type Status string
 
@@ -53,15 +47,12 @@ func (e *Enrollment) authorizeDevice(manifest abi.Manifest, device abi.DeviceAut
 		return refused("its user code is not 1 to 64 bytes without control characters")
 	case device.ExpiresIn <= 0:
 		return refused("its user code's lifetime is not a positive number of seconds")
-	case device.Interval < 0 || device.Interval > seconds(maxInterval):
+	case device.Interval < 0 || device.Interval > seconds(grants.MaxPollInterval):
 		return refused("its polling interval is not a number of seconds up to 300")
 	}
-	e.interval = time.Duration(device.Interval) * time.Second
-	if e.interval == 0 {
-		e.interval = defaultInterval
-	}
+	e.interval = grants.DevicePollInterval(time.Duration(device.Interval)*time.Second, false)
 	device.Interval = seconds(e.interval)
-	e.ExpiresAt = time.Now().Add(time.Duration(min(device.ExpiresIn, seconds(MaxDeviceTTL))) * time.Second)
+	e.ExpiresAt = time.Now().Add(time.Duration(min(device.ExpiresIn, seconds(grants.MaxDeviceTTL))) * time.Second)
 	e.Device = &device
 	return nil
 }
@@ -71,7 +62,7 @@ func Watch(ctx context.Context, tx pgx.Tx, store secrets.SecretStore, providerID
 	var interval int64
 	err := tx.QueryRow(ctx, `UPDATE olp.grant_enrollments SET poll_at=now()+$4::integer*interval '1 second'
 		WHERE id=$1 AND provider_id=$2 AND started_by=$3 AND continued_at IS NULL AND expires_at>now() AND poll_at<=now()
-		RETURNING slot_id::text,plugin_digest,profile_id,expires_at,poll_interval,expected_credential_id::text`, id, providerID, principal, seconds(PollLease)).
+		RETURNING slot_id::text,plugin_digest,profile_id,expires_at,poll_interval,expected_credential_id::text`, id, providerID, principal, seconds(grants.PollLease)).
 		Scan(&e.SlotID, &e.PluginDigest, &e.ProfileID, &e.ExpiresAt, &interval, &e.ExpectedCredentialID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if ended, err := expire(ctx, tx, providerID, id, principal); err != nil || ended {
@@ -152,7 +143,7 @@ func (e Enrollment) Settle(ctx context.Context, tx pgx.Tx, failed error, interru
 	}
 	switch code {
 	case abi.CodeAuthorizationPending, abi.CodeSlowDown:
-		interval := DevicePollInterval(e.interval, code == abi.CodeSlowDown)
+		interval := grants.DevicePollInterval(e.interval, code == abi.CodeSlowDown)
 		if err := e.settle(ctx, tx, "poll_interval=$2::integer,poll_at=now()+$2::integer*interval '1 second'", false, seconds(interval)); err != nil {
 			return Standing{}, err
 		}
@@ -188,13 +179,3 @@ func (e Enrollment) settle(ctx context.Context, tx pgx.Tx, set string, ended boo
 }
 
 func seconds(d time.Duration) int64 { return int64(d / time.Second) }
-
-func DevicePollInterval(interval time.Duration, slowed bool) time.Duration {
-	if interval <= 0 {
-		return defaultInterval
-	}
-	if slowed {
-		return min(interval+slowDown, maxInterval)
-	}
-	return min(interval, maxInterval)
-}

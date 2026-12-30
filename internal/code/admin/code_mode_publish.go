@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/providers/connection"
-	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -40,7 +39,7 @@ func validateCodePublicationRoute(ctx context.Context, tx pgx.Tx, route code.Rou
 		}
 		var available bool
 		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM olp.code_pool_accounts pa JOIN olp.code_accounts a ON a.id=pa.account_id JOIN olp.provider_credentials c ON c.id=a.credential_id JOIN olp.provider_grants g ON g.credential_id=c.id
-			WHERE pa.pool_id=$1 AND a.enabled AND a.project_id=$2 AND a.models ? $3 AND c.revoked_at IS NULL AND `+grants.LiveCondition+` AND c.principal=a.principal
+			WHERE pa.pool_id=$1 AND a.enabled AND a.project_id=$2 AND a.models ? $3 AND c.revoked_at IS NULL AND `+sessions.LiveGrantCondition+` AND c.principal=a.principal
 			UNION ALL
 			SELECT 1 FROM olp.code_plugin_pool_access x JOIN olp.code_accounts a ON a.id=x.account_id
 			JOIN olp.code_plugin_runners r ON r.id=x.account_id AND r.billing='included' AND ($4 OR `+adapter.SQLRunnerNotGemini("r.profile_id")+`)

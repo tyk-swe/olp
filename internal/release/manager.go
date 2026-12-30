@@ -37,11 +37,11 @@ const (
 	AuthorityStaleAfter = 60 * time.Second
 )
 
-// Sentinel admission errors.
+// Share admission errors with authenticators that do not load releases.
 var (
-	ErrStaleAuthority = errors.New("key authority is stale")
-	ErrInvalidKey     = errors.New("invalid API key")
-	ErrPausedKey      = errors.New("api key is paused")
+	ErrStaleAuthority = authority.ErrStaleAuthority
+	ErrInvalidKey     = authority.ErrInvalidKey
+	ErrPausedKey      = authority.ErrPausedKey
 )
 
 // Release is one installed snapshot pinned for the lifetime of a request.

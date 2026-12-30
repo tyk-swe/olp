@@ -17,7 +17,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/providers/grants"
 )
 
 type Settings struct {
@@ -100,7 +99,7 @@ func ReadInput(ctx context.Context, q database.Queryer, id string) (Input, error
 
 func ReadGranted(ctx context.Context, q database.Queryer, providerName, projectID, credentialID string) (Granted, bool, error) {
 	var granted Granted
-	err := q.QueryRow(ctx, `SELECT p.id::text,c.principal FROM olp.providers p JOIN olp.provider_credentials c ON c.provider_id=p.id JOIN olp.provider_grants g ON g.credential_id=c.id WHERE lower(p.name)=lower($1) AND p.project_id=$2 AND c.id=$3 AND c.principal<>'' AND c.revoked_at IS NULL AND `+grants.LiveCondition+``, providerName, projectID, credentialID).Scan(&granted.ProviderID, &granted.Principal)
+	err := q.QueryRow(ctx, `SELECT p.id::text,c.principal FROM olp.providers p JOIN olp.provider_credentials c ON c.provider_id=p.id JOIN olp.provider_grants g ON g.credential_id=c.id WHERE lower(p.name)=lower($1) AND p.project_id=$2 AND c.id=$3 AND c.principal<>'' AND c.revoked_at IS NULL AND `+sessions.LiveGrantCondition+``, providerName, projectID, credentialID).Scan(&granted.ProviderID, &granted.Principal)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Granted{}, false, nil
 	}
@@ -183,7 +182,7 @@ var accountSelect = `SELECT CASE WHEN r.id IS NOT NULL THEN jsonb_build_object(
 	CROSS JOIN LATERAL (
 		SELECT x.enabled AND CASE WHEN x.runner_id IS NOT NULL
 			THEN authority.authorized AND authority.ready AND authority.identity_id::text=x.principal
-			ELSE p.state<>'disabled' AND c.revoked_at IS NULL AND ` + grants.LiveCondition + ` END AS live
+			ELSE p.state<>'disabled' AND c.revoked_at IS NULL AND ` + sessions.LiveGrantCondition + ` END AS live
 		WHERE x.runner_id IS NOT NULL OR g.credential_id IS NOT NULL
 	) source`
 
@@ -264,7 +263,7 @@ func save(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag string, in
 	var adapterName *string
 	var profileID *string
 	err := tx.QueryRow(ctx, `SELECT c.principal,`+adapter.SQLAdapter("p.configuration")+`,p.configuration->>'profile_id' FROM olp.provider_credentials c JOIN olp.providers p ON p.id=c.provider_id JOIN olp.provider_grants g ON g.credential_id=c.id
-			WHERE p.id=$1 AND p.project_id=$2 AND c.id=$3 AND (NOT $4 OR (c.revoked_at IS NULL AND `+grants.LiveCondition+`))`, in.ProviderID, in.ProjectID, in.CredentialID, in.Enabled).Scan(&principal, &adapterName, &profileID)
+			WHERE p.id=$1 AND p.project_id=$2 AND c.id=$3 AND (NOT $4 OR (c.revoked_at IS NULL AND `+sessions.LiveGrantCondition+`))`, in.ProviderID, in.ProjectID, in.CredentialID, in.Enabled).Scan(&principal, &adapterName, &profileID)
 	if err != nil {
 		return nil, err
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/grants"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -42,8 +43,6 @@ const (
 	// Must exceed refresh + all store retries so an abandoned rotating-token attempt stays fenced until recovery.
 	refreshAttemptLifetime = refreshTimeout + storeAttempts*storeTimeout + 10*time.Second
 )
-
-const refreshLockSeed = int64(0x4f4c505f47524e54)
 
 var errAnotherAccount = errors.New("the refresh authorizes another account than the grant's")
 
@@ -120,7 +119,7 @@ func (r *Refresher) due(ctx context.Context) ([]string, error) {
 }
 
 func (r *Refresher) refresh(ctx context.Context, conn *pgx.Conn, credentialID string) (bool, error) {
-	return WithRefreshLock(ctx, conn, credentialID, false, func() (bool, error) {
+	return grants.WithRefreshLock(ctx, conn, credentialID, false, func() (bool, error) {
 		return r.refreshLocked(ctx, conn, credentialID)
 	})
 }

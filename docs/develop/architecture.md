@@ -24,12 +24,14 @@ Database migrations live in `internal/platform/database/migrations/`.
 | Manage a user or key | `identity` owns sign-in, keys and consumer authority. `access` authenticates management callers and coordinates writes. |
 | Change a project or budget | `projects` stores settings and grants. `identity/authority` selects the [applicable caller limits](accounting.md#limits-and-budgets). `limits` owns counter identities, reservations and balances. |
 | Price a request or export usage | `usage/rates` does exact price arithmetic. `gateway` applies live commitments and rate cards when reserving spend. `usage` owns ingestion, billing and reports. `export` owns destinations and delivery. |
+| Set retention periods | `usage/retention/periods` reads and validates day counts for telemetry, billing and exports. `usage/retention` runs the purge and rollup worker. |
 | Change code mode | `code` owns accounts, sessions and route configuration. `gateway/code` forwards requests. |
 | Work with provider state | `resources` owns retained objects and batches, `media` owns media jobs and `retrieval` owns retrieval bindings. |
 | Apply a policy or extension | `guardrails` evaluates rules. `plugins` hosts installed modules. |
-| Run a task or tool | `agents` owns tasks and delegation. `mcp` owns tool servers and calls, workflow controls and model cost checks. `gateway/workflow` [executes and resumes runs](gateway.md#gateway-tool-execution). `grants/personal` owns user grants. |
+| Run a task or tool | `agents` owns tasks and delegation. `mcp` owns tool servers and calls, workflow controls and model cost checks. `gateway/workflow` [executes and resumes runs](gateway.md#gateway-tool-execution). |
+| Refresh a grant | `grants/personal` owns user grants and `providers/grants` owns provider grants. Both use `grants` for token limits, device polling and refresh locks. |
 | Inspect installation activity | `overview`, `observability`, `audit` and `notifications` own summaries, health, audit reads and notifications respectively. |
-| Move configuration or start the process | `promotion` applies portable configuration. `cmd/olp` owns startup, workers and shutdown. |
+| Move configuration or start the process | `promotion/importdoc` builds provider and route entries for LiteLLM and Portkey imports. `promotion` applies portable configuration. `cmd/olp` owns startup, workers and shutdown. |
 
 ## Area guides
 

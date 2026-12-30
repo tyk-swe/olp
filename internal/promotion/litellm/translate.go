@@ -15,7 +15,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/promotion/importdoc"
-	"github.com/tyk-swe/olp/internal/routing"
 )
 
 const (
@@ -28,9 +27,6 @@ const (
 	defaultMaxBackoffMS     = 5000
 	maxBackoffMS            = 60000
 	maxFallbacks            = 4
-	defaultAzureAPIVersion  = "2024-10-21"
-	defaultBedrockRegion    = "us-east-1"
-	defaultVertexLocation   = "us-central1"
 )
 
 // Result holds the translated secret-free OpenLLMProxy configuration document,
@@ -59,7 +55,6 @@ func Translate(rawYAML string) (Result, error) {
 	t := &translator{
 		builder:     importdoc.NewBuilder(),
 		routeByName: make(map[string]*importdoc.Route),
-		slugByName:  make(map[string]string),
 	}
 
 	root := doc.Content[0]
@@ -109,7 +104,6 @@ type translator struct {
 	builder *importdoc.Builder
 
 	routeByName map[string]*importdoc.Route
-	slugByName  map[string]string
 
 	warnings []contract.LiteLLMImportWarning
 }
@@ -435,32 +429,19 @@ func (t *translator) parseModelEntry(entryPath string, node *yaml.Node, router r
 		return problem.Invalid(paramsPath+".model", "Each model_list entry requires litellm_params.model.")
 	}
 
-	resolved, err := t.resolveProvider(paramsPath, rawModel, customProvider, apiBase, apiVersion, awsRegion, vertexProject, vertexLocation, secret)
+	spec, upstreamModel, err := t.resolveProvider(paramsPath, rawModel, customProvider, apiBase, apiVersion, awsRegion, vertexProject, vertexLocation, secret)
 	if err != nil {
 		return err
 	}
+	spec.SourceEnv = secret.envName
+	spec.InlineSecretStripped = secret.inline
 
-	provider := t.builder.EnsureProvider(importdoc.ProviderSpec{
-		BaseName:             resolved.baseName,
-		Kind:                 resolved.kind,
-		AuthMode:             resolved.authMode,
-		Endpoint:             resolved.endpoint,
-		CloudRegion:          resolved.cloudRegion,
-		CloudProject:         resolved.cloudProject,
-		Deployment:           resolved.deployment,
-		APIVersion:           resolved.apiVersion,
-		SourceEnv:            secret.envName,
-		InlineSecretStripped: secret.inline,
-	})
-	if secret.inline && connectors.SecretRequired(provider.AuthMode) {
-		t.warn(
-			paramsPath+"."+secret.field,
-			"inline_secret_stripped",
-			fmt.Sprintf("Inline secret in %s.%s was stripped; bind credential %s/primary during plan or apply.", paramsPath, secret.field, provider.Name),
-		)
+	provider := t.builder.EnsureProvider(spec)
+	if secret.inline {
+		provider.WarnStrippedSecret(paramsPath+"."+secret.field, t.warn)
 	}
 
-	provider.AddModel(resolved.upstreamModel)
+	provider.AddModel(upstreamModel)
 
 	targetTimeoutMS := int32(defaultTargetTimeoutMS)
 	if router.hasTimeout {
@@ -474,7 +455,7 @@ func (t *translator) parseModelEntry(entryPath string, node *yaml.Node, router r
 	route.Targets = append(route.Targets, contract.ConfigurationRouteTarget{
 		Priority:      priority,
 		Provider:      provider.Name,
-		ProviderModel: resolved.upstreamModel,
+		ProviderModel: upstreamModel,
 		TimeoutMs:     targetTimeoutMS,
 		Weight:        weight,
 	})
@@ -487,22 +468,12 @@ func (t *translator) parseModelEntry(entryPath string, node *yaml.Node, router r
 	return nil
 }
 
-type resolvedProvider struct {
-	baseName      string
-	kind          connectors.Kind
-	authMode      connectors.AuthMode
-	endpoint      string
-	cloudRegion   string
-	cloudProject  string
-	deployment    string
-	apiVersion    string
-	upstreamModel string
-}
-
+// resolveProvider maps a LiteLLM model reference to a provider and the upstream
+// model it serves.
 func (t *translator) resolveProvider(
 	paramsPath, rawModel, customProvider, apiBase, apiVersion, awsRegion, vertexProject, vertexLocation string,
 	secret secretSpec,
-) (resolvedProvider, error) {
+) (importdoc.ProviderSpec, string, error) {
 	prefix, upstreamModel, hasSlash := strings.Cut(rawModel, "/")
 	if !hasSlash {
 		upstreamModel = rawModel
@@ -514,7 +485,7 @@ func (t *translator) resolveProvider(
 		}
 	}
 	if upstreamModel == "" {
-		return resolvedProvider{}, problem.Invalid(paramsPath+".model", "Model name after provider prefix must not be empty.")
+		return importdoc.ProviderSpec{}, "", problem.Invalid(paramsPath+".model", "Model name after provider prefix must not be empty.")
 	}
 
 	// Infer OpenAI when no prefix and no custom api_base is given.
@@ -524,103 +495,31 @@ func (t *translator) resolveProvider(
 
 	switch prefix {
 	case "openai":
-		return resolvedProvider{
-			baseName:      "openai",
-			kind:          connectors.KindOpenAI,
-			authMode:      connectors.AuthAPIKey,
-			endpoint:      apiBase,
-			upstreamModel: upstreamModel,
-		}, nil
+		return importdoc.APIKeyProvider(connectors.KindOpenAI, apiBase), upstreamModel, nil
 	case "anthropic":
-		return resolvedProvider{
-			baseName:      "anthropic",
-			kind:          connectors.KindAnthropic,
-			authMode:      connectors.AuthAPIKey,
-			endpoint:      apiBase,
-			upstreamModel: upstreamModel,
-		}, nil
+		return importdoc.APIKeyProvider(connectors.KindAnthropic, apiBase), upstreamModel, nil
 	case "gemini", "google":
-		return resolvedProvider{
-			baseName:      "gemini",
-			kind:          connectors.KindGemini,
-			authMode:      connectors.AuthAPIKey,
-			endpoint:      apiBase,
-			upstreamModel: upstreamModel,
-		}, nil
+		return importdoc.APIKeyProvider(connectors.KindGemini, apiBase), upstreamModel, nil
 	case "azure", "azure_ai":
 		if apiBase == "" {
-			return resolvedProvider{}, problem.Invalid(paramsPath+".api_base", "Azure OpenAI entries require litellm_params.api_base.")
+			return importdoc.ProviderSpec{}, "", problem.Invalid(paramsPath+".api_base", "Azure OpenAI entries require litellm_params.api_base.")
 		}
-		if apiVersion == "" {
-			apiVersion = defaultAzureAPIVersion
-			t.warn(paramsPath+".api_version", "default_applied", fmt.Sprintf("Defaulted %s.api_version to %s.", paramsPath, defaultAzureAPIVersion))
-		}
-		return resolvedProvider{
-			baseName:      "azure-" + importdoc.SanitizeName(upstreamModel),
-			kind:          connectors.KindAzureOpenAI,
-			authMode:      connectors.AuthAPIKey,
-			endpoint:      strings.TrimRight(apiBase, "/"),
-			deployment:    upstreamModel,
-			apiVersion:    apiVersion,
-			upstreamModel: upstreamModel,
-		}, nil
+		return importdoc.AzureProvider(strings.TrimRight(apiBase, "/"), upstreamModel, apiVersion, paramsPath+".api_version", t.warn), upstreamModel, nil
 	case "bedrock", "bedrock_converse":
-		if awsRegion == "" {
-			awsRegion = defaultBedrockRegion
-			t.warn(paramsPath+".aws_region_name", "default_applied", fmt.Sprintf("Defaulted %s.aws_region_name to %s.", paramsPath, defaultBedrockRegion))
-		}
-		authMode := connectors.AuthDefaultChain
-		if secret.present {
-			authMode = connectors.AuthStatic
-		}
-		return resolvedProvider{
-			baseName:      "bedrock",
-			kind:          connectors.KindBedrock,
-			authMode:      authMode,
-			endpoint:      apiBase,
-			cloudRegion:   awsRegion,
-			upstreamModel: upstreamModel,
-		}, nil
+		return importdoc.BedrockProvider(apiBase, awsRegion, paramsPath+".aws_region_name", secret.present, t.warn), upstreamModel, nil
 	case "vertex_ai", "vertex_ai_beta":
 		if vertexProject == "" {
-			return resolvedProvider{}, problem.Invalid(paramsPath+".vertex_project", "Vertex AI entries require litellm_params.vertex_project.")
+			return importdoc.ProviderSpec{}, "", problem.Invalid(paramsPath+".vertex_project", "Vertex AI entries require litellm_params.vertex_project.")
 		}
-		if vertexLocation == "" {
-			vertexLocation = defaultVertexLocation
-			t.warn(paramsPath+".vertex_location", "default_applied", fmt.Sprintf("Defaulted %s.vertex_location to %s.", paramsPath, defaultVertexLocation))
-		}
-		authMode := connectors.AuthADC
-		if secret.present {
-			authMode = connectors.AuthServiceAccount
-		}
-		return resolvedProvider{
-			baseName:      "vertex-ai",
-			kind:          connectors.KindVertexAI,
-			authMode:      authMode,
-			endpoint:      apiBase,
-			cloudProject:  vertexProject,
-			cloudRegion:   vertexLocation,
-			upstreamModel: upstreamModel,
-		}, nil
+		return importdoc.VertexProvider(apiBase, vertexProject, vertexLocation, paramsPath+".vertex_location", secret.present, t.warn), upstreamModel, nil
 	default:
 		if apiBase == "" {
-			return resolvedProvider{}, problem.Invalid(
+			return importdoc.ProviderSpec{}, "", problem.Invalid(
 				paramsPath+".model",
 				fmt.Sprintf("Unsupported LiteLLM provider prefix %q; specify litellm_params.api_base to import as an OpenAI-compatible provider.", prefix),
 			)
 		}
-		baseName := importdoc.SanitizeName(cmp.Or(prefix, "openai-compatible"))
-		authMode := connectors.AuthNone
-		if secret.present {
-			authMode = connectors.AuthAPIKey
-		}
-		return resolvedProvider{
-			baseName:      baseName,
-			kind:          connectors.KindOpenAICompatible,
-			authMode:      authMode,
-			endpoint:      apiBase,
-			upstreamModel: upstreamModel,
-		}, nil
+		return importdoc.CompatibleProvider(cmp.Or(prefix, "openai-compatible"), apiBase, secret.present), upstreamModel, nil
 	}
 }
 
@@ -676,7 +575,6 @@ func (t *translator) ensureRoute(entryPath, modelName, operation string, router 
 	}
 	t.builder.AddRoute(rb)
 	t.routeByName[modelName] = rb
-	t.slugByName[modelName] = slug
 	return rb
 }
 
@@ -689,11 +587,12 @@ func (t *translator) applyFallbacks(router routerConfig) {
 				continue
 			}
 			for _, targetName := range rule.targets {
-				targetSlug, exists := t.slugByName[targetName]
+				target, exists := t.routeByName[targetName]
 				if !exists {
 					t.warn(rule.path, "unknown_fallback_target", fmt.Sprintf("Fallback target %q for %q is not declared in model_list; skipped.", targetName, rule.source))
 					continue
 				}
+				targetSlug := target.Slug
 				if targetSlug == src.Slug {
 					t.warn(rule.path, "self_fallback_skipped", fmt.Sprintf("Self-fallback on %q was skipped.", rule.source))
 					continue
@@ -717,21 +616,16 @@ func (t *translator) applyFallbacks(router routerConfig) {
 		}
 	}
 
-	apply(router.fallbacks, contract.FallbackCondition(routing.FallbackExhausted))
-	apply(router.contextWindowFallbacks, contract.FallbackCondition(routing.FallbackContextWindow))
-	apply(router.contentPolicyFallbacks, contract.FallbackCondition(routing.FallbackContentFilter))
+	apply(router.fallbacks, contract.FallbackConditionExhausted)
+	apply(router.contextWindowFallbacks, contract.FallbackConditionContextWindow)
+	apply(router.contentPolicyFallbacks, contract.FallbackConditionContentFilter)
 }
 
 func (t *translator) build() Result {
 	doc, slots := t.builder.Build()
-	credentials := make([]contract.LiteLLMCredentialSlot, 0, len(slots))
-	for _, slot := range slots {
-		credentials = append(credentials, contract.LiteLLMCredentialSlot{
-			CredentialRef:        slot.CredentialRef,
-			InlineSecretStripped: slot.InlineSecretStripped,
-			Provider:             slot.Provider,
-			SourceEnv:            slot.SourceEnv,
-		})
+	credentials := make([]contract.LiteLLMCredentialSlot, len(slots))
+	for i, slot := range slots {
+		credentials[i] = contract.LiteLLMCredentialSlot(slot)
 	}
 
 	warnings := t.warnings

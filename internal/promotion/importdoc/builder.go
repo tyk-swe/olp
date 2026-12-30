@@ -30,22 +30,14 @@ type ProviderSpec struct {
 
 // Provider represents a deduplicated provider registered on a Builder.
 type Provider struct {
-	Name                 string
-	AuthMode             connectors.AuthMode
-	Models               map[string]contract.ConfigurationModelEntry
-	kind                 connectors.Kind
-	endpoint             string
-	cloudRegion          string
-	cloudProject         string
-	deployment           string
-	apiVersion           string
-	sourceEnv            string
-	inlineSecretStripped bool
+	Name   string
+	spec   ProviderSpec
+	models map[string]contract.ConfigurationModelEntry
 }
 
 // AddModel registers an enabled upstream model entry on the provider.
 func (p *Provider) AddModel(upstreamModel string) {
-	p.Models[upstreamModel] = contract.ConfigurationModelEntry{
+	p.models[upstreamModel] = contract.ConfigurationModelEntry{
 		Capabilities:  []contract.ConfigurationCapabilityEntry{},
 		DisplayName:   upstreamModel,
 		Enabled:       true,
@@ -122,7 +114,7 @@ func (b *Builder) EnsureProvider(spec ProviderSpec) *Provider {
 	}
 	if existing, ok := b.providerByKey[key]; ok {
 		if spec.InlineSecretStripped {
-			existing.inlineSecretStripped = true
+			existing.spec.InlineSecretStripped = true
 		}
 		return existing
 	}
@@ -139,17 +131,9 @@ func (b *Builder) EnsureProvider(spec ProviderSpec) *Provider {
 	}
 
 	p := &Provider{
-		Name:                 name,
-		AuthMode:             spec.AuthMode,
-		Models:               make(map[string]contract.ConfigurationModelEntry),
-		kind:                 spec.Kind,
-		endpoint:             spec.Endpoint,
-		cloudRegion:          spec.CloudRegion,
-		cloudProject:         spec.CloudProject,
-		deployment:           spec.Deployment,
-		apiVersion:           spec.APIVersion,
-		sourceEnv:            spec.SourceEnv,
-		inlineSecretStripped: spec.InlineSecretStripped,
+		Name:   name,
+		spec:   spec,
+		models: make(map[string]contract.ConfigurationModelEntry),
 	}
 	b.providers = append(b.providers, p)
 	b.providerByKey[key] = p
@@ -199,31 +183,32 @@ func (b *Builder) Build() (contract.ConfigurationDocument, []CredentialSlot) {
 	credentials := make([]CredentialSlot, 0, len(sortedProviders))
 
 	for _, pb := range sortedProviders {
-		profileID, profileRev := connectors.ProfileDefaults(pb.kind, "", "")
+		spec := &pb.spec
+		profileID, profileRev := connectors.ProfileDefaults(spec.Kind, "", "")
 		cfg := contract.ProviderConfiguration{
-			Kind:            contract.ProviderKind(pb.kind),
-			AuthMode:        contract.ProviderAuthMode(pb.AuthMode),
+			Kind:            contract.ProviderKind(spec.Kind),
+			AuthMode:        contract.ProviderAuthMode(spec.AuthMode),
 			ProfileId:       profileID,
 			ProfileRevision: profileRev,
 		}
-		if pb.endpoint != "" {
-			cfg.Endpoint = nullable.NewNullableWithValue(pb.endpoint)
+		if spec.Endpoint != "" {
+			cfg.Endpoint = nullable.NewNullableWithValue(spec.Endpoint)
 		}
-		if pb.cloudRegion != "" {
-			cfg.CloudRegion = nullable.NewNullableWithValue(pb.cloudRegion)
+		if spec.CloudRegion != "" {
+			cfg.CloudRegion = nullable.NewNullableWithValue(spec.CloudRegion)
 		}
-		if pb.cloudProject != "" {
-			cfg.CloudProject = nullable.NewNullableWithValue(pb.cloudProject)
+		if spec.CloudProject != "" {
+			cfg.CloudProject = nullable.NewNullableWithValue(spec.CloudProject)
 		}
-		if pb.deployment != "" {
-			cfg.Deployment = nullable.NewNullableWithValue(pb.deployment)
+		if spec.Deployment != "" {
+			cfg.Deployment = nullable.NewNullableWithValue(spec.Deployment)
 		}
-		if pb.apiVersion != "" {
-			cfg.ApiVersion = nullable.NewNullableWithValue(pb.apiVersion)
+		if spec.APIVersion != "" {
+			cfg.ApiVersion = nullable.NewNullableWithValue(spec.APIVersion)
 		}
 
-		models := make([]contract.ConfigurationModelEntry, 0, len(pb.Models))
-		for _, m := range pb.Models {
+		models := make([]contract.ConfigurationModelEntry, 0, len(pb.models))
+		for _, m := range pb.models {
 			models = append(models, m)
 		}
 		slices.SortFunc(models, func(a, b contract.ConfigurationModelEntry) int {
@@ -248,16 +233,16 @@ func (b *Builder) Build() (contract.ConfigurationDocument, []CredentialSlot) {
 				AllowedRoutes:  []string{},
 			},
 		}
-		if connectors.SecretRequired(pb.AuthMode) {
+		if connectors.SecretRequired(spec.AuthMode) {
 			ref := pb.Name + "/primary"
 			slot.CredentialRef = nullable.NewNullableWithValue(ref)
 			cred := CredentialSlot{
 				CredentialRef:        ref,
 				Provider:             pb.Name,
-				InlineSecretStripped: pb.inlineSecretStripped,
+				InlineSecretStripped: spec.InlineSecretStripped,
 			}
-			if pb.sourceEnv != "" {
-				env := pb.sourceEnv
+			if spec.SourceEnv != "" {
+				env := spec.SourceEnv
 				cred.SourceEnv = &env
 			}
 			credentials = append(credentials, cred)

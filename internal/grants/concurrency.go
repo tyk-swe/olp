@@ -7,6 +7,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+const refreshLockSeed = int64(0x4f4c505f47524e54)
+
 func WithRefreshLock[T any](ctx context.Context, conn *pgx.Conn, key string, wait bool, run func() (T, error)) (T, error) {
 	var zero T
 	if wait {

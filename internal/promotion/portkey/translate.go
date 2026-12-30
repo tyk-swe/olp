@@ -16,7 +16,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/promotion/importdoc"
-	"github.com/tyk-swe/olp/internal/routing"
 )
 
 const (
@@ -29,9 +28,6 @@ const (
 	defaultMaxBackoffMS     = 5000
 	maxFallbacks            = 4
 	maxWeight               = 1000000
-	defaultAzureAPIVersion  = "2024-10-21"
-	defaultBedrockRegion    = "us-east-1"
-	defaultVertexLocation   = "us-central1"
 	defaultRouteSlug        = "portkey-default"
 )
 
@@ -95,12 +91,6 @@ type nodeDefaults struct {
 	retry      retrySpec
 }
 
-type secretSpec struct {
-	present        bool
-	inline         bool
-	strippedFields []string
-}
-
 type parsedNode struct {
 	path           string
 	name           string
@@ -121,9 +111,7 @@ type parsedNode struct {
 	timeoutMS      int32
 	hasTimeout     bool
 	retry          retrySpec
-	secret         secretSpec
-	hasVirtualKey  bool
-	hasInlineCloud bool
+	strippedFields []string
 }
 
 func (t *translator) warn(path, code, message string) {
@@ -270,19 +258,19 @@ func (t *translator) translateLoadbalance(node parsedNode, effDefaults nodeDefau
 	}
 	weights := normalizeWeights(rawWeights)
 
-	var routeTargets []contract.ConfigurationRouteTarget
+	routeTargets := make([]contract.ConfigurationRouteTarget, 0, len(leaves))
 	var overallTimeoutMS int32 = defaultOverallTimeoutMS
 	if effDefaults.hasTimeout {
 		overallTimeoutMS = effDefaults.timeoutMS
 	}
 	firstModel := ""
 	for i, leaf := range leaves {
-		target, upstreamModel, err := t.resolveAndBuildTarget(leaf.node, leaf.defaults, 0, weights[i])
+		target, err := t.resolveAndBuildTarget(leaf.node, leaf.defaults, weights[i])
 		if err != nil {
 			return nil, err
 		}
 		if firstModel == "" {
-			firstModel = upstreamModel
+			firstModel = target.ProviderModel
 		}
 		if target.TimeoutMs > overallTimeoutMS {
 			overallTimeoutMS = target.TimeoutMs
@@ -356,7 +344,7 @@ func (t *translator) translateFallback(node parsedNode, effDefaults nodeDefaults
 }
 
 func (t *translator) buildSingleLeafRoute(node parsedNode, defaults nodeDefaults) (*importdoc.Route, error) {
-	target, upstreamModel, err := t.resolveAndBuildTarget(node, defaults, 0, 1)
+	target, err := t.resolveAndBuildTarget(node, defaults, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +358,7 @@ func (t *translator) buildSingleLeafRoute(node parsedNode, defaults nodeDefaults
 	}
 
 	retry, numRetries := buildRetry(defaults.retry)
-	slugSource := cmp.Or(node.name, upstreamModel, defaultRouteSlug)
+	slugSource := cmp.Or(node.name, target.ProviderModel, defaultRouteSlug)
 	slugPath := joinPath(node.path, "override_params.model")
 	if node.name != "" {
 		slugPath = joinPath(node.path, "name")
@@ -389,35 +377,19 @@ func (t *translator) buildSingleLeafRoute(node parsedNode, defaults nodeDefaults
 	return rb, nil
 }
 
-func (t *translator) resolveAndBuildTarget(node parsedNode, defaults nodeDefaults, priority, weight int32) (contract.ConfigurationRouteTarget, string, error) {
-	resolved, err := t.resolveProvider(node)
+func (t *translator) resolveAndBuildTarget(node parsedNode, defaults nodeDefaults, weight int32) (contract.ConfigurationRouteTarget, error) {
+	spec, upstreamModel, err := t.resolveProvider(node)
 	if err != nil {
-		return contract.ConfigurationRouteTarget{}, "", err
+		return contract.ConfigurationRouteTarget{}, err
+	}
+	spec.InlineSecretStripped = len(node.strippedFields) > 0
+
+	provider := t.builder.EnsureProvider(spec)
+	for _, field := range node.strippedFields {
+		provider.WarnStrippedSecret(joinPath(node.path, field), t.warn)
 	}
 
-	provider := t.builder.EnsureProvider(importdoc.ProviderSpec{
-		BaseName:             resolved.baseName,
-		Kind:                 resolved.kind,
-		AuthMode:             resolved.authMode,
-		Endpoint:             resolved.endpoint,
-		CloudRegion:          resolved.cloudRegion,
-		CloudProject:         resolved.cloudProject,
-		Deployment:           resolved.deployment,
-		APIVersion:           resolved.apiVersion,
-		InlineSecretStripped: node.secret.inline,
-	})
-	if node.secret.inline && connectors.SecretRequired(provider.AuthMode) {
-		for _, field := range node.secret.strippedFields {
-			fieldPath := joinPath(node.path, field)
-			t.warn(
-				fieldPath,
-				"inline_secret_stripped",
-				fmt.Sprintf("Inline secret in %s was stripped; bind credential %s/primary during plan or apply.", fieldPath, provider.Name),
-			)
-		}
-	}
-
-	provider.AddModel(resolved.upstreamModel)
+	provider.AddModel(upstreamModel)
 
 	targetTimeoutMS := int32(defaultTargetTimeoutMS)
 	if defaults.hasTimeout {
@@ -425,12 +397,11 @@ func (t *translator) resolveAndBuildTarget(node parsedNode, defaults nodeDefault
 	}
 
 	return contract.ConfigurationRouteTarget{
-		Priority:      priority,
 		Provider:      provider.Name,
-		ProviderModel: resolved.upstreamModel,
+		ProviderModel: upstreamModel,
 		TimeoutMs:     targetTimeoutMS,
 		Weight:        weight,
-	}, resolved.upstreamModel, nil
+	}, nil
 }
 
 func (t *translator) parseNode(path string, obj map[string]json.RawMessage) (parsedNode, error) {
@@ -551,50 +522,25 @@ func (t *translator) parseNode(path string, obj map[string]json.RawMessage) (par
 				return parsedNode{}, err
 			}
 			node.retry = r
-		case "api_key":
+		case "api_key", "virtual_key", "aws_access_key_id", "aws_secret_access_key", "aws_session_token":
 			v, err := decodeString(raw, fieldPath)
 			if err != nil {
 				return parsedNode{}, err
 			}
 			if strings.TrimSpace(v) != "" {
-				node.secret.recordInline(key)
-			}
-		case "virtual_key":
-			v, err := decodeString(raw, fieldPath)
-			if err != nil {
-				return parsedNode{}, err
-			}
-			if strings.TrimSpace(v) != "" {
-				node.hasVirtualKey = true
-				node.secret.recordInline(key)
-			}
-		case "aws_access_key_id", "aws_secret_access_key", "aws_session_token":
-			v, err := decodeString(raw, fieldPath)
-			if err != nil {
-				return parsedNode{}, err
-			}
-			if strings.TrimSpace(v) != "" {
-				node.hasInlineCloud = true
-				node.secret.recordInline(key)
+				node.strippedFields = append(node.strippedFields, key)
 			}
 		case "vertex_service_account_json":
 			// Portkey accepts either a JSON string or an inline JSON object for Vertex service accounts.
 			trimmed := bytes.TrimSpace(raw)
 			if len(trimmed) > 0 && string(trimmed) != `""` && string(trimmed) != `{}` {
-				node.hasInlineCloud = true
-				node.secret.recordInline(key)
+				node.strippedFields = append(node.strippedFields, key)
 			}
 		default:
 			t.warnUnsupportedKey(fieldPath)
 		}
 	}
 	return node, nil
-}
-
-func (s *secretSpec) recordInline(field string) {
-	s.present = true
-	s.inline = true
-	s.strippedFields = append(s.strippedFields, field)
 }
 
 func (t *translator) parseStrategy(path string, raw json.RawMessage) (strategySpec, error) {
@@ -699,25 +645,15 @@ func (t *translator) parseRetry(path string, raw json.RawMessage) (retrySpec, er
 	return spec, nil
 }
 
-type resolvedProvider struct {
-	baseName      string
-	kind          connectors.Kind
-	authMode      connectors.AuthMode
-	endpoint      string
-	cloudRegion   string
-	cloudProject  string
-	deployment    string
-	apiVersion    string
-	upstreamModel string
-}
-
-func (t *translator) resolveProvider(node parsedNode) (resolvedProvider, error) {
-	providerPath := joinPath(node.path, "provider")
+// resolveProvider maps a Portkey leaf target to a provider and the upstream
+// model it serves.
+func (t *translator) resolveProvider(node parsedNode) (importdoc.ProviderSpec, string, error) {
 	if node.provider == "" {
-		if node.hasVirtualKey {
-			return resolvedProvider{}, problem.Invalid(providerPath, "Specify provider alongside virtual_key; OpenLLMProxy cannot resolve Portkey-hosted virtual keys.")
+		providerPath := joinPath(node.path, "provider")
+		if slices.Contains(node.strippedFields, "virtual_key") {
+			return importdoc.ProviderSpec{}, "", problem.Invalid(providerPath, "Specify provider alongside virtual_key; OpenLLMProxy cannot resolve Portkey-hosted virtual keys.")
 		}
-		return resolvedProvider{}, problem.Invalid(providerPath, "Each Portkey target requires a provider.")
+		return importdoc.ProviderSpec{}, "", problem.Invalid(providerPath, "Each Portkey target requires a provider.")
 	}
 
 	upstreamModel := node.model
@@ -725,115 +661,42 @@ func (t *translator) resolveProvider(node parsedNode) (resolvedProvider, error) 
 		upstreamModel = node.deploymentID
 	}
 	if upstreamModel == "" {
-		return resolvedProvider{}, problem.Invalid(joinPath(node.path, "override_params.model"), "Each Portkey target requires override_params.model (or deployment_id for Azure OpenAI).")
+		return importdoc.ProviderSpec{}, "", problem.Invalid(joinPath(node.path, "override_params.model"), "Each Portkey target requires override_params.model (or deployment_id for Azure OpenAI).")
 	}
 
+	hasSecret := len(node.strippedFields) > 0
 	switch node.provider {
 	case "openai":
-		return resolvedProvider{
-			baseName:      "openai",
-			kind:          connectors.KindOpenAI,
-			authMode:      connectors.AuthAPIKey,
-			endpoint:      node.customHost,
-			upstreamModel: upstreamModel,
-		}, nil
+		return importdoc.APIKeyProvider(connectors.KindOpenAI, node.customHost), upstreamModel, nil
 	case "anthropic":
-		return resolvedProvider{
-			baseName:      "anthropic",
-			kind:          connectors.KindAnthropic,
-			authMode:      connectors.AuthAPIKey,
-			endpoint:      node.customHost,
-			upstreamModel: upstreamModel,
-		}, nil
+		return importdoc.APIKeyProvider(connectors.KindAnthropic, node.customHost), upstreamModel, nil
 	case "google", "gemini":
-		return resolvedProvider{
-			baseName:      "gemini",
-			kind:          connectors.KindGemini,
-			authMode:      connectors.AuthAPIKey,
-			endpoint:      node.customHost,
-			upstreamModel: upstreamModel,
-		}, nil
+		return importdoc.APIKeyProvider(connectors.KindGemini, node.customHost), upstreamModel, nil
 	case "azure-openai", "azure":
 		endpoint := strings.TrimRight(node.customHost, "/")
 		if endpoint == "" && node.resourceName != "" {
 			endpoint = fmt.Sprintf("https://%s.openai.azure.com", node.resourceName)
 		}
 		if endpoint == "" {
-			return resolvedProvider{}, problem.Invalid(joinPath(node.path, "resource_name"), "Azure OpenAI targets require resource_name or custom_host.")
+			return importdoc.ProviderSpec{}, "", problem.Invalid(joinPath(node.path, "resource_name"), "Azure OpenAI targets require resource_name or custom_host.")
 		}
 		deployment := cmp.Or(node.deploymentID, upstreamModel)
-		apiVersion := node.apiVersion
-		if apiVersion == "" {
-			apiVersion = defaultAzureAPIVersion
-			t.warn(joinPath(node.path, "api_version"), "default_applied", fmt.Sprintf("Defaulted %s to %s.", joinPath(node.path, "api_version"), defaultAzureAPIVersion))
-		}
-		return resolvedProvider{
-			baseName:      "azure-" + importdoc.SanitizeName(deployment),
-			kind:          connectors.KindAzureOpenAI,
-			authMode:      connectors.AuthAPIKey,
-			endpoint:      endpoint,
-			deployment:    deployment,
-			apiVersion:    apiVersion,
-			upstreamModel: upstreamModel,
-		}, nil
+		return importdoc.AzureProvider(endpoint, deployment, node.apiVersion, joinPath(node.path, "api_version"), t.warn), upstreamModel, nil
 	case "bedrock", "aws-bedrock":
-		region := node.awsRegion
-		if region == "" {
-			region = defaultBedrockRegion
-			t.warn(joinPath(node.path, "aws_region"), "default_applied", fmt.Sprintf("Defaulted %s to %s.", joinPath(node.path, "aws_region"), defaultBedrockRegion))
-		}
-		authMode := connectors.AuthDefaultChain
-		if node.secret.present {
-			authMode = connectors.AuthStatic
-		}
-		return resolvedProvider{
-			baseName:      "bedrock",
-			kind:          connectors.KindBedrock,
-			authMode:      authMode,
-			endpoint:      node.customHost,
-			cloudRegion:   region,
-			upstreamModel: upstreamModel,
-		}, nil
+		return importdoc.BedrockProvider(node.customHost, node.awsRegion, joinPath(node.path, "aws_region"), hasSecret, t.warn), upstreamModel, nil
 	case "vertex-ai", "vertex":
 		if node.vertexProject == "" {
-			return resolvedProvider{}, problem.Invalid(joinPath(node.path, "vertex_project_id"), "Vertex AI targets require vertex_project_id.")
+			return importdoc.ProviderSpec{}, "", problem.Invalid(joinPath(node.path, "vertex_project_id"), "Vertex AI targets require vertex_project_id.")
 		}
-		region := node.vertexRegion
-		if region == "" {
-			region = defaultVertexLocation
-			t.warn(joinPath(node.path, "vertex_region"), "default_applied", fmt.Sprintf("Defaulted %s to %s.", joinPath(node.path, "vertex_region"), defaultVertexLocation))
-		}
-		authMode := connectors.AuthADC
-		if node.secret.present {
-			authMode = connectors.AuthServiceAccount
-		}
-		return resolvedProvider{
-			baseName:      "vertex-ai",
-			kind:          connectors.KindVertexAI,
-			authMode:      authMode,
-			endpoint:      node.customHost,
-			cloudProject:  node.vertexProject,
-			cloudRegion:   region,
-			upstreamModel: upstreamModel,
-		}, nil
+		return importdoc.VertexProvider(node.customHost, node.vertexProject, node.vertexRegion, joinPath(node.path, "vertex_region"), hasSecret, t.warn), upstreamModel, nil
 	default:
 		if node.customHost == "" {
-			return resolvedProvider{}, problem.Invalid(
-				providerPath,
+			return importdoc.ProviderSpec{}, "", problem.Invalid(
+				joinPath(node.path, "provider"),
 				fmt.Sprintf("Unsupported Portkey provider %q; specify custom_host to import as an OpenAI-compatible provider.", node.provider),
 			)
 		}
-		authMode := connectors.AuthNone
-		if node.secret.present {
-			authMode = connectors.AuthAPIKey
-		}
-		return resolvedProvider{
-			baseName:      importdoc.SanitizeName(node.provider),
-			kind:          connectors.KindOpenAICompatible,
-			authMode:      authMode,
-			endpoint:      node.customHost,
-			upstreamModel: upstreamModel,
-		}, nil
+		return importdoc.CompatibleProvider(node.provider, node.customHost, hasSecret), upstreamModel, nil
 	}
 }
 
@@ -847,14 +710,9 @@ func (t *translator) allocateSlug(warnPath, raw string) string {
 
 func (t *translator) build() Result {
 	doc, slots := t.builder.Build()
-	credentials := make([]contract.PortkeyCredentialSlot, 0, len(slots))
-	for _, slot := range slots {
-		credentials = append(credentials, contract.PortkeyCredentialSlot{
-			CredentialRef:        slot.CredentialRef,
-			InlineSecretStripped: slot.InlineSecretStripped,
-			Provider:             slot.Provider,
-			SourceEnv:            slot.SourceEnv,
-		})
+	credentials := make([]contract.PortkeyCredentialSlot, len(slots))
+	for i, slot := range slots {
+		credentials[i] = contract.PortkeyCredentialSlot(slot)
 	}
 
 	warnings := t.warnings
@@ -923,9 +781,9 @@ func buildRetry(spec retrySpec) (*contract.RouteRetry, int) {
 
 func fallbackConditions(statusCodes []int) []contract.FallbackCondition {
 	if len(statusCodes) > 0 && slices.Equal(statusCodes, []int{429}) {
-		return []contract.FallbackCondition{contract.FallbackCondition(routing.FallbackRateLimit)}
+		return []contract.FallbackCondition{contract.FallbackConditionRateLimit}
 	}
-	return []contract.FallbackCondition{contract.FallbackCondition(routing.FallbackExhausted)}
+	return []contract.FallbackCondition{contract.FallbackConditionExhausted}
 }
 
 func normalizeWeights(raw []float64) []int32 {

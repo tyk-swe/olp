@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,15 +14,13 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/usage"
+	"github.com/tyk-swe/olp/internal/usage/retention/periods"
 )
 
 const (
-	maintenanceLockID  = 0x4f4c_505f_4d54
-	retentionBatch     = 50000
-	receiptBatch       = 250000
-	defaultRequestDays = 30
-	defaultUsageDays   = 90
-	defaultAuditDays   = 365
+	maintenanceLockID = 0x4f4c_505f_4d54
+	retentionBatch    = 50000
+	receiptBatch      = 250000
 )
 
 type MaintenanceReport struct {
@@ -101,22 +98,22 @@ func retentionCutoffs(ctx context.Context, conn *pgx.Conn, now time.Time) (cutof
 		return cutoffs{}, fmt.Errorf("read retention settings: %w", err)
 	}
 	defer rows.Close()
-	requests, usage, audit := defaultRequestDays, defaultUsageDays, defaultAuditDays
+	requests, usage, audit := periods.DefaultRequestDays, periods.DefaultUsageDays, periods.DefaultAuditDays
 	for rows.Next() {
 		var key, value string
 		if err = rows.Scan(&key, &value); err != nil {
 			return cutoffs{}, fmt.Errorf("read retention settings: %w", err)
 		}
-		days, parseErr := strconv.Atoi(value)
-		if parseErr != nil || days < 1 || days > 3650 {
+		days, ok := periods.ParseDays(value)
+		if !ok {
 			return cutoffs{}, fmt.Errorf("retention setting %s is invalid", key)
 		}
 		switch key {
-		case "retention.requests_days":
+		case periods.RequestKey:
 			requests = days
-		case "retention.usage_days":
+		case periods.UsageKey:
 			usage = days
-		case "retention.audit_days":
+		case periods.AuditKey:
 			audit = days
 		}
 	}
@@ -357,28 +354,3 @@ func purgeExpiringRecords(ctx context.Context, conn *pgx.Conn, now time.Time, wi
 }
 
 const MaintenanceInterval = 60 * time.Second
-
-func RetentionDays(ctx context.Context, q database.Queryer) (int, error) {
-	var value string
-	err := q.QueryRow(ctx, `SELECT value FROM olp.settings WHERE key='retention.usage_days'`).Scan(&value)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return defaultUsageDays, nil
-	}
-	if err != nil {
-		return 0, fmt.Errorf("read retention.usage_days: %w", err)
-	}
-	days, err := strconv.Atoi(value)
-	if err != nil || days < 1 || days > 3650 {
-		return 0, fmt.Errorf("retention setting retention.usage_days is invalid: %q", value)
-	}
-	return days, nil
-}
-
-const commitmentBatch = 512
-
-func MaintainCommitments(ctx context.Context, db database.Execer, now, retained time.Time) error {
-	if _, err := db.Exec(ctx, `SELECT olp.materialize_commitments($1,$2,$3)`, now, retained, commitmentBatch); err != nil {
-		return fmt.Errorf("materialize commitments: %w", err)
-	}
-	return nil
-}
