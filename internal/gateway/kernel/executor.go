@@ -328,6 +328,30 @@ func (f *AttemptFailure) Fault() (result *fault.Error) {
 	return fault.ServerError(http.StatusBadGateway, "upstream_unavailable", "The upstream provider failed.")
 }
 
+func (f *AttemptFailure) FaultForSurface(surface string) *fault.Error {
+	result := f.Fault()
+	if surface == "bedrock" {
+		f.preserveBedrockUpstream(result)
+	}
+	return result
+}
+
+func (f *AttemptFailure) preserveBedrockUpstream(out *fault.Error) {
+	if f == nil || out == nil || out.Status <= 0 || f.upstream == nil {
+		return
+	}
+	if f.faultErr != nil || f.contractCode != "" || f.policyCode != "" || f.aggregateTooLarge || f.quota != "" {
+		return
+	}
+	if f.class == ClassCredential || !fault.IsCanonicalBedrockException(f.upstream.Code) {
+		return
+	}
+	out.Code = f.upstream.Code
+	if f.upstream.Message != "" {
+		out.Message = f.upstream.Message
+	}
+}
+
 func (f *AttemptFailure) exceededLimit() string {
 	switch f.dimension {
 	case limits.DimensionInputTokens:
@@ -342,7 +366,7 @@ func (f *AttemptFailure) exceededLimit() string {
 // the caller unchanged; every other upstream rejection is a gateway failure.
 func forwardable(status int) bool {
 	switch status {
-	case 400, 404, 405, 409, 413, 415, 422:
+	case 400, 402, 404, 405, 408, 409, 413, 415, 422, 424:
 		return true
 	}
 	return false

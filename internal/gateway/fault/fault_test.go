@@ -1703,3 +1703,33 @@ func TestUnaryErrorGuideFollowsSurfaceBodies(t *testing.T) {
 		}
 	}
 }
+
+func TestIsCanonicalBedrockException(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		code string
+		want bool
+	}{
+		{"ModelErrorException", true},
+		{"ModelTimeoutException", true},
+		{"ServiceQuotaExceededException", true},
+		{"ModelNotReadyException", true},
+		{"ThrottlingException", true},
+		{"Invalid", true},
+		{"ModelV2Exception", true},
+		{"", false},
+		{"A", false},
+		{"HTTP500", false},
+		{"INTERNAL", false},
+		{"upstream_rejected", false},
+		{"modelErrorException", false},
+		{"Model_Error", false},
+		{"Model-Error", false},
+		{"424Error", false},
+	}
+	for _, tc := range cases {
+		if got := IsCanonicalBedrockException(tc.code); got != tc.want {
+			t.Errorf("IsCanonicalBedrockException(%q) = %v, want %v", tc.code, got, tc.want)
+		}
+	}
+}

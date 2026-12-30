@@ -363,7 +363,7 @@ func (h *dispatchHold) complete(ctx context.Context, s *Executor, x *Run, comple
 		return completion.authority, false
 	}
 	if completion.failure.dispatched {
-		return completion.failure.Fault(), completion.failure.class == ClassCancelled
+		return completion.failure.FaultForSurface(x.Identity.clientSurface()), completion.failure.class == ClassCancelled
 	}
 	return nil, false
 }

@@ -930,6 +930,251 @@ func TestUpstreamErrorUnifiesAttemptFailureFault(t *testing.T) {
 			t.Fatalf("WriteSurfaceError headers = %v", rec.Header())
 		}
 	})
+
+	t.Run("forwards 402, 408, and 424 Bedrock rejections with canonical exception codes", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			status int
+			code   string
+			msg    string
+		}{
+			{http.StatusPaymentRequired, "ServiceQuotaExceededException", "quota exceeded"},
+			{http.StatusRequestTimeout, "ModelTimeoutException", "model timed out"},
+			{http.StatusFailedDependency, "ModelErrorException", "model failed"},
+		} {
+			got := UpstreamError(&AttemptFailure{
+				class:    ClassUpstreamClient,
+				Status:   tc.status,
+				upstream: &wire.UpstreamError{Code: tc.code, Message: tc.msg},
+			})
+			if got.Status != tc.status || got.Code != tc.code || got.Message != tc.msg {
+				t.Fatalf("UpstreamError(%d %s) = %+v", tc.status, tc.code, got)
+			}
+			rec := httptest.NewRecorder()
+			fault.WriteSurfaceError(rec, got, "bedrock")
+			if rec.Code != tc.status || rec.Header().Get("X-Amzn-Errortype") != tc.code {
+				t.Fatalf("WriteSurfaceError(%d %s) = status %d headers %v", tc.status, tc.code, rec.Code, rec.Header())
+			}
+		}
+	})
+}
+
+func TestAttemptFailureFaultForSurface(t *testing.T) {
+	t.Parallel()
+
+	t.Run("bedrock preserves canonical exception codes, statuses, Retry-After, and NoRetry", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name           string
+			failure        *AttemptFailure
+			wantStatus     int
+			wantCode       string
+			wantMessage    string
+			wantErrorType  string
+			wantRetryAfter string
+			wantShouldRtry string
+		}{
+			{
+				name: "424 ModelErrorException",
+				failure: &AttemptFailure{
+					class:    ClassUpstreamClient,
+					Status:   http.StatusFailedDependency,
+					upstream: &wire.UpstreamError{Code: "ModelErrorException", Message: "model failed"},
+				},
+				wantStatus:    http.StatusFailedDependency,
+				wantCode:      "ModelErrorException",
+				wantMessage:   "model failed",
+				wantErrorType: "ModelErrorException",
+			},
+			{
+				name: "408 ModelTimeoutException",
+				failure: &AttemptFailure{
+					class:    ClassUpstreamClient,
+					Status:   http.StatusRequestTimeout,
+					upstream: &wire.UpstreamError{Code: "ModelTimeoutException", Message: "timed out"},
+				},
+				wantStatus:    http.StatusRequestTimeout,
+				wantCode:      "ModelTimeoutException",
+				wantMessage:   "timed out",
+				wantErrorType: "ModelTimeoutException",
+			},
+			{
+				name: "402 ServiceQuotaExceededException",
+				failure: &AttemptFailure{
+					class:    ClassUpstreamClient,
+					Status:   http.StatusPaymentRequired,
+					upstream: &wire.UpstreamError{Code: "ServiceQuotaExceededException", Message: "quota exceeded"},
+				},
+				wantStatus:    http.StatusPaymentRequired,
+				wantCode:      "ServiceQuotaExceededException",
+				wantMessage:   "quota exceeded",
+				wantErrorType: "ServiceQuotaExceededException",
+			},
+			{
+				name: "429 ModelNotReadyException preserves Retry-After",
+				failure: &AttemptFailure{
+					class:      classRateLimit,
+					Status:     http.StatusTooManyRequests,
+					retryAfter: 5 * time.Second,
+					upstream:   &wire.UpstreamError{Code: "ModelNotReadyException", Message: "model loading"},
+				},
+				wantStatus:     http.StatusTooManyRequests,
+				wantCode:       "ModelNotReadyException",
+				wantMessage:    "model loading",
+				wantErrorType:  "ModelNotReadyException",
+				wantRetryAfter: "5",
+			},
+			{
+				name: "500 ModelErrorException maps to 502 and preserves NoRetry",
+				failure: &AttemptFailure{
+					class:    ClassUpstreamServer,
+					Status:   http.StatusInternalServerError,
+					noRetry:  true,
+					upstream: &wire.UpstreamError{Code: "ModelErrorException", Message: "model crashed"},
+				},
+				wantStatus:     http.StatusBadGateway,
+				wantCode:       "ModelErrorException",
+				wantMessage:    "model crashed",
+				wantErrorType:  "ModelErrorException",
+				wantShouldRtry: "false",
+			},
+			{
+				name: "401 credential rejection stays 502 InternalServerException",
+				failure: &AttemptFailure{
+					class:    ClassCredential,
+					Status:   http.StatusUnauthorized,
+					upstream: &wire.UpstreamError{Code: "UnrecognizedClientException", Message: "bad aws key"},
+				},
+				wantStatus:    http.StatusBadGateway,
+				wantCode:      "upstream_authentication_failed",
+				wantMessage:   "The upstream provider rejected the configured credential.",
+				wantErrorType: "InternalServerException",
+			},
+			{
+				name: "403 credential rejection stays 502 InternalServerException",
+				failure: &AttemptFailure{
+					class:    ClassCredential,
+					Status:   http.StatusForbidden,
+					upstream: &wire.UpstreamError{Code: "AccessDeniedException", Message: "denied"},
+				},
+				wantStatus:    http.StatusBadGateway,
+				wantCode:      "upstream_permission_denied",
+				wantMessage:   "The upstream provider rejected the configured credential.",
+				wantErrorType: "InternalServerException",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				got := tc.failure.FaultForSurface("bedrock")
+				if got.Status != tc.wantStatus || got.Code != tc.wantCode || got.Message != tc.wantMessage {
+					t.Fatalf("FaultForSurface(bedrock) = %+v, want status=%d code=%q msg=%q", got, tc.wantStatus, tc.wantCode, tc.wantMessage)
+				}
+				rec := httptest.NewRecorder()
+				fault.WriteSurfaceError(rec, got, "bedrock")
+				if rec.Code != tc.wantStatus {
+					t.Fatalf("HTTP status = %d, want %d", rec.Code, tc.wantStatus)
+				}
+				if hdr := rec.Header().Get("X-Amzn-Errortype"); hdr != tc.wantErrorType {
+					t.Fatalf("X-Amzn-Errortype = %q, want %q", hdr, tc.wantErrorType)
+				}
+				if hdr := rec.Header().Get("Retry-After"); hdr != tc.wantRetryAfter {
+					t.Fatalf("Retry-After = %q, want %q", hdr, tc.wantRetryAfter)
+				}
+				if hdr := rec.Header().Get("X-Should-Retry"); hdr != tc.wantShouldRtry {
+					t.Fatalf("X-Should-Retry = %q, want %q", hdr, tc.wantShouldRtry)
+				}
+			})
+		}
+	})
+
+	t.Run("non-Bedrock surfaces keep generic gateway fault codes", func(t *testing.T) {
+		t.Parallel()
+		for _, surface := range []string{"openai", "anthropic", "gemini"} {
+			for _, tc := range []struct {
+				name       string
+				failure    *AttemptFailure
+				wantStatus int
+				wantCode   string
+			}{
+				{
+					name: "424 ModelErrorException",
+					failure: &AttemptFailure{
+						class:    ClassUpstreamClient,
+						Status:   http.StatusFailedDependency,
+						upstream: &wire.UpstreamError{Code: "ModelErrorException", Message: "model failed"},
+					},
+					wantStatus: http.StatusFailedDependency,
+					wantCode:   "upstream_rejected",
+				},
+				{
+					name: "429 ModelNotReadyException",
+					failure: &AttemptFailure{
+						class:    classRateLimit,
+						Status:   http.StatusTooManyRequests,
+						upstream: &wire.UpstreamError{Code: "ModelNotReadyException", Message: "model loading"},
+					},
+					wantStatus: http.StatusTooManyRequests,
+					wantCode:   "upstream_rate_limit",
+				},
+				{
+					name: "500 ModelErrorException",
+					failure: &AttemptFailure{
+						class:    ClassUpstreamServer,
+						Status:   http.StatusInternalServerError,
+						upstream: &wire.UpstreamError{Code: "ModelErrorException", Message: "model crashed"},
+					},
+					wantStatus: http.StatusBadGateway,
+					wantCode:   "upstream_unavailable",
+				},
+			} {
+				got := tc.failure.FaultForSurface(surface)
+				if got.Status != tc.wantStatus || got.Code != tc.wantCode {
+					t.Fatalf("FaultForSurface(%q, %s) = (%d, %q), want (%d, %q)", surface, tc.name, got.Status, got.Code, tc.wantStatus, tc.wantCode)
+				}
+			}
+		}
+	})
+
+	t.Run("gateway-originated failures are never overwritten by upstream codes", func(t *testing.T) {
+		t.Parallel()
+		upstreamErr := &wire.UpstreamError{Code: "ModelErrorException", Message: "upstream"}
+		for _, tc := range []struct {
+			name     string
+			failure  *AttemptFailure
+			wantCode string
+		}{
+			{
+				name:     "gateway quota",
+				failure:  &AttemptFailure{class: classRateLimit, quota: "connection", upstream: upstreamErr},
+				wantCode: "rate_limit_exceeded",
+			},
+			{
+				name:     "guardrail policy",
+				failure:  &AttemptFailure{class: classPolicy, policyCode: "guardrail_blocked", upstream: upstreamErr},
+				wantCode: "guardrail_blocked",
+			},
+			{
+				name:     "contract violation",
+				failure:  &AttemptFailure{class: ClassProtocol, contractCode: "invalid_provider_contract", upstream: upstreamErr},
+				wantCode: "invalid_provider_contract",
+			},
+			{
+				name:     "oversized aggregate",
+				failure:  &AttemptFailure{class: ClassProtocol, aggregateTooLarge: true, upstream: upstreamErr},
+				wantCode: "upstream_response_too_large",
+			},
+			{
+				name:     "client cancelled keeps status 0",
+				failure:  &AttemptFailure{class: ClassCancelled, upstream: upstreamErr},
+				wantCode: "client_cancelled",
+			},
+		} {
+			got := tc.failure.FaultForSurface("bedrock")
+			if got.Code != tc.wantCode {
+				t.Fatalf("%s: FaultForSurface(bedrock).Code = %q, want %q", tc.name, got.Code, tc.wantCode)
+			}
+		}
+	})
 }
 
 func TestDuplexUpstreamErrorClassification(t *testing.T) {
