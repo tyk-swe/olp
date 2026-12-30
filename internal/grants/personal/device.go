@@ -10,7 +10,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/providers/grants"
+	"github.com/tyk-swe/olp/internal/grants"
 )
 
 type ClaimedPoll struct {
