@@ -413,7 +413,7 @@ func TestInvokeStreamContentTypeAndCancellation(t *testing.T) {
 			}
 			defer func() { _ = resp.Body.Close() }()
 			resp.Exchange.Fact().Interaction = &usage.InteractionEvidence{ClientState: usage.ClientUnobserved}
-			s.relayStream(t.Context(), w, x, resp)
+			s.relayStream(t.Context(), w, x, resp, pin.Provider.Connector().Model(pin.Model))
 
 			fact := x.Accounting.LastAttemptFact()
 			if fact == nil || !fact.Committed || fact.Class != kernel.ClassCancelled {
@@ -878,4 +878,269 @@ func TestInvokeUpstreamErrorMapping(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInvokeStreamNonClaudeModels(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name         string
+		model        string
+		frames       [][]byte
+		wantComplete bool
+		wantIn       int64
+		wantOut      int64
+		wantTotal    int64
+		wantHasUsage bool
+	}{
+		{
+			name:  "Amazon Nova with invocationMetrics",
+			model: "amazon.nova-pro-v1:0",
+			frames: [][]byte{
+				chunk(t, `{"contentBlockDelta":{"delta":{"text":"Hello"},"contentBlockIndex":0}}`),
+				chunk(t, `{"messageStop":{"stopReason":"end_turn"}}`),
+				chunk(t, `{"metadata":{"usage":{"inputTokens":10,"outputTokens":5}},"amazon-bedrock-invocationMetrics":{"inputTokenCount":10,"outputTokenCount":5}}`),
+			},
+			wantComplete: true,
+			wantHasUsage: true,
+			wantIn:       10,
+			wantOut:      5,
+			wantTotal:    15,
+		},
+		{
+			name:  "Amazon Nova without invocationMetrics",
+			model: "amazon.nova-pro-v1:0",
+			frames: [][]byte{
+				chunk(t, `{"contentBlockDelta":{"delta":{"text":"Hello"},"contentBlockIndex":0}}`),
+				chunk(t, `{"metadata":{"usage":{"inputTokens":10,"outputTokens":5,"totalTokens":15}}}`),
+			},
+			wantComplete: false,
+			wantHasUsage: true,
+			wantIn:       10,
+			wantOut:      5,
+			wantTotal:    15,
+		},
+		{
+			name:  "Meta Llama with invocationMetrics",
+			model: "meta.llama3-70b-instruct-v1:0",
+			frames: [][]byte{
+				chunk(t, `{"generation":"Hello","prompt_token_count":null,"generation_token_count":1,"stop_reason":null}`),
+				chunk(t, `{"generation":"","prompt_token_count":12,"generation_token_count":8,"stop_reason":"stop","amazon-bedrock-invocationMetrics":{"inputTokenCount":12,"outputTokenCount":8}}`),
+			},
+			wantComplete: true,
+			wantHasUsage: true,
+			wantIn:       12,
+			wantOut:      8,
+			wantTotal:    20,
+		},
+		{
+			name:  "Meta Llama without invocationMetrics",
+			model: "meta.llama3-70b-instruct-v1:0",
+			frames: [][]byte{
+				chunk(t, `{"generation":"Hello","prompt_token_count":null,"generation_token_count":1,"stop_reason":null}`),
+				chunk(t, `{"generation":"","prompt_token_count":12,"generation_token_count":8,"stop_reason":"stop"}`),
+			},
+			wantComplete: false,
+			wantHasUsage: true,
+			wantIn:       12,
+			wantOut:      8,
+			wantTotal:    20,
+		},
+		{
+			name:  "Amazon Titan with invocationMetrics",
+			model: "amazon.titan-text-express-v1",
+			frames: [][]byte{
+				chunk(t, `{"outputText":"Hello","index":0,"inputTextTokenCount":9,"outputTextTokenCount":3}`),
+				chunk(t, `{"outputText":"","index":0,"completionReason":"FINISH","amazon-bedrock-invocationMetrics":{"inputTokenCount":9,"outputTokenCount":4}}`),
+			},
+			wantComplete: true,
+			wantHasUsage: true,
+			wantIn:       9,
+			wantOut:      4,
+			wantTotal:    13,
+		},
+		{
+			name:  "Amazon Titan without invocationMetrics",
+			model: "amazon.titan-text-express-v1",
+			frames: [][]byte{
+				chunk(t, `{"outputText":"Hello","index":0,"inputTextTokenCount":9,"outputTextTokenCount":4,"completionReason":"FINISH"}`),
+			},
+			wantComplete: false,
+			wantHasUsage: true,
+			wantIn:       9,
+			wantOut:      4,
+			wantTotal:    13,
+		},
+		{
+			name:  "Mistral with invocationMetrics",
+			model: "mistral.mistral-large-2402-v1:0",
+			frames: [][]byte{
+				chunk(t, `{"outputs":[{"text":"Hello","stop_reason":null}]}`),
+				chunk(t, `{"outputs":[{"text":"","stop_reason":"stop"}],"amazon-bedrock-invocationMetrics":{"inputTokenCount":7,"outputTokenCount":6}}`),
+			},
+			wantComplete: true,
+			wantHasUsage: true,
+			wantIn:       7,
+			wantOut:      6,
+			wantTotal:    13,
+		},
+		{
+			name:  "Mistral without invocationMetrics",
+			model: "mistral.mistral-large-2402-v1:0",
+			frames: [][]byte{
+				chunk(t, `{"outputs":[{"text":"Hello","stop_reason":null}]}`),
+				chunk(t, `{"outputs":[{"text":"","stop_reason":"stop"}]}`),
+			},
+			wantComplete: false,
+			wantHasUsage: false,
+		},
+		{
+			name:  "Cohere with invocationMetrics",
+			model: "cohere.command-r-plus-v1:0",
+			frames: [][]byte{
+				chunk(t, `{"type":"text-generation","text":"Hello"}`),
+				chunk(t, `{"type":"stream-end","finish_reason":"COMPLETE","amazon-bedrock-invocationMetrics":{"inputTokenCount":14,"outputTokenCount":9}}`),
+			},
+			wantComplete: true,
+			wantHasUsage: true,
+			wantIn:       14,
+			wantOut:      9,
+			wantTotal:    23,
+		},
+		{
+			name:  "Cohere without invocationMetrics",
+			model: "cohere.command-r-plus-v1:0",
+			frames: [][]byte{
+				chunk(t, `{"type":"text-generation","text":"Hello"}`),
+				chunk(t, `{"type":"stream-end","finish_reason":"COMPLETE"}`),
+			},
+			wantComplete: false,
+			wantHasUsage: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			k, pin, sink := localProviderWithSink(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
+				_, _ = w.Write(bytes.Join(tc.frames, nil))
+			})
+			pin.Model = tc.model
+			pin.Target.ProviderModel = tc.model
+			w := deadlineRecorder{httptest.NewRecorder()}
+			x := k.Entry.SessionCall(w, httptest.NewRequest("POST", "/bedrock/model/local/invoke-with-response-stream", nil), wire.BedrockInvoke, "streaming")
+			tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "streaming", upstream: "invoke-with-response-stream"}
+			tr.answer(t.Context(), pin, []byte("{}"))
+
+			fact := x.Accounting.LastAttemptFact()
+			if w.Code != http.StatusOK || !w.Flushed || fact == nil || !fact.Committed || fact.Class != kernel.ClassSuccess || fact.UsageComplete != tc.wantComplete {
+				t.Fatalf("status=%d flushed=%v fact=%+v wantClass=%q wantComplete=%v", w.Code, w.Flushed, fact, kernel.ClassSuccess, tc.wantComplete)
+			}
+			if tc.wantHasUsage {
+				if fact.Usage == nil || fact.Usage.InputTokens != tc.wantIn || fact.Usage.OutputTokens != tc.wantOut || fact.Usage.TotalTokens != tc.wantTotal {
+					t.Fatalf("usage = %+v, want in=%d out=%d total=%d", fact.Usage, tc.wantIn, tc.wantOut, tc.wantTotal)
+				}
+			} else if fact.Usage != nil {
+				t.Fatalf("usage = %+v, want nil", fact.Usage)
+			}
+			if len(sink.envelopes) != 1 || !sink.envelopes[0].Committed || sink.envelopes[0].Status != http.StatusOK {
+				t.Fatalf("envelopes = %+v, want 1 committed 200 envelope", sink.envelopes)
+			}
+			for _, frame := range tc.frames {
+				msg, err := awsframe.ReadEvent(w.Body, 4096)
+				want, decodeErr := awsframe.ReadEvent(bytes.NewReader(frame), 4096)
+				if err != nil || decodeErr != nil || !bytes.Equal(msg.Payload, want.Payload) || msg.Headers.Get(":event-type") != eventstream.StringValue("chunk") {
+					t.Fatalf("frame mismatch got=%s err=%v decodeErr=%v", msg.Payload, err, decodeErr)
+				}
+			}
+			if w.Body.Len() != 0 {
+				t.Fatalf("unexpected trailing bytes (synthetic exception?): %d", w.Body.Len())
+			}
+		})
+	}
+}
+
+func TestInvokeStreamClaudeAndEdgeContracts(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Claude model without message_stop fails with ClassProtocol and trailing exception", func(t *testing.T) {
+		t.Parallel()
+		contentDelta := chunk(t, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`)
+		k, pin := localProvider(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
+			_, _ = w.Write(contentDelta)
+		})
+		pin.Model = "anthropic.claude-3-5-sonnet-20241022-v2:0"
+		pin.Target.ProviderModel = pin.Model
+		w := deadlineRecorder{httptest.NewRecorder()}
+		x := k.Entry.SessionCall(w, httptest.NewRequest("POST", "/bedrock/model/local/invoke-with-response-stream", nil), wire.BedrockInvoke, "streaming")
+		tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "streaming", upstream: "invoke-with-response-stream"}
+		tr.answer(t.Context(), pin, []byte("{}"))
+
+		fact := x.Accounting.LastAttemptFact()
+		if w.Code != http.StatusOK || fact == nil || fact.Class != kernel.ClassProtocol || fact.UsageComplete {
+			t.Fatalf("status=%d fact=%+v, want 200 ClassProtocol incomplete", w.Code, fact)
+		}
+		if _, err := awsframe.ReadEvent(w.Body, 4096); err != nil {
+			t.Fatalf("read first chunk: %v", err)
+		}
+		exc, err := awsframe.ReadEvent(w.Body, 4096)
+		if err != nil {
+			t.Fatalf("expected trailing exception frame: %v", err)
+		}
+		if exc.Headers.Get(":message-type") != eventstream.StringValue("exception") ||
+			exc.Headers.Get(":exception-type") != eventstream.StringValue("internalServerException") {
+			t.Fatalf("unexpected exception headers: %+v", exc.Headers)
+		}
+	})
+
+	t.Run("non-Claude empty stream returns 502 InternalServerException", func(t *testing.T) {
+		t.Parallel()
+		k, pin := localProvider(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
+		})
+		pin.Model = "meta.llama3-70b-instruct-v1:0"
+		pin.Target.ProviderModel = pin.Model
+		w := deadlineRecorder{httptest.NewRecorder()}
+		x := k.Entry.SessionCall(w, httptest.NewRequest("POST", "/bedrock/model/local/invoke-with-response-stream", nil), wire.BedrockInvoke, "streaming")
+		tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "streaming", upstream: "invoke-with-response-stream"}
+		tr.answer(t.Context(), pin, []byte("{}"))
+
+		if w.Code != http.StatusBadGateway || w.Header().Get("X-Amzn-Errortype") != "InternalServerException" {
+			t.Fatalf("status=%d errortype=%q body=%q, want 502 InternalServerException", w.Code, w.Header().Get("X-Amzn-Errortype"), w.Body.String())
+		}
+	})
+
+	t.Run("non-Claude mid-frame truncation fails with ClassProtocol and trailing exception", func(t *testing.T) {
+		t.Parallel()
+		first := chunk(t, `{"contentBlockDelta":{"delta":{"text":"Hi"},"contentBlockIndex":0}}`)
+		second := chunk(t, `{"contentBlockDelta":{"delta":{"text":"!"},"contentBlockIndex":0}}`)
+		k, pin := localProvider(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
+			_, _ = w.Write(bytes.Join([][]byte{first, second[:8]}, nil))
+		})
+		pin.Model = "amazon.nova-pro-v1:0"
+		pin.Target.ProviderModel = pin.Model
+		w := deadlineRecorder{httptest.NewRecorder()}
+		x := k.Entry.SessionCall(w, httptest.NewRequest("POST", "/bedrock/model/local/invoke-with-response-stream", nil), wire.BedrockInvoke, "streaming")
+		tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "streaming", upstream: "invoke-with-response-stream"}
+		tr.answer(t.Context(), pin, []byte("{}"))
+
+		fact := x.Accounting.LastAttemptFact()
+		if w.Code != http.StatusOK || fact == nil || fact.Class != kernel.ClassProtocol || fact.UsageComplete {
+			t.Fatalf("status=%d fact=%+v, want 200 ClassProtocol incomplete", w.Code, fact)
+		}
+		if _, err := awsframe.ReadEvent(w.Body, 4096); err != nil {
+			t.Fatalf("read first chunk: %v", err)
+		}
+		exc, err := awsframe.ReadEvent(w.Body, 4096)
+		if err != nil {
+			t.Fatalf("expected trailing exception frame: %v", err)
+		}
+		if exc.Headers.Get(":message-type") != eventstream.StringValue("exception") ||
+			exc.Headers.Get(":exception-type") != eventstream.StringValue("internalServerException") {
+			t.Fatalf("unexpected exception headers: %+v", exc.Headers)
+		}
+	})
 }

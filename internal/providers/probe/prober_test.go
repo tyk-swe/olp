@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aws/smithy-go/eventstream"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 
@@ -290,6 +292,44 @@ func TestProberPreservesHeadersOnHTTPAndWebSocketRejections(t *testing.T) {
 		failure := Classify(err)
 		if failure.Reason != UpstreamRateLimit {
 			t.Fatalf("reason = %q, want %q (detail=%q)", failure.Reason, UpstreamRateLimit, failure.Detail)
+		}
+	})
+}
+
+func TestReadBedrockProbeStreamInvocationMetrics(t *testing.T) {
+	t.Parallel()
+	encodeChunk := func(nativeJSON string) []byte {
+		t.Helper()
+		payload, err := json.Marshal(map[string][]byte{"bytes": []byte(nativeJSON)})
+		if err != nil {
+			t.Fatalf("marshal chunk: %v", err)
+		}
+		msg := eventstream.Message{Payload: payload}
+		msg.Headers.Set(":message-type", eventstream.StringValue("event"))
+		msg.Headers.Set(":event-type", eventstream.StringValue("chunk"))
+		var buf bytes.Buffer
+		if err := eventstream.NewEncoder().Encode(&buf, msg); err != nil {
+			t.Fatalf("encode chunk: %v", err)
+		}
+		return buf.Bytes()
+	}
+
+	t.Run("accepts chunk carrying amazon-bedrock-invocationMetrics", func(t *testing.T) {
+		t.Parallel()
+		stream := bytes.Join([][]byte{
+			encodeChunk(`{"generation":"OK","stop_reason":null}`),
+			encodeChunk(`{"generation":"","stop_reason":"stop","amazon-bedrock-invocationMetrics":{"inputTokenCount":5,"outputTokenCount":2}}`),
+		}, nil)
+		if err := readBedrockProbeStream(stream, bodyLimit); err != nil {
+			t.Fatalf("readBedrockProbeStream returned error: %v", err)
+		}
+	})
+
+	t.Run("rejects stream without terminal event", func(t *testing.T) {
+		t.Parallel()
+		stream := encodeChunk(`{"generation":"OK","stop_reason":null}`)
+		if err := readBedrockProbeStream(stream, bodyLimit); err == nil {
+			t.Fatal("expected error when probe stream lacks terminal event")
 		}
 	})
 }

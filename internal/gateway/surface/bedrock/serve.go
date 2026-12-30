@@ -110,7 +110,8 @@ func (t turn) reserve(route *routing.Route) (context.Context, context.CancelFunc
 }
 
 func (t turn) answer(ctx context.Context, pin *kernel.Pin, body []byte) {
-	endpoint := strings.TrimRight(pin.Provider.Endpoint, "/") + "/model/" + url.PathEscape(pin.Provider.Connector().Model(pin.Model)) + "/" + t.upstream
+	model := pin.Provider.Connector().Model(pin.Model)
+	endpoint := strings.TrimRight(pin.Provider.Endpoint, "/") + "/model/" + url.PathEscape(model) + "/" + t.upstream
 	if _, err := t.kernel.Egress.ValidateEndpoint(endpoint); err != nil {
 		t.refuse(fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address is not permitted by egress policy."))
 		return
@@ -126,7 +127,7 @@ func (t turn) answer(ctx context.Context, pin *kernel.Pin, body []byte) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if t.mode == "streaming" {
-		t.surface.relayStream(ctx, t.w, t.x, resp)
+		t.surface.relayStream(ctx, t.w, t.x, resp, model)
 		return
 	}
 	result, err := resp.ReadBody(t.kernel.Entry.Config.MaxResponseBytes)
@@ -134,7 +135,7 @@ func (t turn) answer(ctx context.Context, pin *kernel.Pin, body []byte) {
 		t.refuse(fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read."))
 		return
 	}
-	if e := validateInvoke(resp.Exchange, pin.Provider.Connector().Model(pin.Model), result); e != nil {
+	if e := validateInvoke(resp.Exchange, model, result); e != nil {
 		t.refuse(e)
 		return
 	}
