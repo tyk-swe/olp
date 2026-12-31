@@ -14,12 +14,14 @@ import (
 	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
 
 const (
 	DeliveryTimeout          = 15 * time.Second
 	MaxCredentialBytes       = 65536
 	maxDeliveryResponseBytes = 65536
+	maxDeliveryRetryAfter    = 3600 * time.Second
 )
 
 type Record struct {
@@ -125,10 +127,38 @@ func (s *Sender) response(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
+		rejected, retryAfter := classifyHTTPStatus(response.StatusCode, response.Header.Get("Retry-After"), time.Now())
 		drain(response)
-		return nil, sendError("status", fmt.Errorf("destination answered %d", response.StatusCode))
+		return nil, &SendError{
+			Rejected:   rejected,
+			Code:       "status",
+			RetryAfter: retryAfter,
+			Err:        fmt.Errorf("destination answered %d", response.StatusCode),
+		}
 	}
 	return response, nil
+}
+
+func classifyHTTPStatus(status int, retryAfterHeader string, now time.Time) (bool, time.Duration) {
+	switch status {
+	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
+		return false, parseRetryAfter(retryAfterHeader, now)
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusRequestTimeout:
+		return false, 0
+	default:
+		if status >= 400 && status <= 499 {
+			return true, 0
+		}
+		return false, 0
+	}
+}
+
+func parseRetryAfter(value string, now time.Time) time.Duration {
+	delay := upstream.RetryAfter(value, now)
+	if delay <= 0 {
+		return 0
+	}
+	return min(delay, maxDeliveryRetryAfter)
 }
 
 func (s *Sender) do(req *http.Request) error {
