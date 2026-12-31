@@ -9,11 +9,9 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/projects/settings"
@@ -164,36 +162,13 @@ func aggregateReportSQL(level string) string {
 }
 
 func SetOrganizationBudget(ctx context.Context, tx pgx.Tx, id string, policy *authority.BudgetPolicy) (string, error) {
-	var current *authority.BudgetPolicy
-	if err := tx.QueryRow(ctx, "SELECT budget_policy FROM olp.organizations WHERE id=$1", id).Scan(&current); err != nil {
-		return "", err
-	}
-	if policy.Limited() {
-		if err := ledger.EnsureAggregateBudget(ctx, tx, "organization", id); err != nil {
-			return "", err
-		}
-	}
-	accountID := limits.AggregateBudgetID("organization", id)
-	hadTotal := current != nil && current.TotalCostLimit != nil
-	hasTotal := policy != nil && policy.TotalCostLimit != nil
-	if !hadTotal && hasTotal {
-		if err := ledger.AnchorAggregateTotal(ctx, tx, accountID, true); err != nil {
-			return "", err
-		}
-	} else if hadTotal && !hasTotal {
-		if err := ledger.AnchorAggregateTotal(ctx, tx, accountID, false); err != nil {
-			return "", err
-		}
-	}
-	encoded, err := json.Marshal(policy)
-	if err != nil {
-		return "", err
-	}
-	etag := ids.New()
-	if _, err := tx.Exec(ctx, "UPDATE olp.organizations SET budget_policy=NULLIF($2::jsonb,'null'::jsonb),etag=$3,updated_at=now() WHERE id=$1", id, encoded, etag); err != nil {
-		return "", err
-	}
-	return etag, nil
+	return settings.SetAggregateBudget(ctx, tx, "organization", id, policy,
+		"SELECT budget_policy FROM olp.organizations WHERE id=$1",
+		func(encoded []byte, etag string) error {
+			_, err := tx.Exec(ctx, "UPDATE olp.organizations SET budget_policy=NULLIF($2::jsonb,'null'::jsonb),etag=$3,updated_at=now() WHERE id=$1", id, encoded, etag)
+			return err
+		},
+	)
 }
 
 func budgetPlan(r *http.Request) access.WritePlan {
