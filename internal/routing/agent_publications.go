@@ -279,18 +279,38 @@ func (v *View) SelectPromptPublication(projectID, publicationID, revisionID, lab
 	return agent.CloneRevision(v.snapshot.AgentPublications[chosen.index]), true
 }
 
-func pickWeightedPromptTarget(publicationID, label string, targets []weightedPromptTarget, affinity []byte) weightedPromptTarget {
+// SelectWeightedPromptTarget deterministically picks one target revision from a
+// weighted prompt label split using weighted rendezvous hashing (Score) seeded
+// with affinity.
+func SelectWeightedPromptTarget(publicationID, label string, targets []agent.PromptLabelTarget, affinity []byte) (agent.PromptLabelTarget, bool) {
+	if len(targets) == 0 {
+		return agent.PromptLabelTarget{}, false
+	}
+	if len(targets) == 1 {
+		return targets[0], true
+	}
 	pubUUID := parseOrHashUUID(publicationID)
 	best := targets[0]
-	bestScore := Score(pubUUID, parseOrHashUUID(best.revisionID), int64(best.weight), "prompt_label", label, "", affinity)
+	bestScore := Score(pubUUID, parseOrHashUUID(best.RevisionID), int64(best.Weight), "prompt_label", label, "", affinity)
 	for _, candidate := range targets[1:] {
-		score := Score(pubUUID, parseOrHashUUID(candidate.revisionID), int64(candidate.weight), "prompt_label", label, "", affinity)
-		if score > bestScore || (score == bestScore && candidate.revisionID < best.revisionID) {
+		score := Score(pubUUID, parseOrHashUUID(candidate.RevisionID), int64(candidate.Weight), "prompt_label", label, "", affinity)
+		if score > bestScore || (score == bestScore && candidate.RevisionID < best.RevisionID) {
 			best = candidate
 			bestScore = score
 		}
 	}
-	return best
+	return best, true
+}
+
+func pickWeightedPromptTarget(publicationID, label string, targets []weightedPromptTarget, affinity []byte) weightedPromptTarget {
+	labelTargets := make([]agent.PromptLabelTarget, len(targets))
+	byID := make(map[string]weightedPromptTarget, len(targets))
+	for i, target := range targets {
+		labelTargets[i] = agent.PromptLabelTarget{RevisionID: target.revisionID, Weight: target.weight}
+		byID[target.revisionID] = target
+	}
+	chosen, _ := SelectWeightedPromptTarget(publicationID, label, labelTargets, affinity)
+	return byID[chosen.RevisionID]
 }
 
 func parseOrHashUUID(raw string) uuid.UUID {

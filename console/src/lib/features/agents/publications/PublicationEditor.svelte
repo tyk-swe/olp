@@ -4,6 +4,7 @@
   import type { Snippet } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
+  import CopyButton from '#lib/components/CopyButton.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import EntityName from '#lib/components/EntityName.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
@@ -39,6 +40,7 @@
     type RevisionSummary
   } from './publicationApi.js';
   import { formatRevisionHeading } from './revisionFormat.js';
+  import { buildPromptRenderCurl } from './renderCurl.js';
 
   let {
     kind,
@@ -114,6 +116,34 @@
       ? buildPlaygroundReplayHref(resolve('playground'), {
           prompt: current.id,
           revision: draft.revisionID || undefined
+        })
+      : ''
+  );
+  const hasPublishedRevision = $derived(Boolean(current && (current.revision_id || revisionList.length > 0)));
+  const renderTarget = $derived.by((): { revisionId?: string; label?: 'production' | 'staging' } => {
+    if (draft.revisionID) return { revisionId: draft.revisionID };
+    if (current?.labels?.production?.length) return { label: 'production' };
+    if (current?.labels?.staging?.length) return { label: 'staging' };
+    if (current?.revision_id) return { revisionId: current.revision_id };
+    if (revisionList[0]?.id) return { revisionId: revisionList[0].id };
+    return {};
+  });
+  const activePromptSchema = $derived(
+    inspected && inspected.id === draft.revisionID
+      ? inspected.definition.prompt?.variable_schema
+      : (draftPrompt?.variable_schema ?? current?.draft.prompt?.variable_schema)
+  );
+  const renderCurlSnippet = $derived(
+    kind === 'prompts' && current && hasPublishedRevision
+      ? buildPromptRenderCurl({
+          publicationId: current.id,
+          ...renderTarget,
+          format: 'canonical',
+          variableSchema: activePromptSchema,
+          origin:
+            typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
+              ? window.location.origin
+              : undefined
         })
       : ''
   );
@@ -454,6 +484,9 @@
         <NavIcon name="playground" size={15} />
         Open in Playground
       </a>
+    {/if}
+    {#if renderCurlSnippet}
+      <CopyButton value={renderCurlSnippet} label="Copy Render cURL" copiedLabel="Copied cURL" class="button" />
     {/if}
     <Button variant="quiet" disabled={busy} onclick={(event) => onAbandon(event.currentTarget)}>Close</Button>
   </div>

@@ -208,6 +208,86 @@ it('renders an Open in Playground link for prompt publications with prompt and r
   expect(link?.getAttribute('href')).toContain('playground?prompt=pub-1&revision=rev-20000000');
 });
 
+it('shows Copy Render cURL for published prompts and copies a render command with variable placeholders', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+
+  const status = createRawSnippet(() => ({ render: () => '<span>Active</span>' }));
+  const draft = $state(publicationDraft(publication));
+
+  const { target } = mountWithState(
+    PublicationEditor,
+    {
+      kind: 'prompts',
+      current: publication,
+      busy: false,
+      canPrice: false,
+      canManage: true,
+      canTrust: false,
+      unsaved: false,
+      inspected: null,
+      status,
+      projects: [{ id: 'proj-1', name: 'Core' }],
+      servers: [],
+      draft,
+      onWrite: vi.fn(),
+      onAbandon: vi.fn(),
+      onChooseServer: vi.fn(),
+      onSavePricing: vi.fn(),
+      onAddTool: vi.fn(),
+      onInspect: vi.fn()
+    },
+    { attach: true }
+  );
+
+  const copyBtn = findButton(target, 'Copy Render cURL');
+  expect(copyBtn).toBeTruthy();
+  copyBtn?.click();
+
+  await eventually(() => expect(writeText).toHaveBeenCalledTimes(1));
+  const copied = writeText.mock.calls[0][0] as string;
+  expect(copied).toContain('/api/v1/prompts/pub-1/render');
+  expect(copied).toContain('"revision": "rev-20000000"');
+  expect(copied).toContain('"format": "canonical"');
+  expect(copied).toContain('"name": "<name>"');
+  expect(copied).toContain('"team": "<team>"');
+});
+
+it('hides Copy Render cURL when a prompt has no published revision', async () => {
+  vi.mocked(listRevisions).mockResolvedValueOnce([]);
+  const unpublished: Publication = { ...publication, revision_id: null };
+  const status = createRawSnippet(() => ({ render: () => '<span>Draft</span>' }));
+  const draft = $state(publicationDraft(unpublished));
+
+  const { target } = mountWithState(
+    PublicationEditor,
+    {
+      kind: 'prompts',
+      current: unpublished,
+      busy: false,
+      canPrice: false,
+      canManage: true,
+      canTrust: false,
+      unsaved: false,
+      inspected: null,
+      status,
+      projects: [{ id: 'proj-1', name: 'Core' }],
+      servers: [],
+      draft,
+      onWrite: vi.fn(),
+      onAbandon: vi.fn(),
+      onChooseServer: vi.fn(),
+      onSavePricing: vi.fn(),
+      onAddTool: vi.fn(),
+      onInspect: vi.fn()
+    },
+    { attach: true }
+  );
+
+  await eventually(() => expect(target.textContent).toContain('No published revisions yet'));
+  expect(findButton(target, 'Copy Render cURL')).toBeUndefined();
+});
+
 it('renders revision history with badges and confirms moving production label to another revision', async () => {
   const onWrite = vi.fn();
   const status = createRawSnippet(() => ({ render: () => '<span>Active</span>' }));
