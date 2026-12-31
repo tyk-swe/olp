@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -402,10 +403,8 @@ func TestRenderPromptErrorCases(t *testing.T) {
 		if !errors.As(err, &prob) {
 			t.Fatalf("expected *problem.Problem, got %T: %v", err, err)
 		}
-		for _, s := range wantStatuses {
-			if prob.Status == s {
-				return
-			}
+		if slices.Contains(wantStatuses, prob.Status) {
+			return
 		}
 		t.Fatalf("got status %d (%s: %s), want one of %v", prob.Status, prob.Code, prob.Detail, wantStatuses)
 	}
