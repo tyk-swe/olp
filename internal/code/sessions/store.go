@@ -277,7 +277,7 @@ func resolveAdmitOperation(ctx context.Context, tx pgx.Tx, referenced Admission,
 	}
 	in := referenced.withOperation(selected)
 	if selected.Model != referenced.Operation.Model {
-		if err := codeAuthority(ctx, tx, in, authority); err != nil {
+		if err := codeAuthorityCheck(ctx, tx, in, authority, codeInference); err != nil {
 			return nil, in, err
 		}
 	}

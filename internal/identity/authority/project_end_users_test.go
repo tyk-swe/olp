@@ -2,6 +2,7 @@ package authority_test
 
 import (
 	"fmt"
+	"maps"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/identity/authority"
@@ -187,5 +188,181 @@ func TestProjectEndUsersSupportTotalCostLimit(t *testing.T) {
 	}, false)
 	if err != nil || !entry.HasLimits || entry.Limits.TotalCostLimit == nil || entry.Limits.BudgetDuration == nil {
 		t.Fatalf("custom end-user budget: %+v, %v", entry, err)
+	}
+}
+
+func TestScopedProjectEndUsersAndEqualForDigest(t *testing.T) {
+	authKey := secrets.NewAuthKey([]byte("0123456789abcdef0123456789abcdef"), "inst-1")
+	projectID := "11111111-2222-3333-4444-555555555555"
+
+	// Inactive scoped registry returns nil.
+	if got := authority.NewScopedProjectEndUsers(false, "", nil); got != nil {
+		t.Fatalf("inactive scoped registry = %v, want nil", got)
+	}
+
+	// Active scoped registry with no matching entry preserves HasEndUserPolicy and EndUserRequired.
+	activeEmpty := authority.NewScopedProjectEndUsers(true, "", nil)
+	if activeEmpty == nil || !activeEmpty.Active() || activeEmpty.Len() != 0 {
+		t.Fatalf("activeEmpty = %+v, want active with len 0", activeEmpty)
+	}
+	authActiveEmpty := authority.Authority{
+		ID:              "key-1",
+		LookupID:        "lookup-1",
+		ProjectID:       &projectID,
+		ProjectEndUsers: activeEmpty,
+		ProjectEndUserPolicy: &authority.EndUserPolicy{
+			Defaults: authority.AdmissionLimits{RequestsPerMinute: new(int64(30))},
+		},
+	}
+	if !authActiveEmpty.HasEndUserPolicy() {
+		t.Fatal("HasEndUserPolicy() = false for active empty scoped registry, want true")
+	}
+	activeEmptyLimits := authActiveEmpty.LimitsFor("chat")
+	if got := activeEmptyLimits.EndUser(); got != authority.EndUserRequired {
+		t.Fatalf("unidentified status = %v, want EndUserRequired", got)
+	}
+	if authActiveEmpty.AllowsEndUser("") {
+		t.Fatal("AllowsEndUser(\"\") = true when scoped registry is active, want false")
+	}
+	unregisteredDigest := secrets.DigestEndUser(authKey, &projectID, "unregistered_user")
+	unregisteredAuth := authActiveEmpty.WithRequestContext(nil, unregisteredDigest)
+	if !unregisteredAuth.AllowsEndUser(unregisteredDigest) {
+		t.Fatal("AllowsEndUser(unregistered) = false, want true")
+	}
+	unregisteredLimits := unregisteredAuth.LimitsFor("chat")
+	if got := unregisteredLimits.Policy(authority.ProjectUser).RequestsPerMinute; got == nil || *got != 30 {
+		t.Fatalf("unregistered fallback rpm = %v, want 30", got)
+	}
+
+	// Build a 5,000-entry cached registry and compare against a single-entry scoped registry.
+	templates := authority.LimitTemplates{
+		"pro": {RequestsPerMinute: new(int64(120)), MonthlyCostLimit: new("250.00")},
+	}
+	proTier := "pro"
+	proEntry, err := authority.CompileProjectEndUserEntry(templates, &proTier, authority.AdmissionLimits{}, false)
+	if err != nil {
+		t.Fatalf("compile pro entry: %v", err)
+	}
+	customEntry, err := authority.CompileProjectEndUserEntry(templates, nil, authority.AdmissionLimits{RequestsPerMinute: new(int64(45))}, false)
+	if err != nil {
+		t.Fatalf("compile custom entry: %v", err)
+	}
+	blockedEntry, err := authority.CompileProjectEndUserEntry(templates, &proTier, authority.AdmissionLimits{}, true)
+	if err != nil {
+		t.Fatalf("compile blocked entry: %v", err)
+	}
+
+	entries := make(map[string]authority.ProjectEndUserEntry, 5000)
+	var targetDigest, otherDigest string
+	for i := range 5000 {
+		digest := secrets.DigestEndUser(authKey, &projectID, fmt.Sprintf("user_%05d", i))
+		entries[digest] = proEntry
+		if i == 42 {
+			targetDigest = digest
+		}
+		if i == 99 {
+			otherDigest = digest
+		}
+	}
+	cachedFull := authority.NewProjectEndUsers(entries)
+	scopedMatch := authority.NewScopedProjectEndUsers(true, targetDigest, &proEntry)
+
+	// Full Equal still detects map size difference (preserves existing behavior outside Code Mode).
+	if cachedFull.Equal(scopedMatch) {
+		t.Fatal("Equal() = true for 5000-entry vs 1-entry registry, want false")
+	}
+	// EqualForDigest matches in O(1) time.
+	if !cachedFull.EqualForDigest(scopedMatch, targetDigest) {
+		t.Fatal("EqualForDigest(matching) = false, want true")
+	}
+	// Unregistered digest against active empty scoped registry matches.
+	if !cachedFull.EqualForDigest(activeEmpty, unregisteredDigest) {
+		t.Fatal("EqualForDigest(unregistered) = false, want true")
+	}
+	// Unrelated end-user change does not invalidate targetDigest.
+	entriesModifiedOther := maps.Clone(entries)
+	entriesModifiedOther[otherDigest] = blockedEntry
+	cachedOtherChanged := authority.NewProjectEndUsers(entriesModifiedOther)
+	if !cachedOtherChanged.EqualForDigest(scopedMatch, targetDigest) {
+		t.Fatal("EqualForDigest should ignore unrelated end-user changes")
+	}
+	// Active digest block or limit change is detected.
+	scopedBlocked := authority.NewScopedProjectEndUsers(true, targetDigest, &blockedEntry)
+	if cachedFull.EqualForDigest(scopedBlocked, targetDigest) {
+		t.Fatal("EqualForDigest should detect active digest block change")
+	}
+	scopedCustom := authority.NewScopedProjectEndUsers(true, targetDigest, &customEntry)
+	if cachedFull.EqualForDigest(scopedCustom, targetDigest) {
+		t.Fatal("EqualForDigest should detect active digest limit change")
+	}
+	// Removal of active digest while registry stays active is detected.
+	if cachedFull.EqualForDigest(activeEmpty, targetDigest) {
+		t.Fatal("EqualForDigest should detect removal of active digest")
+	}
+	// Activity transition (nil -> active empty) is detected even for empty digest.
+	var inactive *authority.ProjectEndUsers
+	if inactive.EqualForDigest(activeEmpty, "") {
+		t.Fatal("EqualForDigest should detect inactive -> active transition for empty digest")
+	}
+	if !inactive.EqualForDigest(nil, "") {
+		t.Fatal("EqualForDigest(nil, nil) = false, want true")
+	}
+	// Scoped blocked entry blocks the target digest.
+	blockedAuth := authority.Authority{
+		ID:              "key-1",
+		LookupID:        "lookup-1",
+		ProjectID:       &projectID,
+		ProjectEndUsers: scopedBlocked,
+	}.WithRequestContext(nil, targetDigest)
+	blockedLimits := blockedAuth.LimitsFor("chat")
+	if blockedAuth.AllowsEndUser(targetDigest) || blockedLimits.EndUser() != authority.EndUserBlocked {
+		t.Fatal("scoped blocked entry must block target digest")
+	}
+}
+
+func BenchmarkProjectEndUsersReconcile(b *testing.B) {
+	authKey := secrets.NewAuthKey([]byte("0123456789abcdef0123456789abcdef"), "inst-1")
+	projectID := "11111111-2222-3333-4444-555555555555"
+	templates := authority.LimitTemplates{
+		"pro": {RequestsPerMinute: new(int64(120)), MonthlyCostLimit: new("250.00")},
+	}
+	proTier := "pro"
+	proEntry, err := authority.CompileProjectEndUserEntry(templates, &proTier, authority.AdmissionLimits{}, false)
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	for _, count := range []int{10, 500, 5000} {
+		entriesA := make(map[string]authority.ProjectEndUserEntry, count)
+		entriesB := make(map[string]authority.ProjectEndUserEntry, count)
+		var targetDigest string
+		for i := range count {
+			digest := secrets.DigestEndUser(authKey, &projectID, fmt.Sprintf("bench_user_%05d", i))
+			entriesA[digest] = proEntry
+			entriesB[digest] = proEntry
+			if i == count/2 {
+				targetDigest = digest
+			}
+		}
+		cached := authority.NewProjectEndUsers(entriesA)
+		freshFull := authority.NewProjectEndUsers(entriesB)
+		freshScoped := authority.NewScopedProjectEndUsers(true, targetDigest, &proEntry)
+
+		b.Run(fmt.Sprintf("FullEqual/%d", count), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if !cached.Equal(freshFull) {
+					b.Fatal("expected equal")
+				}
+			}
+		})
+		b.Run(fmt.Sprintf("EqualForDigest/%d", count), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if !cached.EqualForDigest(freshScoped, targetDigest) {
+					b.Fatal("expected equal")
+				}
+			}
+		})
 	}
 }
