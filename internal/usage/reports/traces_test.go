@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/management"
 )
 
@@ -22,8 +23,14 @@ func TestTraceAndSessionOpenAPIContracts(t *testing.T) {
 
 	assertStructMatchesSchema(t, doc.Components.Schemas, "TraceSpanItem", reflect.TypeFor[TraceSpanItem]())
 	assertStructMatchesSchema(t, doc.Components.Schemas, "TraceTotals", reflect.TypeFor[TraceTotals]())
+	assertStructMatchesSchema(t, doc.Components.Schemas, "TraceListItem", reflect.TypeFor[TraceListItem]())
 	assertStructMatchesSchema(t, doc.Components.Schemas, "TraceResponse", reflect.TypeFor[TraceResponse]())
 	assertStructMatchesSchema(t, doc.Components.Schemas, "SessionSummaryResponse", reflect.TypeFor[SessionSummary]())
+	for _, listSchema := range []string{"TraceListResponse", "RequestSessionListResponse"} {
+		if _, ok := doc.Components.Schemas[listSchema]; !ok {
+			t.Fatalf("missing schema %s in management.json", listSchema)
+		}
+	}
 }
 
 func TestNormalizeTraceLimits(t *testing.T) {
@@ -127,5 +134,110 @@ func TestReadTraceAndSessionValidation(t *testing.T) {
 		if p.Status != 400 || p.Code != "invalid_filter" {
 			t.Fatalf("problem = %d %s, want 400 invalid_filter", p.Status, p.Code)
 		}
+	}
+}
+
+func TestBoundedCollectionFiltersDefaultsWindow(t *testing.T) {
+	now := time.Date(2026, 5, 2, 12, 0, 0, 0, time.UTC)
+
+	unbounded := boundedCollectionFilters(RequestFilters{}, now)
+	if unbounded.StartedAfter == nil || !unbounded.StartedAfter.Equal(now.Add(-DefaultCollectionWindow)) {
+		t.Fatalf("default StartedAfter = %v, want %v", unbounded.StartedAfter, now.Add(-DefaultCollectionWindow))
+	}
+
+	before := time.Date(2026, 5, 1, 8, 0, 0, 0, time.UTC)
+	beforeOnly := boundedCollectionFilters(RequestFilters{StartedBefore: &before}, now)
+	if beforeOnly.StartedAfter == nil || !beforeOnly.StartedAfter.Equal(before.Add(-DefaultCollectionWindow)) {
+		t.Fatalf("before-anchored StartedAfter = %v, want %v", beforeOnly.StartedAfter, before.Add(-DefaultCollectionWindow))
+	}
+
+	explicitAfter := time.Date(2026, 4, 20, 0, 0, 0, 0, time.UTC)
+	explicit := boundedCollectionFilters(RequestFilters{StartedAfter: &explicitAfter}, now)
+	if explicit.StartedAfter == nil || !explicit.StartedAfter.Equal(explicitAfter) {
+		t.Fatalf("explicit StartedAfter = %v, want %v", explicit.StartedAfter, explicitAfter)
+	}
+}
+
+func TestBuildListTracesQueryScopingAndJoins(t *testing.T) {
+	now := time.Date(2026, 5, 2, 12, 0, 0, 0, time.UTC)
+	projA := "11111111-1111-1111-1111-111111111111"
+	errorsClass := "errors"
+	route := "support-agent"
+	cursorAt := now.Add(-5 * time.Minute)
+	cursor := &usage.Cursor{At: cursorAt, ID: "0123456789abcdef0123456789abcdef"}
+
+	// Errors-only filter uses FULL OUTER JOIN and filters combined error_count > 0.
+	errQ := buildListTracesQuery(RequestFilters{
+		Projects:    OnlyProjects(projA),
+		ProjectID:   &projA,
+		StatusClass: &errorsClass,
+	}, cursor, 25, now)
+	errSQL := errQ.sql()
+	if !strings.Contains(errSQL, "FULL OUTER JOIN span_agg") {
+		t.Fatalf("expected FULL OUTER JOIN for errors-only query: %s", errSQL)
+	}
+	if !strings.Contains(errSQL, "AND error_count > 0") {
+		t.Fatalf("expected error_count > 0 predicate: %s", errSQL)
+	}
+	if !strings.Contains(errSQL, "s.project_id = ANY(") || !strings.Contains(errSQL, "r.api_key_id IN (SELECT id FROM olp.api_keys") {
+		t.Fatalf("expected project scope on both requests and spans: %s", errSQL)
+	}
+	if !strings.Contains(errSQL, "(latest_activity_at, trace_id_hex) < (") {
+		t.Fatalf("expected cursor predicate: %s", errSQL)
+	}
+
+	// Route filter is request-only and switches to LEFT JOIN with correlated span_agg.
+	routeQ := buildListTracesQuery(RequestFilters{
+		Projects: AllProjects(),
+		Route:    &route,
+	}, nil, 50, now)
+	routeSQL := routeQ.sql()
+	if !strings.Contains(routeSQL, "LEFT JOIN span_agg") {
+		t.Fatalf("expected LEFT JOIN for route-filtered query: %s", routeSQL)
+	}
+	if !strings.Contains(routeSQL, "s.trace_id IN (SELECT trace_id FROM req_agg)") {
+		t.Fatalf("expected correlated span filter for route-filtered query: %s", routeSQL)
+	}
+}
+
+func TestBuildListSessionsQueryScopingAndCursor(t *testing.T) {
+	now := time.Date(2026, 5, 2, 12, 0, 0, 0, time.UTC)
+	projA := "11111111-1111-1111-1111-111111111111"
+	cursor := &usage.Cursor{At: now.Add(-10 * time.Minute), ID: "chat-sess-99"}
+
+	q := buildListSessionsQuery(RequestFilters{
+		Projects:  OnlyProjects(projA),
+		ProjectID: &projA,
+	}, cursor, 20, now)
+	sql := q.sql()
+	for _, want := range []string{
+		"r.attribution ? 'session'",
+		"NULLIF(r.attribution->>'session', '') IS NOT NULL",
+		"GROUP BY r.attribution->>'session'",
+		"(last_completed_at, session_id) < (",
+		"ORDER BY last_completed_at DESC, session_id DESC",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Fatalf("ListSessions SQL missing %q:\n%s", want, sql)
+		}
+	}
+}
+
+func TestListTracesAndSessionsRejectInvalidRanges(t *testing.T) {
+	now := time.Date(2026, 5, 2, 12, 0, 0, 0, time.UTC)
+	after := now
+	before := now.Add(-time.Hour)
+	bad := RequestFilters{StartedAfter: &after, StartedBefore: &before}
+
+	if _, _, err := ListTraces(t.Context(), nil, bad, nil, 50, now); err == nil {
+		t.Fatal("expected invalid_range error from ListTraces")
+	} else if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_range" {
+		t.Fatalf("ListTraces problem = %d %s, want 400 invalid_range", p.Status, p.Code)
+	}
+
+	if _, _, err := ListSessions(t.Context(), nil, bad, nil, 50, now); err == nil {
+		t.Fatal("expected invalid_range error from ListSessions")
+	} else if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_range" {
+		t.Fatalf("ListSessions problem = %d %s, want 400 invalid_range", p.Status, p.Code)
 	}
 }

@@ -374,3 +374,119 @@ it('isolates concurrent CSV and JSONL export errors, clears them on applied filt
     revokeUrl.mockRestore();
   }
 });
+
+it('renders Requests, Traces, and Sessions tabs preserving shared filters and loads grouped traces and sessions', async () => {
+  const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+  let tracesQuery = '';
+  let sessionsQuery = '';
+
+  serve(
+    routes({
+      'GET /api/v1/auth/capabilities': () => json(capabilities),
+      'GET /api/v1/requests': () => json({ items: [], next_cursor: null }),
+      'GET /api/v1/traces': ({ url }) => {
+        tracesQuery = new URL(url, 'http://localhost').search;
+        return json({
+          items: [
+            {
+              trace_id: traceId,
+              latest_activity_at: '2026-05-01T12:05:00Z',
+              first_started_at: '2026-05-01T12:04:57Z',
+              primary_route: 'support-agent',
+              primary_operation: 'generation',
+              request_count: 3,
+              span_count: 6,
+              error_count: 1,
+              total_duration_ms: 2410,
+              input_tokens: 4820,
+              output_tokens: 1190,
+              cached_input_tokens: 0,
+              estimated_cost: '0.0184',
+              charge: '0.0184',
+              currency: 'USD',
+              unpriced: false
+            }
+          ],
+          next_cursor: null
+        });
+      },
+      'GET /api/v1/requests/sessions': ({ url }) => {
+        sessionsQuery = new URL(url, 'http://localhost').search;
+        return json({
+          items: [
+            {
+              session_id: 'chat-session-42',
+              request_count: 4,
+              error_count: 0,
+              total_latency_ms: 3200,
+              avg_latency_ms: 800,
+              max_latency_ms: 1100,
+              wall_duration_ms: 12000,
+              first_started_at: '2026-05-01T12:00:00Z',
+              last_completed_at: '2026-05-01T12:00:12Z',
+              input_tokens: 1500,
+              output_tokens: 450,
+              cached_input_tokens: 200,
+              cache_write_input_tokens: 0,
+              estimated_cost: '0.0095',
+              charge: '0.0095',
+              currency: 'USD',
+              unpriced_count: 0
+            }
+          ],
+          next_cursor: null
+        });
+      }
+    }),
+    ['read', 'usage']
+  );
+
+  // Traces tab with shared status_class=errors filter.
+  mockPage.url = new URL('http://console.test/requests?view=traces&status_class=errors');
+  onTestFinished(() => {
+    mockPage.url = new URL('http://console.test/requests');
+  });
+
+  const tracesState = $state(requestUrl.state(mockPage.url.searchParams));
+  const tracesView = mountWithState(RequestsPage, { listState: tracesState }, { attach: true });
+
+  await eventually(() => {
+    expect(tracesView.target.textContent).toContain('support-agent');
+    expect(tracesView.target.textContent).toContain('6 spans · 3 reqs');
+    expect(tracesView.target.textContent).toContain('1 error');
+  });
+
+  expect(tracesQuery).toContain('status_class=errors');
+  expect(tracesQuery).not.toContain('view=');
+
+  const navLinks = Array.from(
+    tracesView.target.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Request explorer views"] a')
+  );
+  expect(navLinks.map((a) => a.textContent?.trim())).toEqual(['Requests', 'Traces', 'Sessions']);
+  expect(navLinks[0].getAttribute('href')).toBe('/requests?status_class=errors');
+  expect(navLinks[1].getAttribute('aria-current')).toBe('page');
+  expect(navLinks[2].getAttribute('href')).toBe('/requests?view=sessions&status_class=errors');
+
+  const waterfallLink = tracesView.target.querySelector<HTMLAnchorElement>(`a[href="/traces/${traceId}"]`);
+  expect(waterfallLink).not.toBeNull();
+  await tracesView.unmount();
+
+  // Sessions tab with shared route filter.
+  mockPage.url = new URL('http://console.test/requests?view=sessions&route=support-agent');
+  const sessionsState = $state(requestUrl.state(mockPage.url.searchParams));
+  const sessionsView = mountWithState(RequestsPage, { listState: sessionsState }, { attach: true });
+
+  await eventually(() => {
+    expect(sessionsView.target.textContent).toContain('chat-session-42');
+    expect(sessionsView.target.textContent).toContain('1 session on this page');
+  });
+
+  expect(sessionsQuery).toContain('route=support-agent');
+  expect(sessionsQuery).not.toContain('view=');
+
+  const sessionLink = sessionsView.target.querySelector<HTMLAnchorElement>(
+    'a[href="/requests?session_id=chat-session-42"]'
+  );
+  expect(sessionLink).not.toBeNull();
+  await sessionsView.unmount();
+});

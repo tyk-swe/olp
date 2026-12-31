@@ -648,3 +648,78 @@ func TestRequestFiltersGuardrailValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestListTracesAndRequestSessionsValidation(t *testing.T) {
+	api := &API{}
+	projectA := "11111111-1111-1111-1111-111111111111"
+	projectB := "22222222-2222-2222-2222-222222222222"
+	scoped := authz.Principal{
+		Projects: map[string]string{projectA: authz.RoleViewer},
+	}
+	global := authz.Principal{AllProjects: true}
+
+	// Unauthorized project_id returns 404.
+	for _, tc := range []struct {
+		name string
+		fn   func(*http.Request, authz.Principal) (any, error)
+		path string
+	}{
+		{"traces", func(r *http.Request, p authz.Principal) (any, error) { return api.listTraces(r, p) }, "/api/v1/traces?project_id=" + projectB},
+		{"sessions", func(r *http.Request, p authz.Principal) (any, error) { return api.listRequestSessions(r, p) }, "/api/v1/requests/sessions?project_id=" + projectB},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		_, err := tc.fn(req, scoped)
+		if p := usageProblem(t, err); p.Status != http.StatusNotFound {
+			t.Fatalf("%s unauthorized project_id gave %d %s, want 404", tc.name, p.Status, p.Code)
+		}
+	}
+
+	// Malformed cursor returns 400 invalid_cursor.
+	badTraceCursorReq := httptest.NewRequest(http.MethodGet, "/api/v1/traces?cursor=not-a-cursor", nil)
+	if _, err := api.listTraces(badTraceCursorReq, global); err == nil {
+		t.Fatal("expected error for malformed trace cursor")
+	} else if p := usageProblem(t, err); p.Status != http.StatusBadRequest || p.Code != "invalid_cursor" {
+		t.Fatalf("bad trace cursor gave %d %s, want 400 invalid_cursor", p.Status, p.Code)
+	}
+
+	// Non-hex trace cursor ID returns 400 invalid_cursor.
+	nonHexCursor := usage.EncodeStringCursor(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), "not-a-32-char-hex-trace-id")
+	badHexCursorReq := httptest.NewRequest(http.MethodGet, "/api/v1/traces?cursor="+url.QueryEscape(nonHexCursor), nil)
+	if _, err := api.listTraces(badHexCursorReq, global); err == nil {
+		t.Fatal("expected error for non-hex trace cursor")
+	} else if p := usageProblem(t, err); p.Status != http.StatusBadRequest || p.Code != "invalid_cursor" {
+		t.Fatalf("non-hex trace cursor gave %d %s, want 400 invalid_cursor", p.Status, p.Code)
+	}
+
+	badSessionCursorReq := httptest.NewRequest(http.MethodGet, "/api/v1/requests/sessions?cursor=not-a-cursor", nil)
+	if _, err := api.listRequestSessions(badSessionCursorReq, global); err == nil {
+		t.Fatal("expected error for malformed session cursor")
+	} else if p := usageProblem(t, err); p.Status != http.StatusBadRequest || p.Code != "invalid_cursor" {
+		t.Fatalf("bad session cursor gave %d %s, want 400 invalid_cursor", p.Status, p.Code)
+	}
+
+	// Invalid time range returns 400 invalid_range.
+	badRange := "started_after=2026-05-02T00:00:00Z&started_before=2026-05-01T00:00:00Z"
+	if _, err := api.listTraces(httptest.NewRequest(http.MethodGet, "/api/v1/traces?"+badRange, nil), global); err == nil {
+		t.Fatal("expected error for invalid trace range")
+	} else if p := usageProblem(t, err); p.Status != http.StatusBadRequest || p.Code != "invalid_range" {
+		t.Fatalf("bad trace range gave %d %s, want 400 invalid_range", p.Status, p.Code)
+	}
+	if _, err := api.listRequestSessions(httptest.NewRequest(http.MethodGet, "/api/v1/requests/sessions?"+badRange, nil), global); err == nil {
+		t.Fatal("expected error for invalid session range")
+	} else if p := usageProblem(t, err); p.Status != http.StatusBadRequest || p.Code != "invalid_range" {
+		t.Fatalf("bad session range gave %d %s, want 400 invalid_range", p.Status, p.Code)
+	}
+
+	// Valid string and trace cursors round-trip.
+	at := time.Date(2026, 5, 1, 12, 30, 0, 123456000, time.UTC)
+	traceHex := "0123456789abcdef0123456789abcdef"
+	tc, err := param.TraceCursor(url.Values{"cursor": {usage.EncodeStringCursor(at, traceHex)}})
+	if err != nil || tc == nil || !tc.At.Equal(at) || tc.ID != traceHex {
+		t.Fatalf("TraceCursor = %+v, %v", tc, err)
+	}
+	sc, err := param.StringCursor(url.Values{"cursor": {usage.EncodeStringCursor(at, "chat-session-42")}})
+	if err != nil || sc == nil || !sc.At.Equal(at) || sc.ID != "chat-session-42" {
+		t.Fatalf("StringCursor = %+v, %v", sc, err)
+	}
+}

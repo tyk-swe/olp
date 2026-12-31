@@ -16,6 +16,8 @@ import { customFilteredUrlList } from '#lib/listing/filteredUrlList.svelte.js';
 import { buildFilterQuery, readForm, querySearch, timeRangeProblem, UUID } from '#lib/listing/filters.js';
 import type { FilteredListState } from '#lib/listing/pagination.js';
 
+export const REQUEST_VIEWS = ['requests', 'traces', 'sessions'] as const;
+export type RequestView = (typeof REQUEST_VIEWS)[number];
 export const STATUS_CLASSES = ['errors', '4xx', '5xx', '2xx'] as const;
 export type StatusClass = (typeof STATUS_CLASSES)[number];
 export const CACHE_RESULTS = ['any_hit', 'hit', 'semantic-hit', 'miss', 'bypass'] as const;
@@ -35,9 +37,16 @@ export type GuardrailOutcomeFilter = (typeof GUARDRAIL_OUTCOMES)[number];
 export const GUARDRAIL_ID = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/;
 export const TRACE_ID = /^[0-9a-f]{32}$/i;
 
-export type RequestQuery = Omit<RequestFilters, 'cursor'>;
+export type RequestQuery = Omit<RequestFilters, 'cursor'> & { view?: RequestView };
+
+export function apiRequestFilters(query: RequestQuery): Omit<RequestFilters, 'cursor'> {
+  const filters: RequestQuery = { ...query };
+  delete filters.view;
+  return filters;
+}
 
 const scalarParams = {
+  view: 'view',
   route: 'route',
   providerId: 'provider_id',
   model: 'model',
@@ -82,6 +91,8 @@ export function requestFilters(state: RequestForm, applied?: RequestQuery): Requ
     timeFields,
     applied
   });
+  const view = state.view.trim().toLowerCase();
+  query.view = view === 'traces' || view === 'sessions' ? view : undefined;
   const code = state.statusCode.trim();
   query.status_code = code ? Number(code) : undefined;
   const statusClass = state.statusClass.trim().toLowerCase();
@@ -143,6 +154,8 @@ export function requestFilters(state: RequestForm, applied?: RequestQuery): Requ
 }
 
 export function requestProblem(form: RequestForm, fromUrl = false, applied?: RequestQuery): string | null {
+  const view = form.view.trim().toLowerCase();
+  if (view && !(REQUEST_VIEWS as readonly string[]).includes(view)) return `Unknown view: ${form.view}`;
   const activeRows = form.attributions.filter((row) => row.key.trim() || row.value.trim());
   if (activeRows.length > 0) {
     const attrErr = attributionRowsProblem(activeRows, form.attributionMatch, form.sessionId);
