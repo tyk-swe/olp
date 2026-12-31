@@ -121,6 +121,7 @@ export const providerKeys = {
   filteredPage: (cursor: string | undefined, applied: string) => [...page(cursor), applied] as const,
   detail: (id: string) => [...root, 'detail', id] as const,
   kinds: () => [...root, 'kinds'] as const,
+  kindCapabilities: (kind: ProviderKind) => [...root, 'kinds', kind, 'capabilities'] as const,
   profiles: () => ['provider-profiles'] as const,
   credentials: (id: string) => [...root, 'credentials', id] as const,
   modelCatalog,

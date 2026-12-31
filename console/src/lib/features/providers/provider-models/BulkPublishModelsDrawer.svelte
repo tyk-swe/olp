@@ -1,16 +1,16 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { useQueryClient } from '@tanstack/svelte-query';
+  import { createQueries, useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import FormDialog from '#lib/components/FormDialog.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { getProvider, type ProviderModelInventory } from '#lib/domain/providers/api.js';
+  import { providerQueries, type ProviderModelInventory } from '#lib/domain/providers/api.js';
   import { catalogKeys, routeKeys } from '#lib/domain/routes/api.js';
   import { overviewKeys } from '#lib/features/overview/api.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { useMutationIntent, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import { errorMessage } from '#lib/management/http.js';
   import BulkRoutePublishPanel from '#lib/features/routes/BulkRoutePublishPanel.svelte';
   import {
     createRoutesBatch,
@@ -33,13 +33,9 @@
   }: { entries: ProviderModelInventory[]; onClose: () => void; onPublished: () => void } = $props();
 
   const queryClient = useQueryClient();
-  const loadAction = useAction();
   const publishAction = useAction();
   const intent = useMutationIntent();
   const capture = usePrincipalLifetime(() => onClose());
-
-  let projectByProvider = $state.raw<Record<string, string | null>>({});
-  let loaded = $state(false);
 
   const DEFAULT_SLUG_FORMAT: SlugFormat = 'provider_prefix';
   const DEFAULT_CONFLICT_POLICY: BatchRouteConflictPolicy = 'skip_existing';
@@ -48,7 +44,22 @@
   let conflictPolicy = $state<BatchRouteConflictPolicy>(DEFAULT_CONFLICT_POLICY);
   let customSlugs = $state<Record<string, string>>({});
 
-  const distinctProviders = $derived(new Set(entries.map((entry) => entry.provider_id)));
+  const distinctProviderIds = $derived([...new Set(entries.map((entry) => entry.provider_id))]);
+  const providerDetailQueries = createQueries(() => ({
+    queries: distinctProviderIds.map((id) => ({ ...providerQueries.detail(id), notifyOnChangeProps: 'all' as const }))
+  }));
+
+  const projectByProvider = $derived<Record<string, string | null>>(
+    Object.fromEntries(
+      providerDetailQueries.flatMap((query) =>
+        query.data ? [[query.data.id, query.data.project_id ?? null] as const] : []
+      )
+    )
+  );
+  const loaded = $derived(providerDetailQueries.every((query) => query.isSuccess));
+  const loadingProviders = $derived(providerDetailQueries.some((query) => query.isPending || query.isFetching));
+  const failedQuery = $derived(providerDetailQueries.find((query) => query.isError));
+  const loadError = $derived(failedQuery ? errorMessage(failedQuery.error) : '');
 
   const candidates = $derived<BulkPublishCandidate[]>(
     entries.map((entry) => ({
@@ -77,7 +88,7 @@
   const bulkEntries = $derived(candidates.map((candidate) => ({ id: candidate.id, slug: slugs[candidate.id] ?? '' })));
   const errors = $derived(validateBulkSlugs(bulkEntries));
   const valid = $derived(candidates.length > 0 && Object.keys(errors).length === 0);
-  const busy = $derived(loadAction.busy || publishAction.busy);
+  const busy = $derived(publishAction.busy);
   const dirty = $derived(
     slugFormat !== DEFAULT_SLUG_FORMAT ||
       conflictPolicy !== DEFAULT_CONFLICT_POLICY ||
@@ -89,23 +100,9 @@
       )
   );
 
-  function loadProjects() {
-    const providerIds = [...new Set(entries.map((entry) => entry.provider_id))];
-    const current = capture();
-    void loadAction.run(
-      async () => {
-        const providers = await Promise.all(providerIds.map((id) => getProvider(id)));
-        return Object.fromEntries(providers.map((provider) => [provider.id, provider.project_id ?? null]));
-      },
-      (resolved) => {
-        if (!current()) return;
-        projectByProvider = resolved;
-        loaded = true;
-      }
-    );
+  function reloadFailedProviders() {
+    void Promise.all(providerDetailQueries.filter((query) => query.isError).map((query) => query.refetch()));
   }
-
-  onMount(loadProjects);
 
   function changeSlugFormat(next: SlugFormat) {
     slugFormat = next;
@@ -153,7 +150,7 @@
 >
   {#snippet children(close)}
     <div class="stack">
-      <FormErrorSummary message={loadAction.error} />
+      <FormErrorSummary message={loadError} />
       <FormErrorSummary message={publishAction.error} />
 
       {#if loaded}
@@ -165,17 +162,19 @@
           {errors}
           busy={publishAction.busy}
           heading=""
-          showProvider={distinctProviders.size > 1}
+          showProvider={distinctProviderIds.length > 1}
           onFormatChange={changeSlugFormat}
           onSlugChange={editSlug}
         />
-      {:else if loadAction.busy}
+      {:else if loadingProviders}
         <Skeleton label="Loading provider settings…" rows={3} />
       {/if}
 
       <div class="form-actions">
-        {#if loadAction.error}
-          <Button busy={loadAction.busy} disabled={busy} onclick={loadProjects}>Reload</Button>
+        {#if loadError}
+          <Button busy={loadingProviders} disabled={loadingProviders || busy} onclick={reloadFailedProviders}>
+            Reload
+          </Button>
         {/if}
         <Button variant="quiet" disabled={busy} onclick={close}>Cancel</Button>
         <Button variant="primary" busy={publishAction.busy} disabled={!loaded || !valid || busy} onclick={submit}>
