@@ -277,22 +277,6 @@ func toolLookupFailure(found toolLookup) *apiError {
 	}
 }
 
-func (r resolvedToolset) lookup(alias string) (routing.MCPToolsetTool, toolLookup) {
-	if index := slices.IndexFunc(r.tools, func(tool routing.MCPToolsetTool) bool { return tool.Alias == alias }); index >= 0 {
-		return r.tools[index], toolFound
-	}
-	if slices.ContainsFunc(r.drifted, func(pin routing.MCPDriftedTool) bool { return pin.Alias == alias }) {
-		return routing.MCPToolsetTool{}, toolDrifted
-	}
-	if slices.ContainsFunc(r.invalid, func(pin routing.MCPDriftedTool) bool { return pin.Alias == alias }) {
-		return routing.MCPToolsetTool{}, toolInvalidSchema
-	}
-	if slices.ContainsFunc(r.missing, func(pin routing.MCPDriftedTool) bool { return pin.Alias == alias }) {
-		return routing.MCPToolsetTool{}, toolServerMissing
-	}
-	return routing.MCPToolsetTool{}, toolMissing
-}
-
 func (r resolvedToolset) listingFailure() *apiError {
 	if len(r.drifted) > 0 {
 		return errToolDefinitionChanged
