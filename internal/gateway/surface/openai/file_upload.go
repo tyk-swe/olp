@@ -158,39 +158,50 @@ func (s surface) uploadBatchFile(w http.ResponseWriter, r *http.Request, x *kern
 	form.Disarm()
 	originalFile := fields.file
 	defer s.unstage(originalFile, "file upload cleanup failed")
-	fields, source, guardrailSummary, e := s.applyBatchUploadGuardrails(r.Context(), r, x, authority, route, form, fields, source)
+	engine := x.Snapshot().GuardrailEngine(route.Slug, authority.ID)
+	action, e := resolveBatchGuardrailAction(r, engine, guardrail.Input)
 	if e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
-	}
-	if fields.file != originalFile {
-		defer s.unstage(fields.file, "guardrail-scanned batch spool cleanup failed")
 	}
 	p, e := s.batchUploadPin(r.Context(), x, route)
 	if e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
+	holdOwned := true
+	defer func() {
+		if holdOwned {
+			if s.onHoldRelease != nil {
+				s.onHoldRelease()
+			}
+			s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
+		}
+	}()
 	adapter, _ := p.Provider.Connector().FilesBatchesAdapter()
+	prepared, e := s.prepareBatchUpload(r.Context(), x, route, p, adapter, fields, engine, action)
+	if e != nil {
+		s.kernel.Entry.Refuse(x, w, e)
+		return
+	}
+	sending := prepared.sending
+	if sending.file != originalFile {
+		defer s.unstage(sending.file, "processed batch spool cleanup failed")
+		fields.file = sending.file
+		if x.Plan.Strict() {
+			source, e = readStrictUploadSource(x, r, form, fields)
+			if e != nil {
+				s.kernel.Entry.Refuse(x, w, e)
+				return
+			}
+		}
+	}
 	u := batchFileUpload{
 		surface: s, x: x, authority: authority, route: route, pin: p,
-		adapter: adapter, fields: fields, source: source, guardrailSummary: guardrailSummary,
+		adapter: adapter, fields: fields, source: source, guardrailSummary: prepared.guardrailSummary,
 	}
-	sending, e := u.translated(r.Context())
-	if e != nil {
-		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	if sending.file != fields.file {
-		defer s.unstage(sending.file, "translated batch spool cleanup failed")
-	}
-	contract, e := u.contract()
-	if e != nil {
-		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
+	contract := prepared.contract
+	holdOwned = false
 	s.pinned.RunState(r.Context(), resourcehttp.StateExec{
 		Run: x, Writer: w, Authority: authority, Route: route, Pin: p, StateOnly: true,
 	}, func(ctx context.Context) *fault.Error {
@@ -331,46 +342,6 @@ func (s surface) batchUploadPin(ctx context.Context, x *kernel.Run, route *routi
 		return nil, refusal
 	}
 	return p, nil
-}
-
-func (u batchFileUpload) translated(ctx context.Context) (providerUpload, *fault.Error) {
-	file, extra := u.fields.file, u.fields.extra
-	if !u.adapter.Managed() && (u.adapter != connectors.BatchOpenAI || u.x.Plan.Strict()) {
-		return providerUpload{file: file, purpose: "batch", extra: extra}, nil
-	}
-	if u.adapter != connectors.BatchOpenAI {
-		for name := range extra {
-			if !isBatchUploadExtraAllowed(name) {
-				return providerUpload{}, fault.InvalidRequest("unsupported_parameter", "Managed batch uploads require purpose=batch and supported options.", new(name))
-			}
-		}
-	}
-	translated, manifest, e := u.translateManagedBatchInput(ctx, u.pin, u.route, file, u.adapter)
-	if e != nil {
-		return providerUpload{}, e
-	}
-	if u.adapter == connectors.BatchTogether {
-		return providerUpload{file: translated, purpose: "batch-api", extra: map[string]string{"file_name": file.Filename, "file_type": "jsonl"}, manifest: manifest}, nil
-	}
-	if u.adapter != connectors.BatchOpenAI {
-		return providerUpload{file: translated, purpose: "batch", manifest: manifest}, nil
-	}
-	return providerUpload{file: translated, purpose: "batch", extra: extra, manifest: manifest}, nil
-}
-
-func (u batchFileUpload) contract() (strictBatchContract, *fault.Error) {
-	if !u.x.Plan.Strict() {
-		return strictBatchContract{}, nil
-	}
-	template, ok := u.x.Snapshot().DurableTemplate(u.route, u.pin.Target.ID)
-	if !ok {
-		return strictBatchContract{}, fault.InvalidRequest("target_capability", "The selected target has no strict batch contract.", nil)
-	}
-	endpoint, items, err := u.validateBatchInput(u.fields.file, u.pin.Model, &u.pin.Provider, u.route)
-	if err != nil {
-		return strictBatchContract{}, fault.InvalidRequest("target_capability", "The batch file has an unqualified item, duplicate identity, or mixed endpoint.", new("file"))
-	}
-	return strictBatchContract{serving: template.Serving(), endpoint: endpoint, items: items}, nil
 }
 
 func (u batchFileUpload) send(ctx context.Context, sending providerUpload) (providerFile, *fault.Error) {

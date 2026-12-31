@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
@@ -17,62 +18,67 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s surface) validateBatchInput(part *staging.Part, model string, provider *routing.Provider, route *routing.Route) (string, int, error) {
-	opened, err := s.spool.Open(part.Handle)
-	if err != nil {
-		return "", 0, err
-	}
-	defer func() { _ = opened.File.Close() }()
+type strictBatchValidator struct {
+	model     string
+	provider  *routing.Provider
+	route     *routing.Route
+	connector connectors.Config
+	wireModel string
+	seen      map[string]struct{}
+	endpoint  string
+}
+
+func newStrictBatchValidator(model string, provider *routing.Provider, route *routing.Route) *strictBatchValidator {
 	// Capabilities are keyed by the catalog model. The native file goes
 	// upstream unchanged and must name its bound deployment.
 	connector := provider.Connector()
-	wireModel := connector.Model(model)
-	scanner := bufio.NewScanner(opened.File)
-	scanner.Buffer(make([]byte, 64<<10), batches.MaxLineBytes+2)
-	seen := map[string]struct{}{}
-	endpoint := ""
-	for scanner.Scan() {
-		if len(scanner.Bytes()) > batches.MaxLineBytes {
-			return "", 0, resources.ErrContract
-		}
-		line := bytes.TrimSpace(scanner.Bytes())
-		if len(line) == 0 {
-			continue
-		}
-		if len(seen) >= 50000 {
-			return "", 0, resources.ErrContract
-		}
-		doc, err := ingress.ParseObjectRequest(line, oif.Limits{MaxBytes: batches.MaxLineBytes})
-		if err != nil || doc.Root().Kind() != oif.Object {
-			return "", 0, resources.ErrContract
-		}
-		get := func(parent oif.Value, name string) (string, bool) {
-			field, ok := parent.Lookup(name)
-			text, valid := field.Text()
-			return text, ok && valid && text != ""
-		}
-		custom, ok := get(doc.Root(), "custom_id")
-		if !ok || len(custom) > 128 {
-			return "", 0, resources.ErrContract
-		}
-		if _, duplicate := seen[custom]; duplicate {
-			return "", 0, resources.ErrContract
-		}
-		seen[custom] = struct{}{}
-		method, ok := get(doc.Root(), "method")
-		if !ok || method != http.MethodPost {
-			return "", 0, resources.ErrContract
-		}
-		path, ok := get(doc.Root(), "url")
-		classificationPath := connector.BatchLineEndpoint(path)
-		if !ok ||
-			classificationPath != "/v1/chat/completions" &&
-				classificationPath != "/v1/responses" &&
-				classificationPath != "/v1/completions" &&
-				classificationPath != "/v1/embeddings" &&
-				classificationPath != "/v1/moderations" ||
-			endpoint != "" && endpoint != path {
-			return "", 0, resources.ErrContract
+	return &strictBatchValidator{
+		model:     model,
+		provider:  provider,
+		route:     route,
+		connector: connector,
+		wireModel: connector.Model(model),
+		seen:      map[string]struct{}{},
+	}
+}
+
+func strictStringField(parent oif.Value, name string) (string, bool) {
+	field, ok := parent.Lookup(name)
+	text, valid := field.Text()
+	return text, ok && valid && text != ""
+}
+
+func (v *strictBatchValidator) Add(doc oif.Document) error {
+	if len(v.seen) >= 50000 {
+		return resources.ErrContract
+	}
+	if doc.Root().Kind() != oif.Object {
+		return resources.ErrContract
+	}
+	custom, ok := strictStringField(doc.Root(), "custom_id")
+	if !ok || len(custom) > 128 {
+		return resources.ErrContract
+	}
+	if _, duplicate := v.seen[custom]; duplicate {
+		return resources.ErrContract
+	}
+	v.seen[custom] = struct{}{}
+	method, ok := strictStringField(doc.Root(), "method")
+	if !ok || method != http.MethodPost {
+		return resources.ErrContract
+	}
+	path, ok := strictStringField(doc.Root(), "url")
+	if !ok {
+		return resources.ErrContract
+	}
+	if v.endpoint == "" {
+		classificationPath := v.connector.BatchLineEndpoint(path)
+		if classificationPath != "/v1/chat/completions" &&
+			classificationPath != "/v1/responses" &&
+			classificationPath != "/v1/completions" &&
+			classificationPath != "/v1/embeddings" &&
+			classificationPath != "/v1/moderations" {
+			return resources.ErrContract
 		}
 		operation := "generation"
 		switch classificationPath {
@@ -81,30 +87,67 @@ func (s surface) validateBatchInput(part *staging.Part, model string, provider *
 		case "/v1/moderations":
 			operation = "moderation"
 		}
-		profile, err := connector.Profile()
-		if err != nil || !slices.Contains(route.Operations, operation) || !provider.Supports(model, operation, "openai", "unary") ||
-			!connector.Supports(operation, "openai", "unary") ||
+		profile, err := v.connector.Profile()
+		if err != nil || !slices.Contains(v.route.Operations, operation) || !v.provider.Supports(v.model, operation, "openai", "unary") ||
+			!v.connector.Supports(operation, "openai", "unary") ||
 			classificationPath == "/v1/chat/completions" && profile.Dialect != "openai-chat" ||
 			classificationPath == "/v1/responses" && profile.Dialect != "openai-responses" ||
 			classificationPath == "/v1/completions" && profile.Dialect != "openai-chat" && profile.Dialect != "openai-completions" ||
 			classificationPath == "/v1/embeddings" && profile.OperationDialect("embeddings") != "openai-embeddings" ||
 			classificationPath == "/v1/moderations" && profile.OperationDialect("moderation") != "openai-moderation" {
-			return "", 0, resources.ErrContract
+			return resources.ErrContract
 		}
-		endpoint = path
-		body, ok := doc.Root().Lookup("body")
-		if !ok || body.Kind() != oif.Object {
-			return "", 0, resources.ErrContract
-		}
-		itemModel, ok := get(body, "model")
-		if !ok || itemModel != wireModel {
-			return "", 0, resources.ErrContract
-		}
+		v.endpoint = path
+	} else if path != v.endpoint {
+		return resources.ErrContract
 	}
-	if scanner.Err() != nil || len(seen) == 0 || opened.Artifact.ContentLength != part.Size || opened.Artifact.Digest != part.Digest {
+	body, ok := doc.Root().Lookup("body")
+	if !ok || body.Kind() != oif.Object {
+		return resources.ErrContract
+	}
+	itemModel, ok := strictStringField(body, "model")
+	if !ok || itemModel != v.wireModel {
+		return resources.ErrContract
+	}
+	return nil
+}
+
+func (v *strictBatchValidator) Result() (string, int, error) {
+	if len(v.seen) == 0 {
 		return "", 0, resources.ErrContract
 	}
-	return endpoint, len(seen), nil
+	return v.endpoint, len(v.seen), nil
+}
+
+func (s surface) validateBatchInput(part *staging.Part, model string, provider *routing.Provider, route *routing.Route) (string, int, error) {
+	opened, err := s.openSpool(part.Handle)
+	if err != nil {
+		return "", 0, err
+	}
+	defer func() { _ = opened.File.Close() }()
+	scanner := bufio.NewScanner(opened.File)
+	scanner.Buffer(make([]byte, 64<<10), batches.MaxLineBytes+2)
+	validator := newStrictBatchValidator(model, provider, route)
+	for scanner.Scan() {
+		if len(scanner.Bytes()) > batches.MaxLineBytes {
+			return "", 0, resources.ErrContract
+		}
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		doc, err := ingress.ParseObjectRequest(line, oif.Limits{MaxBytes: batches.MaxLineBytes})
+		if err != nil {
+			return "", 0, resources.ErrContract
+		}
+		if err := validator.Add(doc); err != nil {
+			return "", 0, err
+		}
+	}
+	if scanner.Err() != nil || opened.Artifact.ContentLength != part.Size || opened.Artifact.Digest != part.Digest {
+		return "", 0, resources.ErrContract
+	}
+	return validator.Result()
 }
 
 func strictResult(body []byte, expectedID string) (oif.Document, string, error) {

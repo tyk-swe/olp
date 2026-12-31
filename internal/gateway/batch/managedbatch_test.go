@@ -600,3 +600,70 @@ func BenchmarkTranslateLines(b *testing.B) {
 		})
 	}
 }
+
+func TestLineTranslatorTranslateDocument(t *testing.T) {
+	t.Parallel()
+	parse := func(line string) oif.Document {
+		t.Helper()
+		doc, err := oif.ParseJSON([]byte(line), oif.Limits{AllowDuplicateKeys: true, MaxBytes: LineLimit})
+		if err != nil {
+			t.Fatalf("ParseJSON failed: %v", err)
+		}
+		return doc
+	}
+
+	t.Run("openai matching model reports changed=false and alias reports changed=true", func(t *testing.T) {
+		t.Parallel()
+		target := testTargetForAdapter(connectors.BatchOpenAI)
+		tr := NewLineTranslator(testDigest, target)
+
+		sameModel := fmt.Sprintf(`{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":%q,"messages":[{"role":"user","content":"hi"}]}}`, target.Model)
+		encoded, changed, err := tr.TranslateDocument(parse(sameModel), 1)
+		if err != nil {
+			t.Fatalf("TranslateDocument line 1 failed: %v", err)
+		}
+		if changed {
+			t.Fatalf("expected changed=false when body.model already matches upstream model")
+		}
+		if string(encoded) != sameModel {
+			t.Fatalf("encoded = %s, want %s", encoded, sameModel)
+		}
+
+		aliasModel := fmt.Sprintf(`{"custom_id":"req-2","method":"POST","url":"/v1/chat/completions","body":{"model":%q,"messages":[{"role":"user","content":"hi"}]}}`, target.Route.Slug)
+		encoded, changed, err = tr.TranslateDocument(parse(aliasModel), 2)
+		if err != nil {
+			t.Fatalf("TranslateDocument line 2 failed: %v", err)
+		}
+		if !changed {
+			t.Fatalf("expected changed=true when body.model is rewritten from route slug to upstream model")
+		}
+		if !strings.Contains(string(encoded), fmt.Sprintf(`"model":%q`, target.Model)) {
+			t.Fatalf("expected rewritten model %q in %s", target.Model, encoded)
+		}
+
+		manifest, err := tr.Manifest()
+		if err != nil {
+			t.Fatalf("Manifest failed: %v", err)
+		}
+		if manifest.LineCount != 2 || manifest.Endpoint != "/v1/chat/completions" || manifest.ManifestDigest == "" {
+			t.Fatalf("unexpected manifest: %+v", manifest)
+		}
+	})
+
+	t.Run("duplicate custom_id and mixed endpoint are rejected", func(t *testing.T) {
+		t.Parallel()
+		target := testTargetForAdapter(connectors.BatchOpenAI)
+		tr := NewLineTranslator(testDigest, target)
+		line1 := fmt.Sprintf(`{"custom_id":"dup","method":"POST","url":"/v1/chat/completions","body":{"model":%q,"messages":[{"role":"user","content":"hi"}]}}`, target.Model)
+		if _, _, err := tr.TranslateDocument(parse(line1), 1); err != nil {
+			t.Fatalf("line 1 failed: %v", err)
+		}
+		if _, _, err := tr.TranslateDocument(parse(line1), 2); err == nil {
+			t.Fatal("expected duplicate custom_id error")
+		}
+		mixed := fmt.Sprintf(`{"custom_id":"other","method":"POST","url":"/v1/embeddings","body":{"model":%q,"input":"hi"}}`, target.Model)
+		if _, _, err := tr.TranslateDocument(parse(mixed), 3); err == nil {
+			t.Fatal("expected mixed endpoint error")
+		}
+	})
+}
