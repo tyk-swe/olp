@@ -249,6 +249,11 @@ func buildRequestBody(op routing.MCPOpenAPIOperation, args map[string]any, consu
 		form := url.Values{}
 		if obj, ok := payload.(map[string]any); ok {
 			for _, k := range slices.Sorted(maps.Keys(obj)) {
+				// Exploding a map would drop its key and collide with sibling fields.
+				if nested, ok := obj[k].(map[string]any); ok {
+					form.Add(k, stringifyScalar(nested))
+					continue
+				}
 				appendQueryValue(form, k, "form", true, obj[k])
 			}
 		}

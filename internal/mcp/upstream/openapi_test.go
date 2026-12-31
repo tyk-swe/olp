@@ -448,6 +448,7 @@ func TestOpenAPIParameterizedBodyMediaTypes(t *testing.T) {
 		{"json charset", "application/json; charset=utf-8", `{"body":{"a":1}}`, `{"a":1}`},
 		{"plus json charset", "application/merge-patch+json; charset=utf-8", `{"body":{"a":1}}`, `{"a":1}`},
 		{"form charset", "application/x-www-form-urlencoded; charset=utf-8", `{"body":{"b":"2","a":"1"}}`, `a=1&b=2`},
+		{"form nested values", "application/x-www-form-urlencoded; charset=utf-8", `{"body":{"a":"1","meta":{"a":"nested"},"empty":{},"tags":["x","y"]}}`, `a=1&empty=%7B%7D&meta=%7B%22a%22%3A%22nested%22%7D&tags=x&tags=y`},
 		{"text plain charset", "text/plain; charset=utf-8", `{"body":"hello world"}`, `hello world`},
 	}
 	for _, tc := range cases {
