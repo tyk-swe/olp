@@ -1,9 +1,9 @@
-import { flushSync } from 'svelte';
+import { flushSync, getAllContexts, mount, unmount } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { providerKeys, type ProviderModelInventory } from '#lib/domain/providers/api.js';
 import { json, problem, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, mountWithState } from '#test/mount.js';
+import { findButton, mountState, mountWithState } from '#test/mount.js';
 import CapabilityEditor from './CapabilityEditor.svelte';
 
 const inventoryEntry = {
@@ -196,5 +196,141 @@ describe('CapabilityEditor', () => {
 
     await mounted.unmount();
     expect(signals.every((signal) => signal.aborted)).toBe(true);
+  });
+
+  it('shows updated capabilities when reopened after saving with a shared QueryClient', async () => {
+    let serverCapabilities = [...capabilityChoices];
+    let etag = '"etag-1"';
+
+    serve(
+      async (request) => {
+        const path = new URL(request.url).pathname;
+        if (request.method === 'GET' && path === '/api/v1/providers/prov-1/models') {
+          return json({
+            provider: { ...providerDetail, etag },
+            items: [{ ...modelRecord, capabilities: serverCapabilities }],
+            next_cursor: null
+          });
+        }
+        if (request.method === 'GET' && path === '/api/v1/provider-kinds/openai/capabilities') {
+          return json({ capabilities: capabilityChoices });
+        }
+        if (request.method === 'PATCH' && path === '/api/v1/providers/prov-1/models/model-1') {
+          const body = (await request.json()) as { capabilities: typeof capabilityChoices };
+          serverCapabilities = body.capabilities;
+          etag = '"etag-2"';
+          return json({ ...providerDetail, etag });
+        }
+        return json({ items: [] });
+      },
+      ['read', 'configure']
+    );
+
+    const host = mountState(() => getAllContexts(), { attach: true });
+    let closed = false;
+    let first: ReturnType<typeof mount> | undefined;
+    first = mount(CapabilityEditor, {
+      target: host.target,
+      props: {
+        entry: inventoryEntry,
+        onClose: () => {
+          closed = true;
+          const instance = first;
+          first = undefined;
+          if (instance) void unmount(instance);
+        }
+      },
+      context: host.value
+    });
+    flushSync();
+
+    const firstInputs = await eventually(() => {
+      const inputs = [...host.target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+      expect(inputs).toHaveLength(2);
+      expect(inputs.filter((input) => input.checked)).toHaveLength(2);
+      return inputs;
+    });
+
+    // Uncheck streaming capability and save
+    firstInputs[1]!.checked = false;
+    firstInputs[1]!.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+
+    findButton(host.target, 'Save capabilities')!.click();
+    await eventually(() => expect(closed).toBe(true));
+    flushSync();
+
+    // Immediately reopen CapabilityEditor sharing the same QueryClient
+    const second = mount(CapabilityEditor, {
+      target: host.target,
+      props: { entry: inventoryEntry, onClose: vi.fn() },
+      context: host.value
+    });
+    flushSync();
+
+    try {
+      await eventually(() => {
+        const inputs = [...host.target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+        expect(inputs).toHaveLength(2);
+        expect(inputs.filter((input) => input.checked)).toHaveLength(1);
+      });
+    } finally {
+      await unmount(second);
+    }
+  });
+
+  it('resyncs clean selections when a background refetch replaces stale cached snapshot data', async () => {
+    let resolveFresh!: () => void;
+    const freshGate = new Promise<void>((resolve) => {
+      resolveFresh = resolve;
+    });
+
+    serve(
+      async (request) => {
+        const path = new URL(request.url).pathname;
+        if (request.method === 'GET' && path === '/api/v1/providers/prov-1/models') {
+          await freshGate;
+          return json({
+            provider: { ...providerDetail, etag: '"etag-2"' },
+            items: [{ ...modelRecord, capabilities: [capabilityChoices[0]!] }],
+            next_cursor: null
+          });
+        }
+        if (request.method === 'GET' && path === '/api/v1/provider-kinds/openai/capabilities') {
+          return json({ capabilities: capabilityChoices });
+        }
+        return json({ items: [] });
+      },
+      ['read', 'configure']
+    );
+
+    const { target } = mountWithState(
+      CapabilityEditor,
+      { entry: inventoryEntry, onClose: vi.fn() },
+      {
+        attach: true,
+        configureClient: (client) => {
+          client.setQueryData(providerKeys.snapshot('prov-1'), {
+            provider: providerDetail,
+            items: [{ ...modelRecord, capabilities: capabilityChoices }]
+          });
+          client.setQueryData(providerKeys.kindCapabilities('openai'), capabilityChoices);
+        }
+      }
+    );
+
+    await eventually(() => {
+      const inputs = [...target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+      expect(inputs).toHaveLength(2);
+      expect(inputs.filter((input) => input.checked)).toHaveLength(2);
+    });
+
+    resolveFresh();
+
+    await eventually(() => {
+      const inputs = [...target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+      expect(inputs).toHaveLength(2);
+      expect(inputs.filter((input) => input.checked)).toHaveLength(1);
+    });
   });
 });

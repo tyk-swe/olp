@@ -11,7 +11,7 @@
   import { useMutationIntent, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { stateLabel, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { providerModelQueries, type Capability } from '../models/models';
+  import { providerModelQueries, type Capability, type ProviderModel } from '../models/models';
   import { applyModelChange } from '../models/providerModelActions';
   import { refreshProviderChange } from '../providerChanges';
 
@@ -35,6 +35,7 @@
   }));
 
   let initializedFor = $state<string | null>(null);
+  let syncedModel = $state.raw<ProviderModel | null>(null);
   let reloading = $state(false);
   let baseline = $state.raw<string[]>([]);
   let selected = $state<string[]>([]);
@@ -77,16 +78,18 @@
       (selected.length !== baseline.length || [...selected].sort().some((id, index) => id !== baseline[index]))
   );
 
-  function syncSelection(capabilities: Capability[], targetKey: string) {
-    const keys = capabilities.map(key);
+  function syncSelection(model: ProviderModel, targetKey: string) {
+    const keys = model.capabilities.map(key);
     baseline = [...keys].sort();
     selected = keys;
     initializedFor = targetKey;
+    syncedModel = model;
   }
 
   $effect(() => {
-    if (initializedFor !== entryKey && snapshot) {
-      syncSelection(snapshot.model.capabilities, entryKey);
+    if (!snapshot) return;
+    if (initializedFor !== entryKey || (!dirty && syncedModel !== snapshot.model)) {
+      syncSelection(snapshot.model, entryKey);
     }
   });
 
@@ -102,7 +105,7 @@
       if (snapshotResult.data && optionsResult.data) {
         const model = snapshotResult.data.items.find((item) => item.id === entry.model.id);
         if (model) {
-          syncSelection(model.capabilities, targetKey);
+          syncSelection(model, targetKey);
         }
       }
     } finally {
@@ -120,7 +123,7 @@
       async (receipt) => {
         if (!receipt) return;
         const refreshed = await refreshProviderChange(client, receipt.change);
-        void client.invalidateQueries({ queryKey: providerKeys.snapshot(provider.id) });
+        await client.invalidateQueries({ queryKey: providerKeys.snapshot(provider.id) });
         await onSaved?.();
         if (!current()) return;
         baseline = [...selected].sort();
