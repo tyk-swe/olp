@@ -65,6 +65,9 @@ func TestRetainedListQueryAllowlistAllTopLevelEndpoints(t *testing.T) {
 			if endpoint.Surface != "gemini" {
 				rejected = append(rejected, "key")
 			}
+			if endpoint.Surface != "anthropic" || endpoint.Operation != "skill" {
+				rejected = append(rejected, "beta")
+			}
 			for _, candidate := range []string{"limit", "pageSize", "after", "after_id", "page", "pageToken"} {
 				if candidate != sizeParam && candidate != cursorParam {
 					rejected = append(rejected, candidate)
@@ -122,6 +125,7 @@ func TestRetainedListQueryValidParametersAndParsing(t *testing.T) {
 		wantLimit int
 		wantCur   string
 		wantAsc   bool
+		wantBeta  bool
 	}{
 		{
 			name:      "openai valid pagination",
@@ -138,6 +142,15 @@ func TestRetainedListQueryValidParametersAndParsing(t *testing.T) {
 			wantLimit: 15,
 			wantCur:   "cursor_1",
 			wantAsc:   false,
+		},
+		{
+			name:      "anthropic skill valid pagination with beta=true",
+			endpoint:  retained.Endpoint{Family: retained.Family{Operation: "skill", Surface: "anthropic", Path: "/anthropic/v1/skills", Kind: "skill"}, Action: "list"},
+			target:    "/anthropic/v1/skills?beta=true&limit=15&page=cursor_1&order=desc",
+			wantLimit: 15,
+			wantCur:   "cursor_1",
+			wantAsc:   false,
+			wantBeta:  true,
 		},
 		{
 			name:      "anthropic after_id valid pagination",
@@ -182,8 +195,8 @@ func TestRetainedListQueryValidParametersAndParsing(t *testing.T) {
 			if err != nil {
 				t.Fatalf("readRetainedListQuery(%s) failed: %+v", tc.target, err)
 			}
-			if got.limit != tc.wantLimit || got.cursor != tc.wantCur || got.ascending != tc.wantAsc || got.route != "my-route" {
-				t.Fatalf("got %+v, want limit=%d cursor=%q asc=%v route=my-route", got, tc.wantLimit, tc.wantCur, tc.wantAsc)
+			if got.limit != tc.wantLimit || got.cursor != tc.wantCur || got.ascending != tc.wantAsc || got.beta != tc.wantBeta || got.route != "my-route" {
+				t.Fatalf("got %+v, want limit=%d cursor=%q asc=%v beta=%v route=my-route", got, tc.wantLimit, tc.wantCur, tc.wantAsc, tc.wantBeta)
 			}
 		})
 	}
@@ -201,6 +214,23 @@ func TestRetainedListQueryValidParametersAndParsing(t *testing.T) {
 			t.Fatalf("%s returned %+v, want 400 invalid_parameter", target, err)
 		}
 	}
+
+	// Reject malformed or non-true beta values on Anthropic Skills list.
+	anthropicSkill := retained.Endpoint{Family: retained.Family{Operation: "skill", Surface: "anthropic", Path: "/anthropic/v1/skills", Kind: "skill"}, Action: "list"}
+	for _, target := range []string{
+		"/anthropic/v1/skills?beta=",
+		"/anthropic/v1/skills?beta=false",
+		"/anthropic/v1/skills?beta=true&beta=false",
+		"/anthropic/v1/skills?beta=1",
+	} {
+		_, err := readRetainedListQuery(httptest.NewRequest(http.MethodGet, target, nil), anthropicSkill)
+		if err == nil || err.Status != http.StatusBadRequest || err.Code != "invalid_parameter" {
+			t.Fatalf("%s returned %+v, want 400 invalid_parameter", target, err)
+		}
+		if err.Param == nil || *err.Param != "beta" {
+			t.Fatalf("%s param = %v, want %q", target, err.Param, "beta")
+		}
+	}
 }
 
 func TestRetainedListFanoutObjectURLsHaveNoQuery(t *testing.T) {
@@ -214,6 +244,7 @@ func TestRetainedListFanoutObjectURLsHaveNoQuery(t *testing.T) {
 		model      string
 		upstreamID string
 		wantPath   string
+		wantQuery  string
 	}{
 		{
 			name:       "openai vector_stores",
@@ -236,6 +267,18 @@ func TestRetainedListFanoutObjectURLsHaveNoQuery(t *testing.T) {
 			model:      "claude-sonnet-4-5",
 			upstreamID: "skill_upstream_1",
 			wantPath:   "/v1/skills/skill_upstream_1",
+		},
+		{
+			name:       "anthropic skills with beta=true",
+			endpoint:   retained.Endpoint{Family: retained.Family{Operation: "skill", Surface: "anthropic", Path: "/anthropic/v1/skills", Kind: "skill"}, Action: "list"},
+			listTarget: "/anthropic/v1/skills?beta=true&limit=5&page=tok_1&order=desc",
+			provider: routing.Provider{
+				Identity: config.Identity[string]{Kind: "anthropic", ProfileID: "anthropic-messages", ProfileRevision: "1", Endpoint: "https://api.anthropic.com/v1", AuthMode: "api_key"},
+			},
+			model:      "claude-sonnet-4-5",
+			upstreamID: "skill_upstream_1",
+			wantPath:   "/v1/skills/skill_upstream_1",
+			wantQuery:  "beta=true",
 		},
 		{
 			name:       "gemini cachedContents",
@@ -264,8 +307,9 @@ func TestRetainedListFanoutObjectURLsHaveNoQuery(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := readRetainedListQuery(httptest.NewRequest(http.MethodGet, tc.listTarget, nil), tc.endpoint); err != nil {
-				t.Fatalf("readRetainedListQuery(%s) failed: %+v", tc.listTarget, err)
+			query, refusal := readRetainedListQuery(httptest.NewRequest(http.MethodGet, tc.listTarget, nil), tc.endpoint)
+			if refusal != nil {
+				t.Fatalf("readRetainedListQuery(%s) failed: %+v", tc.listTarget, refusal)
 			}
 			pin := &kernel.Pin{
 				Binding: pinned.Binding{
@@ -273,7 +317,7 @@ func TestRetainedListFanoutObjectURLsHaveNoQuery(t *testing.T) {
 					Model:    tc.model,
 				},
 			}
-			rawURL, err := retainedObjectURL(tc.endpoint, pin, tc.upstreamID)
+			rawURL, err := retainedObjectURL(tc.endpoint, pin, tc.upstreamID, query)
 			if err != nil {
 				t.Fatalf("retainedObjectURL failed: %v", err)
 			}
@@ -281,8 +325,8 @@ func TestRetainedListFanoutObjectURLsHaveNoQuery(t *testing.T) {
 			if err != nil {
 				t.Fatalf("url.Parse(%q) failed: %v", rawURL, err)
 			}
-			if parsed.RawQuery != "" {
-				t.Fatalf("GET /{id} fanout URL %q unexpectedly carried query string %q", rawURL, parsed.RawQuery)
+			if parsed.RawQuery != tc.wantQuery {
+				t.Fatalf("GET /{id} fanout URL %q query = %q, want %q", rawURL, parsed.RawQuery, tc.wantQuery)
 			}
 			if parsed.Path != tc.wantPath {
 				t.Fatalf("GET /{id} fanout path = %q, want %q", parsed.Path, tc.wantPath)

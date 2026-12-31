@@ -116,6 +116,9 @@ func ObserveLiveServerFrame(data []byte, maxBytes int) (LiveServerFrame, error) 
 				if u.Output == nil {
 					u.Output = u.Candidates
 				}
+				if u.Input != nil && u.Output == nil {
+					u.Output = new(int64(0))
+				}
 				if len(u.ResponseDetails) == 0 {
 					u.ResponseDetails = u.CandidatesDetails
 				}

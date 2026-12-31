@@ -292,6 +292,11 @@ func (f *AttemptFailure) Fault() (result *fault.Error) {
 		err.RetryAfter = f.retryAfter
 		return err
 	case ClassUpstreamServer:
+		if f.Status == fault.StatusOverloaded {
+			err := fault.ServerError(fault.StatusOverloaded, "upstream_overloaded", "The upstream provider is temporarily overloaded.")
+			err.RetryAfter = f.retryAfter
+			return err
+		}
 		err := fault.ServerError(http.StatusBadGateway, "upstream_unavailable", "The upstream provider failed with HTTP "+strconv.Itoa(f.Status)+".")
 		if f.Status == http.StatusServiceUnavailable {
 			err.RetryAfter = f.retryAfter
@@ -343,7 +348,7 @@ func (f *AttemptFailure) preserveBedrockUpstream(out *fault.Error) {
 	if f.faultErr != nil || f.contractCode != "" || f.policyCode != "" || f.aggregateTooLarge || f.quota != "" {
 		return
 	}
-	if f.class == ClassCredential || !fault.IsCanonicalBedrockException(f.upstream.Code) {
+	if f.class == ClassCredential || f.Status == fault.StatusOverloaded || !fault.IsCanonicalBedrockException(f.upstream.Code) {
 		return
 	}
 	out.Code = f.upstream.Code

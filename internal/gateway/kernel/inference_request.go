@@ -124,12 +124,12 @@ func (q inferenceRequest) writeError(e *fault.Error) {
 }
 
 func (q inferenceRequest) refuse(e *fault.Error) {
-	q.x.Accounting.Failure, q.end.status = e, e.Status
+	q.x.Accounting.Failure, q.end.status = e, e.SurfaceStatus(q.x.Identity.clientSurface())
 	q.writeError(e)
 }
 
 func (q inferenceRequest) fail(e *fault.Error) {
-	q.end.out.Err, q.end.status = e, e.Status
+	q.end.out.Err, q.end.status = e, e.SurfaceStatus(q.x.Identity.clientSurface())
 	q.writeError(e)
 }
 
@@ -385,7 +385,7 @@ func (q inferenceRequest) respond(ctx context.Context, parsed *wire.Request) {
 	out := q.execute(ctx)
 	q.end.out = out
 	if out.Err != nil {
-		q.end.status = out.Err.Status
+		q.end.status = out.Err.SurfaceStatus(x.Identity.clientSurface())
 		if out.Err.Status > 0 {
 			q.writeError(out.Err)
 		}

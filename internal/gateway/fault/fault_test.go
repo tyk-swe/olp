@@ -1733,3 +1733,182 @@ func TestIsCanonicalBedrockException(t *testing.T) {
 		}
 	}
 }
+
+func TestUpstreamOverloadSurfaceProjection(t *testing.T) {
+	t.Parallel()
+
+	overload := ServerError(StatusOverloaded, "upstream_overloaded", "The upstream provider is temporarily overloaded.")
+	overload.RetryAfter = 12 * time.Second
+
+	t.Run("anthropic writes HTTP 529 with overloaded_error and Retry-After", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		WriteSurfaceError(rec, overload, "anthropic")
+		if rec.Code != StatusOverloaded {
+			t.Fatalf("status = %d, want 529", rec.Code)
+		}
+		if got := rec.Header().Get("Retry-After"); got != "12" {
+			t.Fatalf("Retry-After = %q, want 12", got)
+		}
+		var body struct {
+			Type  string `json:"type"`
+			Error struct {
+				Type    string `json:"type"`
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		if body.Type != "error" || body.Error.Type != "overloaded_error" || body.Error.Code != "upstream_overloaded" {
+			t.Fatalf("unexpected anthropic overload body: %+v", body)
+		}
+	})
+
+	t.Run("openai projects HTTP 529 to 503 server_error with Retry-After", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		WriteSurfaceError(rec, overload, "openai")
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status = %d, want 503", rec.Code)
+		}
+		if got := rec.Header().Get("Retry-After"); got != "12" {
+			t.Fatalf("Retry-After = %q, want 12", got)
+		}
+		var body struct {
+			Error struct {
+				Type    string `json:"type"`
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		if body.Error.Type != "server_error" || body.Error.Code != "upstream_overloaded" {
+			t.Fatalf("unexpected openai overload body: %+v", body)
+		}
+	})
+
+	t.Run("gemini projects HTTP 529 to 503 UNAVAILABLE with Retry-After", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		WriteSurfaceError(rec, overload, "gemini")
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status = %d, want 503", rec.Code)
+		}
+		if got := rec.Header().Get("Retry-After"); got != "12" {
+			t.Fatalf("Retry-After = %q, want 12", got)
+		}
+		var body struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Status  string `json:"status"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		if body.Error.Code != http.StatusServiceUnavailable || body.Error.Status != "UNAVAILABLE" {
+			t.Fatalf("unexpected gemini overload body: %+v", body)
+		}
+	})
+
+	t.Run("bedrock projects HTTP 529 to 503 ServiceUnavailableException with Retry-After", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		WriteSurfaceError(rec, overload, "bedrock")
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status = %d, want 503", rec.Code)
+		}
+		if got := rec.Header().Get("Retry-After"); got != "12" {
+			t.Fatalf("Retry-After = %q, want 12", got)
+		}
+		if got := rec.Header().Get("X-Amzn-Errortype"); got != "ServiceUnavailableException" {
+			t.Fatalf("X-Amzn-Errortype = %q, want ServiceUnavailableException", got)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		if body["code"] != "upstream_overloaded" {
+			t.Fatalf("body.code = %v, want upstream_overloaded", body["code"])
+		}
+	})
+
+	t.Run("gateway-originated 503 faults remain HTTP 503 on anthropic", func(t *testing.T) {
+		t.Parallel()
+		for _, err := range []*Error{
+			ServerError(http.StatusServiceUnavailable, "authority_unavailable", "Key authority is unavailable; retry shortly."),
+			ServerError(http.StatusServiceUnavailable, "distributed_limits_unavailable", "Request limits cannot be enforced right now; retry shortly."),
+			Overloaded,
+		} {
+			rec := httptest.NewRecorder()
+			WriteSurfaceError(rec, err, "anthropic")
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Fatalf("%s status = %d, want 503", err.Code, rec.Code)
+			}
+		}
+	})
+
+	t.Run("committed anthropic StreamBody and StreamWriter render overloaded_error for 529", func(t *testing.T) {
+		t.Parallel()
+		var direct struct {
+			Type  string `json:"type"`
+			Error struct {
+				Type string `json:"type"`
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(overload.StreamBody(wire.Anthropic), &direct); err != nil {
+			t.Fatalf("invalid StreamBody JSON: %v", err)
+		}
+		if direct.Type != "error" || direct.Error.Type != "overloaded_error" || direct.Error.Code != "upstream_overloaded" {
+			t.Fatalf("StreamBody(wire.Anthropic) = %+v, want overloaded_error", direct)
+		}
+
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.Anthropic, Committed: true}
+		if status := sw.Finish(overload, false); status != http.StatusOK {
+			t.Fatalf("Finish status = %d, want 200", status)
+		}
+		_, data, found := strings.Cut(rec.Body.String(), "event: error\ndata: ")
+		if !found {
+			t.Fatalf("missing anthropic SSE error frame in %q", rec.Body.String())
+		}
+		var streamed struct {
+			Type  string `json:"type"`
+			Error struct {
+				Type string `json:"type"`
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimSpace(data)), &streamed); err != nil {
+			t.Fatalf("invalid streamed JSON: %v", err)
+		}
+		if streamed.Type != "error" || streamed.Error.Type != "overloaded_error" || streamed.Error.Code != "upstream_overloaded" {
+			t.Fatalf("committed anthropic stream payload = %+v, want overloaded_error", streamed)
+		}
+	})
+
+	t.Run("uncommitted StreamWriter returns projected status for 529", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			family     wire.Format
+			wantStatus int
+		}{
+			{wire.Anthropic, StatusOverloaded},
+			{wire.Chat, http.StatusServiceUnavailable},
+			{wire.Gemini, http.StatusServiceUnavailable},
+			{wire.Bedrock, http.StatusServiceUnavailable},
+		} {
+			rec := httptest.NewRecorder()
+			sw := &StreamWriter{W: rec, Family: tc.family}
+			if got := sw.Finish(overload, false); got != tc.wantStatus || rec.Code != tc.wantStatus {
+				t.Fatalf("family %s Finish = %d (rec=%d), want %d", tc.family, got, rec.Code, tc.wantStatus)
+			}
+		}
+	})
+}

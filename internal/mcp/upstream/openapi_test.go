@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/mcp/openapi"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -158,4 +159,129 @@ func TestOpenAPIPinsRequestsAndRejectsCredentialReflection(t *testing.T) {
 			t.Fatal("reflected bearer returned to caller")
 		}
 	}
+}
+
+func TestOpenAPITransportNestedBodySerialization(t *testing.T) {
+	var gotPath, gotContentType, gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotContentType = r.Header.Get("Content-Type")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	spec := `{
+		"openapi": "3.1.0",
+		"info": {"title": "Nested Bodies", "version": "1.0.0"},
+		"servers": [{"url": "` + srv.URL + `"}],
+		"paths": {
+			"/metadata/{id}": {
+				"post": {
+					"operationId": "set_metadata",
+					"parameters": [
+						{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
+					],
+					"requestBody": {
+						"required": true,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": ["label"],
+									"properties": {
+										"label": {"type": "string"}
+									},
+									"additionalProperties": {"type": "string"}
+								}
+							}
+						}
+					},
+					"responses": {"200": {"description": "OK"}}
+				}
+			},
+			"/contacts": {
+				"post": {
+					"operationId": "create_contact",
+					"requestBody": {
+						"required": true,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"name": {"type": "string"}
+									},
+									"oneOf": [
+										{"required": ["email"], "properties": {"email": {"type": "string"}}},
+										{"required": ["phone"], "properties": {"phone": {"type": "string"}}}
+									]
+								}
+							}
+						}
+					},
+					"responses": {"200": {"description": "OK"}}
+				}
+			}
+		}
+	}`
+
+	compiled, err := openapi.CompileBytes([]byte(spec), testOpenAPIPolicy(), openapi.Options{})
+	if err != nil {
+		t.Fatalf("CompileBytes failed: %v", err)
+	}
+	opsByName := map[string]routing.MCPOpenAPIOperation{}
+	for _, op := range compiled.Binding.Operations {
+		opsByName[op.ToolName] = op
+	}
+
+	dialer := NewDialer(testOpenAPIPolicy(), nil)
+	peer, err := dialer(context.Background(), compiled.BaseURL, nil, TransportOptions{
+		ClientName: "test-client",
+		Timeout:    5 * time.Second,
+		Transport:  routing.MCPOpenAPI,
+		OpenAPI:    compiled.Binding,
+	})
+	if err != nil {
+		t.Fatalf("dial OpenAPI failed: %v", err)
+	}
+	defer peer.Close(context.Background())
+
+	t.Run("dynamic map body", func(t *testing.T) {
+		op := opsByName["set_metadata"]
+		args := json.RawMessage(`{"id":"res-1","body":{"label":"primary","env":"prod","region":"eu"}}`)
+		if err := routing.ValidateToolArguments(op.InputSchema, args); err != nil {
+			t.Fatalf("ValidateToolArguments failed: %v", err)
+		}
+		res, err := peer.CallTool(context.Background(), "set_metadata", args)
+		if err != nil || res.IsError {
+			t.Fatalf("CallTool failed: res=%+v err=%v", res, err)
+		}
+		if gotPath != "/metadata/res-1" || gotContentType != "application/json" {
+			t.Fatalf("unexpected request target: path=%q content-type=%q", gotPath, gotContentType)
+		}
+		if gotBody != `{"env":"prod","label":"primary","region":"eu"}` {
+			t.Fatalf("got HTTP body %s, want exact JSON object with dynamic keys", gotBody)
+		}
+	})
+
+	t.Run("composed oneOf body", func(t *testing.T) {
+		op := opsByName["create_contact"]
+		args := json.RawMessage(`{"body":{"name":"Ada","email":"ada@example.com"}}`)
+		if err := routing.ValidateToolArguments(op.InputSchema, args); err != nil {
+			t.Fatalf("ValidateToolArguments failed: %v", err)
+		}
+		res, err := peer.CallTool(context.Background(), "create_contact", args)
+		if err != nil || res.IsError {
+			t.Fatalf("CallTool failed: res=%+v err=%v", res, err)
+		}
+		if gotPath != "/contacts" || gotContentType != "application/json" {
+			t.Fatalf("unexpected request target: path=%q content-type=%q", gotPath, gotContentType)
+		}
+		if gotBody != `{"email":"ada@example.com","name":"Ada"}` {
+			t.Fatalf("got HTTP body %s, want exact composed JSON object", gotBody)
+		}
+	})
 }

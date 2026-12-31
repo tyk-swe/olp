@@ -87,10 +87,16 @@ type responseBody struct {
 	Usage  *responseUsage `json:"usage"`
 }
 
+type errorBody struct {
+	Code    string `json:"code"`
+	EventID string `json:"event_id"`
+}
+
 type frame struct {
 	Type       string        `json:"type"`
 	ResponseID string        `json:"response_id"`
 	Response   *responseBody `json:"response"`
+	Error      *errorBody    `json:"error"`
 }
 
 func decodeStrict(data []byte) (frame, bool) {
@@ -101,7 +107,23 @@ func decodeStrict(data []byte) (frame, bool) {
 	eventType, validType := stringField(root, "type")
 	responseID, validID := stringField(root, "response_id")
 	response, validResponse := decodeResponse(root)
-	return frame{Type: eventType, ResponseID: responseID, Response: response}, validType && validID && validResponse
+	var errBody *errorBody
+	validError := true
+	if eventType == "error" {
+		errBody, validError = decodeError(root)
+	}
+	return frame{Type: eventType, ResponseID: responseID, Response: response, Error: errBody},
+		validType && validID && validResponse && validError
+}
+
+func decodeError(root oif.Value) (*errorBody, bool) {
+	errObj, present, valid := optionalObject(root, "error")
+	if !present || !valid {
+		return nil, valid
+	}
+	code, validCode := stringField(errObj, "code")
+	eventID, validEventID := stringField(errObj, "event_id")
+	return &errorBody{Code: code, EventID: eventID}, validCode && validEventID
 }
 
 func decodeResponse(root oif.Value) (*responseBody, bool) {

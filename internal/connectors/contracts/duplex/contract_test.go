@@ -62,3 +62,69 @@ func TestBedrockSetupAndObserverEnforceEventAllowlistAndUsageOrder(t *testing.T)
 		t.Fatal("Bedrock observer stayed complete after uncovered client input following usageEvent")
 	}
 }
+
+func vertexProvider() connectors.Config {
+	return connectors.Config{
+		Kind:            connectors.KindVertexAI,
+		VendorID:        "google-vertex",
+		ProfileID:       "vertex-realtime",
+		ProfileRevision: connectors.ProfileRevision,
+		Endpoint:        "https://us-central1-aiplatform.googleapis.com/v1/projects/audit-project/locations/us-central1/publishers/google",
+		CloudRegion:     "us-central1",
+		CloudProject:    "audit-project",
+		AuthMode:        connectors.AuthServiceAccount,
+	}
+}
+
+func TestVertexObserverZeroOutputTurnsCompleteAccounting(t *testing.T) {
+	t.Parallel()
+	tmpl, err := Compile(Config{Provider: vertexProvider(), Model: "gemini-live-2.5-flash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	obs := tmpl.Observer(4096)
+
+	if _, err := obs.ServerFrame([]byte(`{"setupComplete":{}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := obs.ClientFrame([]byte(`{"clientContent":{"turns":[{"role":"user","parts":[{"text":"hi"}]}],"turnComplete":true}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := obs.ServerFrame([]byte(`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"totalTokenCount":10}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if !obs.Complete() {
+		t.Fatal("Vertex observer should be complete after zero-output turn")
+	}
+	u := obs.Usage()
+	if u == nil || u.InputTokens != 10 || u.OutputTokens != 0 || u.TotalTokens != 10 {
+		t.Fatalf("Vertex zero-output usage = %+v, want in=10 out=0 total=10", u)
+	}
+
+	// Second turn: thinking-only zero-output turn where usageMetadata follows turnComplete.
+	if err := obs.ClientFrame([]byte(`{"clientContent":{"turns":[{"role":"user","parts":[{"text":"think"}]}],"turnComplete":true}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := obs.ServerFrame([]byte(`{"serverContent":{"turnComplete":true}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := obs.ServerFrame([]byte(`{"usageMetadata":{"promptTokenCount":20,"cachedContentTokenCount":5,"toolUsePromptTokenCount":4,"thoughtsTokenCount":7,"totalTokenCount":31,"promptTokensDetails":[{"modality":"AUDIO","tokenCount":12}]}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if !obs.Complete() {
+		t.Fatal("Vertex observer should be complete after thinking-only zero-output turn")
+	}
+	u = obs.Usage()
+	if u == nil || u.InputTokens != 34 || u.OutputTokens != 7 || u.TotalTokens != 41 {
+		t.Fatalf("Vertex accumulated usage = %+v, want in=34 out=7 total=41", u)
+	}
+	if u.CachedInputTokens == nil || *u.CachedInputTokens != 5 {
+		t.Fatalf("CachedInputTokens = %v, want 5", u.CachedInputTokens)
+	}
+	if u.ReasoningTokens == nil || *u.ReasoningTokens != 7 {
+		t.Fatalf("ReasoningTokens = %v, want 7", u.ReasoningTokens)
+	}
+	if u.AudioInputTokens == nil || *u.AudioInputTokens != 12 {
+		t.Fatalf("AudioInputTokens = %v, want 12", u.AudioInputTokens)
+	}
+}

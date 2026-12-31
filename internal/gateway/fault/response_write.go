@@ -320,13 +320,14 @@ func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
 		return 0 // the client is gone; nothing more can be delivered
 	}
 	if !sw.Committed {
+		surface := sw.Family.Surface()
 		if failure.Status > 0 {
 			if sw.Headers != nil && sw.Headers.Error != nil {
 				sw.Headers.Error(sw.W.Header())
 			}
-			WriteSurfaceError(sw.W, failure, sw.Family.Surface())
+			WriteSurfaceError(sw.W, failure, surface)
 		}
-		return failure.Status
+		return failure.SurfaceStatus(surface)
 	}
 	if sw.terminalDelivered {
 		if sw.JSONArray && !sw.jsonClosed {
@@ -414,7 +415,7 @@ func bedrockStreamExceptionType(e *Error) string {
 		return "throttlingException"
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		return "validationException"
-	case http.StatusServiceUnavailable:
+	case http.StatusServiceUnavailable, StatusOverloaded:
 		return "serviceUnavailableException"
 	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusGatewayTimeout:
 		return "internalServerException"
