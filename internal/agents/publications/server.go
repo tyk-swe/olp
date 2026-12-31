@@ -41,6 +41,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	}
 	s.access.Route(mux, "GET /api/v1/prompts/{publication_id}/metrics", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.metrics(r, p) })
 	s.access.Route(mux, "PUT /api/v1/prompts/{publication_id}/labels/{label}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.write(r, "prompt", "label") })
+	s.access.Route(mux, "POST /api/v1/prompts/{publication_id}/render", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.render(r, p) }, access.MaxBody(1<<20))
 }
 
 func (s *Server) list(r *http.Request, p authz.Principal, kind string) (httpkit.Reply, error) {

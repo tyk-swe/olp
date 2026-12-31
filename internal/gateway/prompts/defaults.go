@@ -9,11 +9,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-type parameter struct {
-	name  string
-	value string
-}
-
 func parameterNames(family wire.Format) (string, string) {
 	if family == wire.Responses {
 		return "max_output_tokens", "top_p"
@@ -24,22 +19,9 @@ func parameterNames(family wire.Format) (string, string) {
 	return "max_tokens", "top_p"
 }
 
-func defaults(family wire.Format, parameters *prompts.Parameters) []parameter {
-	if parameters == nil {
-		return nil
-	}
+func defaults(family wire.Format, parameters *prompts.Parameters) []prompts.FormattedParameter {
 	maxField, topField := parameterNames(family)
-	var out []parameter
-	if parameters.Temperature != nil {
-		out = append(out, parameter{name: "temperature", value: strconv.FormatFloat(*parameters.Temperature, 'g', -1, 64)})
-	}
-	if parameters.TopP != nil {
-		out = append(out, parameter{name: topField, value: strconv.FormatFloat(*parameters.TopP, 'g', -1, 64)})
-	}
-	if parameters.MaxOutputTokens != nil {
-		out = append(out, parameter{name: maxField, value: strconv.FormatInt(*parameters.MaxOutputTokens, 10)})
-	}
-	return out
+	return prompts.FormatParameters(parameters, maxField, topField)
 }
 
 func applyDefaults(doc oif.Document, family wire.Format, parameters *prompts.Parameters) (oif.Document, error) {
@@ -137,7 +119,7 @@ func applyGeminiDefaults(doc oif.Document, family wire.Format, parameters *promp
 	if !exists {
 		fields := make([]string, len(defaults))
 		for i, value := range defaults {
-			fields[i] = strconv.Quote(value.name) + ":" + value.value
+			fields[i] = strconv.Quote(value.Name) + ":" + value.Value
 		}
 		return oif.Apply(doc, []oif.Change{{Pointer: "/generationConfig", Value: "{" + strings.Join(fields, ",") + "}", Origin: oif.ResourceBinding, Reason: "published prompt defaults"}})
 	}
@@ -147,18 +129,18 @@ func applyGeminiDefaults(doc oif.Document, family wire.Format, parameters *promp
 	return applyDefaultFields(doc, config, "/generationConfig", family, defaults)
 }
 
-func applyDefaultFields(doc oif.Document, container oif.Value, prefix string, family wire.Format, defaults []parameter) (oif.Document, error) {
+func applyDefaultFields(doc oif.Document, container oif.Value, prefix string, family wire.Format, defaults []prompts.FormattedParameter) (oif.Document, error) {
 	var changes []oif.Change
 	for _, value := range defaults {
-		if _, exists := container.Lookup(value.name); exists {
+		if _, exists := container.Lookup(value.Name); exists {
 			continue
 		}
-		if family == wire.Chat && value.name == "max_tokens" {
+		if family == wire.Chat && value.Name == "max_tokens" {
 			if _, exists := container.Lookup("max_completion_tokens"); exists {
 				continue
 			}
 		}
-		changes = append(changes, oif.Change{Pointer: prefix + "/" + value.name, Value: value.value, Origin: oif.ResourceBinding, Reason: "published prompt defaults"})
+		changes = append(changes, oif.Change{Pointer: prefix + "/" + value.Name, Value: value.Value, Origin: oif.ResourceBinding, Reason: "published prompt defaults"})
 	}
 	return oif.Apply(doc, changes)
 }

@@ -279,15 +279,37 @@ func (v *View) SelectPromptPublication(projectID, publicationID, revisionID, lab
 	return agent.CloneRevision(v.snapshot.AgentPublications[chosen.index]), true
 }
 
+// SelectWeightedPromptTarget deterministically picks one target revision from a
+// weighted prompt label split using weighted rendezvous hashing (Score) seeded
+// with affinity.
+func SelectWeightedPromptTarget(publicationID, label string, targets []agent.PromptLabelTarget, affinity []byte) (agent.PromptLabelTarget, bool) {
+	if len(targets) == 0 {
+		return agent.PromptLabelTarget{}, false
+	}
+	best := rendezvousPrompt(publicationID, label, len(targets), func(i int) (string, int) {
+		return targets[i].RevisionID, targets[i].Weight
+	}, affinity)
+	return targets[best], true
+}
+
 func pickWeightedPromptTarget(publicationID, label string, targets []weightedPromptTarget, affinity []byte) weightedPromptTarget {
+	return targets[rendezvousPrompt(publicationID, label, len(targets), func(i int) (string, int) {
+		return targets[i].revisionID, targets[i].weight
+	}, affinity)]
+}
+
+// rendezvousPrompt returns the index of the winning target among n > 0.
+func rendezvousPrompt(publicationID, label string, n int, target func(int) (string, int), affinity []byte) int {
+	if n == 1 {
+		return 0
+	}
 	pubUUID := parseOrHashUUID(publicationID)
-	best := targets[0]
-	bestScore := Score(pubUUID, parseOrHashUUID(best.revisionID), int64(best.weight), "prompt_label", label, "", affinity)
-	for _, candidate := range targets[1:] {
-		score := Score(pubUUID, parseOrHashUUID(candidate.revisionID), int64(candidate.weight), "prompt_label", label, "", affinity)
-		if score > bestScore || (score == bestScore && candidate.revisionID < best.revisionID) {
-			best = candidate
-			bestScore = score
+	best, bestID, bestScore := 0, "", float64(0)
+	for i := range n {
+		revisionID, weight := target(i)
+		score := Score(pubUUID, parseOrHashUUID(revisionID), int64(weight), "prompt_label", label, "", affinity)
+		if i == 0 || score > bestScore || (score == bestScore && revisionID < bestID) {
+			best, bestID, bestScore = i, revisionID, score
 		}
 	}
 	return best
