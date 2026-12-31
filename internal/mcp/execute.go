@@ -166,7 +166,7 @@ func (s *Executor) reserveToolCall(ctx context.Context, in CallRequest) (*accoun
 
 func (s *Executor) dispatchToolCall(ctx context.Context, in CallRequest, credential []byte, reservation *accounting.Reservation, arguments json.RawMessage) (dispatchResult, *Failure) {
 	tool := in.Tool
-	transport, err := s.connect(ctx, tool.Endpoint, credential, upstream.TransportOptions{ClientName: "openllmproxy-tools", Timeout: defaultCallTimeout, Transport: tool.Transport, Stdio: tool.Stdio, OpenAPI: tool.OpenAPI})
+	transport, err := s.connect(ctx, tool.Endpoint, credential, upstream.TransportOptions{ClientName: "openllmproxy-tools", Timeout: defaultCallTimeout, Transport: tool.Transport, Stdio: tool.Stdio, CompiledOpenAPI: tool.OpenAPI})
 	if err != nil {
 		s.release(reservation)
 		return dispatchResult{certification: sessions.Invalid}, refusal("upstream_unavailable", "The upstream MCP server could not be reached, so the tool was not called.")

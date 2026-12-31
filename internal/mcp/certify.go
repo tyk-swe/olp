@@ -84,7 +84,7 @@ func (s *Executor) certifyServer(ctx context.Context, authority keyauthority.Aut
 	if credential != nil {
 		defer clear(credential)
 	}
-	transport, err := s.connect(ctx, tool.Endpoint, credential, upstream.TransportOptions{ClientName: "openllmproxy-certifier", Timeout: initializeCertifyTimeout, Transport: tool.Transport, Stdio: tool.Stdio, OpenAPI: tool.OpenAPI})
+	transport, err := s.connect(ctx, tool.Endpoint, credential, upstream.TransportOptions{ClientName: "openllmproxy-certifier", Timeout: initializeCertifyTimeout, Transport: tool.Transport, Stdio: tool.Stdio, CompiledOpenAPI: tool.OpenAPI})
 	if err != nil {
 		return serverCertification{state: sessions.Invalid}
 	}

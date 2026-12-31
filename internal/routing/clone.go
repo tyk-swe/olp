@@ -29,7 +29,7 @@ func (s *Snapshot) Clone() *Snapshot {
 			ID: server.ID, ProjectID: server.ProjectID, RevisionID: server.RevisionID, Endpoint: server.Endpoint,
 			Transport: server.Transport, Protocol: server.Protocol, Digest: server.Digest,
 			CredentialID: ptr.Clone(server.CredentialID), UnitPrice: ptr.Clone(server.UnitPrice), ToolPrices: maps.Clone(server.ToolPrices),
-			OAuth: server.OAuth.Clone(), Delegation: server.Delegation.Clone(), Stdio: server.Stdio.Clone(),
+			OAuth: server.OAuth.Clone(), Delegation: server.Delegation.Clone(), Stdio: server.Stdio.Clone(), OpenAPI: server.OpenAPI.Clone(),
 			CallsPerMinute: server.CallsPerMinute, MaxConcurrency: server.MaxConcurrency,
 			PerKeyCallsPerMinute: server.PerKeyCallsPerMinute, PerKeyMaxConcurrency: server.PerKeyMaxConcurrency,
 			Tools: tools,
