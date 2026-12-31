@@ -1,15 +1,7 @@
 import type { FieldErrors } from '#lib/editing/validation.js';
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import type { components } from '#lib/management/schema.js';
-import {
-  keyScopedLimitsInput,
-  limitErrors,
-  limitForm,
-  limitsInput,
-  limitsError,
-  type LimitForm,
-  type LimitKey
-} from './limitForm';
+import { limitErrors, limitForm, limitsInput, limitsError, type LimitForm, type LimitKey } from './limitForm';
 
 type AdmissionLimits = components['schemas']['KeyScopedLimits'];
 type NamedLimits = Record<string, AdmissionLimits>;
@@ -36,10 +28,6 @@ export function namedLimitRow(name = '', limits?: AdmissionLimits): NamedLimitRo
 
 export function namedLimitForm(value?: NamedLimits | null): NamedLimitRow[] {
   return Object.entries(value ?? {}).map(([name, limits]) => namedLimitRow(name, limits));
-}
-
-export function keyScopedNamedLimitsInput(form: NamedLimitRow[]): NamedLimits {
-  return Object.fromEntries(form.map((row) => [row.name.trim(), keyScopedLimitsInput(row.limits)]));
 }
 
 export function namedLimitsInput(form: NamedLimitRow[]): Record<string, components['schemas']['EndUserLimits']> {

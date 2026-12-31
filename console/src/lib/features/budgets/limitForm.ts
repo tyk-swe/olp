@@ -20,7 +20,6 @@ export const limitFields = [
   { key: 'total_cost_limit', label: 'Total / lifetime budget', kind: 'decimal', placeholder: 'Unlimited' },
   { key: 'budget_duration', label: 'Budget duration', kind: 'duration', placeholder: 'Lifetime (e.g. 1h, 10d, 30d)' }
 ] as const;
-export const keyScopedLimitFields = limitFields;
 
 const BUDGET_DURATION_RE = /^([1-9][0-9]*)(m|h|d|w)$/;
 const UNIT_SECONDS: Record<string, number> = { m: 60, h: 3600, d: 86400, w: 604800 };
@@ -72,10 +71,6 @@ export function limitsInput(form: LimitForm, patch = false): AdmissionLimits {
       ? { enforcement_mode: form.enforcement_mode }
       : {})
   };
-}
-
-export function keyScopedLimitsInput(form: LimitForm): KeyScopedLimits {
-  return limitsInput(form);
 }
 
 function limitError(field: (typeof limitFields)[number], value: string, all: LimitForm) {
