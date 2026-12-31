@@ -2,7 +2,7 @@
   "name": "olp-qualification-clients",
   "private": true,
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.357",
+    "@anthropic-ai/claude-code": "2.1.358",
     "@openai/codex": "0.180.0",
     "opencode-ai": "1.19.6"
   }
