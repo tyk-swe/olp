@@ -76,6 +76,8 @@ func TestDiffMappingsTracksHTTPBindings(t *testing.T) {
 		{"parameter location", func(op *routing.MCPOpenAPIOperation) { op.Parameters[0].In = "header" }},
 		{"parameter name", func(op *routing.MCPOpenAPIOperation) { op.Parameters[0].Name = "resource_id" }},
 		{"required parameter", func(op *routing.MCPOpenAPIOperation) { op.Parameters[0].Required = true }},
+		{"parameter style", func(op *routing.MCPOpenAPIOperation) { op.Parameters[0].Style = "pipeDelimited" }},
+		{"parameter explode", func(op *routing.MCPOpenAPIOperation) { v := false; op.Parameters[0].Explode = &v }},
 		{"media type", func(op *routing.MCPOpenAPIOperation) { op.BodyMediaType = "text/plain" }},
 		{"body binding", func(op *routing.MCPOpenAPIOperation) { op.BodyProperty = ""; op.BodyIsRoot = true }},
 	} {
@@ -102,5 +104,23 @@ func TestDiffMappingsTracksHTTPBindings(t *testing.T) {
 	got := diffMappings(saved, live)
 	if len(got) != 2 || got[0].ToolName != "added" || got[0].Saved != nil || got[0].Discovered == nil || got[1].ToolName != "lookup" || got[1].Saved == nil || got[1].Discovered != nil {
 		t.Fatalf("add/remove changes = %+v", got)
+	}
+
+	explodeFalse := false
+	savedWithExplode := &routing.MCPOpenAPIBinding{Operations: []routing.MCPOpenAPIOperation{
+		{ToolName: "lookup", Method: "GET", Path: "/records", Parameters: []routing.MCPOpenAPIParameter{{PropertyName: "tags", Name: "tags", In: "query", Explode: &explodeFalse}}},
+	}}
+	discoveredWithExplode := savedWithExplode.Clone()
+	*discoveredWithExplode.Operations[0].Parameters[0].Explode = true
+	if *savedWithExplode.Operations[0].Parameters[0].Explode {
+		t.Fatal("binding Clone shared Explode pointer")
+	}
+	changes := diffMappings(savedWithExplode, discoveredWithExplode)
+	if len(changes) != 1 || changes[0].Saved == nil || changes[0].Saved.Parameters[0].Explode == nil {
+		t.Fatalf("explode mapping change = %+v", changes)
+	}
+	*changes[0].Saved.Parameters[0].Explode = true
+	if *savedWithExplode.Operations[0].Parameters[0].Explode {
+		t.Fatal("diffMappings shared Explode pointer with saved binding")
 	}
 }

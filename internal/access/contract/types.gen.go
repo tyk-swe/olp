@@ -1728,6 +1728,39 @@ func (e MCPOpenAPIParameterIn) Valid() bool {
 	}
 }
 
+// Defines values for MCPOpenAPIParameterStyle.
+const (
+	MCPOpenAPIParameterStyleDeepObject     MCPOpenAPIParameterStyle = "deepObject"
+	MCPOpenAPIParameterStyleForm           MCPOpenAPIParameterStyle = "form"
+	MCPOpenAPIParameterStyleLabel          MCPOpenAPIParameterStyle = "label"
+	MCPOpenAPIParameterStyleMatrix         MCPOpenAPIParameterStyle = "matrix"
+	MCPOpenAPIParameterStylePipeDelimited  MCPOpenAPIParameterStyle = "pipeDelimited"
+	MCPOpenAPIParameterStyleSimple         MCPOpenAPIParameterStyle = "simple"
+	MCPOpenAPIParameterStyleSpaceDelimited MCPOpenAPIParameterStyle = "spaceDelimited"
+)
+
+// Valid indicates whether the value is a known member of the MCPOpenAPIParameterStyle enum.
+func (e MCPOpenAPIParameterStyle) Valid() bool {
+	switch e {
+	case MCPOpenAPIParameterStyleDeepObject:
+		return true
+	case MCPOpenAPIParameterStyleForm:
+		return true
+	case MCPOpenAPIParameterStyleLabel:
+		return true
+	case MCPOpenAPIParameterStyleMatrix:
+		return true
+	case MCPOpenAPIParameterStylePipeDelimited:
+		return true
+	case MCPOpenAPIParameterStyleSimple:
+		return true
+	case MCPOpenAPIParameterStyleSpaceDelimited:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MCPRegisteredCatalogProtocolVersion.
 const (
 	MCPRegisteredCatalogProtocolVersionN20250326 MCPRegisteredCatalogProtocolVersion = "2025-03-26"
@@ -4453,14 +4486,19 @@ type MCPOpenAPIOverride struct {
 
 // MCPOpenAPIParameter defines model for MCPOpenAPIParameter.
 type MCPOpenAPIParameter struct {
-	In           MCPOpenAPIParameterIn `json:"in"`
-	Name         string                `json:"name"`
-	PropertyName string                `json:"property_name"`
-	Required     *bool                 `json:"required,omitempty"`
+	Explode      *bool                     `json:"explode,omitempty"`
+	In           MCPOpenAPIParameterIn     `json:"in"`
+	Name         string                    `json:"name"`
+	PropertyName string                    `json:"property_name"`
+	Required     *bool                     `json:"required,omitempty"`
+	Style        *MCPOpenAPIParameterStyle `json:"style,omitempty"`
 }
 
 // MCPOpenAPIParameterIn defines model for MCPOpenAPIParameter.In.
 type MCPOpenAPIParameterIn string
+
+// MCPOpenAPIParameterStyle defines model for MCPOpenAPIParameter.Style.
+type MCPOpenAPIParameterStyle string
 
 // MCPRegisteredCatalog defines model for MCPRegisteredCatalog.
 type MCPRegisteredCatalog struct {

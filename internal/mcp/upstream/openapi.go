@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
+	"mime"
 	"net/http"
 	"net/url"
 	"slices"
@@ -179,14 +181,18 @@ func (c *openAPITransport) buildRequestTarget(op routing.MCPOpenAPIOperation, ar
 			}
 			continue
 		}
+		style, explode := routing.EffectiveOpenAPIParameterStyle(p.In, p.Style, p.Explode)
 		switch p.In {
 		case "path":
-			str := stringifyScalar(val)
-			resolvedPath = strings.ReplaceAll(resolvedPath, "{"+p.Name+"}", url.PathEscape(str))
+			str, err := serializePathParameter(p.Name, style, explode, val)
+			if err != nil {
+				return "", nil, nil, err
+			}
+			resolvedPath = strings.ReplaceAll(resolvedPath, "{"+p.Name+"}", str)
 		case "query":
-			appendQueryValue(query, p.Name, val)
+			appendQueryValue(query, p.Name, style, explode, val)
 		case "header":
-			str := stringifyScalar(val)
+			str := serializeHeaderParameter(style, explode, val)
 			if !routing.ValidOpenAPIHeader(p.Name) || !httpguts.ValidHeaderFieldValue(str) {
 				return "", nil, nil, &RPCError{Code: -32602, Message: "Invalid header parameter."}
 			}
@@ -196,6 +202,9 @@ func (c *openAPITransport) buildRequestTarget(op routing.MCPOpenAPIOperation, ar
 
 	if !strings.HasPrefix(resolvedPath, "/") {
 		resolvedPath = "/" + resolvedPath
+	}
+	if !validResolvedPath(resolvedPath) {
+		return "", nil, nil, &RPCError{Code: -32602, Message: "Invalid path parameter."}
 	}
 	fullURL := c.endpoint + resolvedPath
 	if encodedQuery := query.Encode(); encodedQuery != "" {
@@ -231,17 +240,26 @@ func buildRequestBody(op routing.MCPOpenAPIOperation, args map[string]any, consu
 		return nil, "", nil
 	}
 
-	switch op.BodyMediaType {
+	mediaType, _, err := mime.ParseMediaType(op.BodyMediaType)
+	if err != nil {
+		mediaType = strings.ToLower(strings.TrimSpace(op.BodyMediaType))
+	}
+	switch mediaType {
 	case "application/x-www-form-urlencoded":
 		form := url.Values{}
 		if obj, ok := payload.(map[string]any); ok {
-			for k, v := range obj {
-				appendQueryValue(form, k, v)
+			for _, k := range slices.Sorted(maps.Keys(obj)) {
+				// Exploding a map would drop its key and collide with sibling fields.
+				if nested, ok := obj[k].(map[string]any); ok {
+					form.Add(k, stringifyScalar(nested))
+					continue
+				}
+				appendQueryValue(form, k, "form", true, obj[k])
 			}
 		}
-		return strings.NewReader(form.Encode()), "application/x-www-form-urlencoded", nil
+		return strings.NewReader(form.Encode()), op.BodyMediaType, nil
 	case "text/plain":
-		return strings.NewReader(stringifyScalar(payload)), "text/plain", nil
+		return strings.NewReader(stringifyScalar(payload)), op.BodyMediaType, nil
 	default:
 		encoded, err := json.Marshal(payload)
 		if err != nil {
@@ -251,14 +269,291 @@ func buildRequestBody(op routing.MCPOpenAPIOperation, args map[string]any, consu
 	}
 }
 
-func appendQueryValue(q url.Values, name string, val any) {
-	switch x := val.(type) {
-	case []any:
-		for _, item := range x {
-			q.Add(name, stringifyScalar(item))
+func escapePathToken(raw string) (string, error) {
+	if raw == "." || raw == ".." || strings.Contains(raw, "..") || strings.ContainsAny(raw, "\\\x00") || strings.Contains(strings.ToLower(raw), "%2e%2e") {
+		return "", &RPCError{Code: -32602, Message: "Invalid path parameter."}
+	}
+	return url.PathEscape(raw), nil
+}
+
+func validResolvedPath(p string) bool {
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, "?#\\") || strings.Contains(p, "..") {
+		return false
+	}
+	for seg := range strings.SplitSeq(p, "/") {
+		if seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func serializePathParameter(name, style string, explode bool, val any) (string, error) {
+	switch style {
+	case "simple":
+		switch x := val.(type) {
+		case []any:
+			parts := make([]string, len(x))
+			for i, item := range x {
+				escaped, err := escapePathToken(stringifyScalar(item))
+				if err != nil {
+					return "", err
+				}
+				parts[i] = escaped
+			}
+			return strings.Join(parts, ","), nil
+		case map[string]any:
+			keys := slices.Sorted(maps.Keys(x))
+			if explode {
+				parts := make([]string, len(keys))
+				for i, k := range keys {
+					ek, err := escapePathToken(k)
+					if err != nil {
+						return "", err
+					}
+					ev, err := escapePathToken(stringifyScalar(x[k]))
+					if err != nil {
+						return "", err
+					}
+					parts[i] = ek + "=" + ev
+				}
+				return strings.Join(parts, ","), nil
+			}
+			parts := make([]string, 0, len(keys)*2)
+			for _, k := range keys {
+				ek, err := escapePathToken(k)
+				if err != nil {
+					return "", err
+				}
+				ev, err := escapePathToken(stringifyScalar(x[k]))
+				if err != nil {
+					return "", err
+				}
+				parts = append(parts, ek, ev)
+			}
+			return strings.Join(parts, ","), nil
+		default:
+			return escapePathToken(stringifyScalar(val))
+		}
+	case "label":
+		switch x := val.(type) {
+		case []any:
+			if len(x) == 0 {
+				return ".", nil
+			}
+			parts := make([]string, len(x))
+			for i, item := range x {
+				escaped, err := escapePathToken(stringifyScalar(item))
+				if err != nil {
+					return "", err
+				}
+				parts[i] = escaped
+			}
+			sep := ","
+			if explode {
+				sep = "."
+			}
+			return "." + strings.Join(parts, sep), nil
+		case map[string]any:
+			keys := slices.Sorted(maps.Keys(x))
+			if len(keys) == 0 {
+				return ".", nil
+			}
+			if explode {
+				parts := make([]string, len(keys))
+				for i, k := range keys {
+					ek, err := escapePathToken(k)
+					if err != nil {
+						return "", err
+					}
+					ev, err := escapePathToken(stringifyScalar(x[k]))
+					if err != nil {
+						return "", err
+					}
+					parts[i] = ek + "=" + ev
+				}
+				return "." + strings.Join(parts, "."), nil
+			}
+			parts := make([]string, 0, len(keys)*2)
+			for _, k := range keys {
+				ek, err := escapePathToken(k)
+				if err != nil {
+					return "", err
+				}
+				ev, err := escapePathToken(stringifyScalar(x[k]))
+				if err != nil {
+					return "", err
+				}
+				parts = append(parts, ek, ev)
+			}
+			return "." + strings.Join(parts, ","), nil
+		default:
+			escaped, err := escapePathToken(stringifyScalar(val))
+			if err != nil {
+				return "", err
+			}
+			return "." + escaped, nil
+		}
+	case "matrix":
+		escapedName, err := escapePathToken(name)
+		if err != nil {
+			return "", err
+		}
+		switch x := val.(type) {
+		case []any:
+			if len(x) == 0 {
+				return ";" + escapedName, nil
+			}
+			if explode {
+				parts := make([]string, len(x))
+				for i, item := range x {
+					ev, err := escapePathToken(stringifyScalar(item))
+					if err != nil {
+						return "", err
+					}
+					parts[i] = ";" + escapedName + "=" + ev
+				}
+				return strings.Join(parts, ""), nil
+			}
+			parts := make([]string, len(x))
+			for i, item := range x {
+				ev, err := escapePathToken(stringifyScalar(item))
+				if err != nil {
+					return "", err
+				}
+				parts[i] = ev
+			}
+			return ";" + escapedName + "=" + strings.Join(parts, ","), nil
+		case map[string]any:
+			keys := slices.Sorted(maps.Keys(x))
+			if len(keys) == 0 {
+				return ";" + escapedName, nil
+			}
+			if explode {
+				parts := make([]string, len(keys))
+				for i, k := range keys {
+					ek, err := escapePathToken(k)
+					if err != nil {
+						return "", err
+					}
+					ev, err := escapePathToken(stringifyScalar(x[k]))
+					if err != nil {
+						return "", err
+					}
+					parts[i] = ";" + ek + "=" + ev
+				}
+				return strings.Join(parts, ""), nil
+			}
+			parts := make([]string, 0, len(keys)*2)
+			for _, k := range keys {
+				ek, err := escapePathToken(k)
+				if err != nil {
+					return "", err
+				}
+				ev, err := escapePathToken(stringifyScalar(x[k]))
+				if err != nil {
+					return "", err
+				}
+				parts = append(parts, ek, ev)
+			}
+			return ";" + escapedName + "=" + strings.Join(parts, ","), nil
+		default:
+			escaped, err := escapePathToken(stringifyScalar(val))
+			if err != nil {
+				return "", err
+			}
+			if escaped == "" {
+				return ";" + escapedName, nil
+			}
+			return ";" + escapedName + "=" + escaped, nil
 		}
 	default:
+		return "", &RPCError{Code: -32602, Message: "Unsupported path parameter style."}
+	}
+}
+
+func serializeHeaderParameter(_ string, explode bool, val any) string {
+	switch x := val.(type) {
+	case []any:
+		parts := make([]string, len(x))
+		for i, item := range x {
+			parts[i] = stringifyScalar(item)
+		}
+		return strings.Join(parts, ",")
+	case map[string]any:
+		keys := slices.Sorted(maps.Keys(x))
+		if explode {
+			parts := make([]string, len(keys))
+			for i, k := range keys {
+				parts[i] = k + "=" + stringifyScalar(x[k])
+			}
+			return strings.Join(parts, ",")
+		}
+		parts := make([]string, 0, len(keys)*2)
+		for _, k := range keys {
+			parts = append(parts, k, stringifyScalar(x[k]))
+		}
+		return strings.Join(parts, ",")
+	default:
+		return stringifyScalar(val)
+	}
+}
+
+func appendQueryValue(q url.Values, name, style string, explode bool, val any) {
+	if style == "deepObject" {
+		appendDeepObjectQuery(q, name, val)
+		return
+	}
+	sep := ","
+	switch style {
+	case "spaceDelimited":
+		sep = " "
+	case "pipeDelimited":
+		sep = "|"
+	}
+	switch x := val.(type) {
+	case []any:
+		if explode {
+			for _, item := range x {
+				q.Add(name, stringifyScalar(item))
+			}
+			return
+		}
+		parts := make([]string, len(x))
+		for i, item := range x {
+			parts[i] = stringifyScalar(item)
+		}
+		q.Add(name, strings.Join(parts, sep))
+	case map[string]any:
+		keys := slices.Sorted(maps.Keys(x))
+		if explode {
+			for _, k := range keys {
+				q.Add(k, stringifyScalar(x[k]))
+			}
+			return
+		}
+		parts := make([]string, 0, len(keys)*2)
+		for _, k := range keys {
+			parts = append(parts, k, stringifyScalar(x[k]))
+		}
+		q.Add(name, strings.Join(parts, sep))
+	default:
 		q.Add(name, stringifyScalar(val))
+	}
+}
+
+func appendDeepObjectQuery(q url.Values, prefix string, val any) {
+	switch x := val.(type) {
+	case map[string]any:
+		for _, k := range slices.Sorted(maps.Keys(x)) {
+			appendDeepObjectQuery(q, prefix+"["+k+"]", x[k])
+		}
+	case []any:
+		for _, item := range x {
+			q.Add(prefix, stringifyScalar(item))
+		}
+	default:
+		q.Add(prefix, stringifyScalar(val))
 	}
 }
 
