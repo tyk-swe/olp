@@ -79,6 +79,7 @@ type Filters struct {
 	StartedBefore *string  `json:"started_before,omitempty"`
 	TraceID       *string  `json:"trace_id,omitempty"`
 	RequestID     *string  `json:"request_id,omitempty"`
+	View          *string  `json:"view,omitempty"`
 }
 
 type SavedView struct {
@@ -211,12 +212,13 @@ func (f Filters) NormalizeAndValidate(scope Scope) (Filters, error) {
 		StartedBefore:    trimOptional(f.StartedBefore),
 		TraceID:          trimOptional(f.TraceID),
 		RequestID:        trimOptional(f.RequestID),
+		View:             trimOptional(f.View),
 	}
 
 	if scope == ScopeUsage {
 		if out.StatusCode != nil || out.StatusClass != nil || out.CacheResult != nil ||
 			out.ErrorClass != nil || out.StartedAfter != nil || out.StartedBefore != nil ||
-			out.TraceID != nil || out.RequestID != nil || out.HasFeedback != nil || out.FeedbackMin != nil || out.FeedbackMax != nil {
+			out.TraceID != nil || out.RequestID != nil || out.View != nil || out.HasFeedback != nil || out.FeedbackMin != nil || out.FeedbackMax != nil {
 			return Filters{}, problem.Fail(http.StatusBadRequest, "invalid_filter", "Usage saved views cannot include request history filter fields.")
 		}
 		if out.Metric != nil {
@@ -233,6 +235,15 @@ func (f Filters) NormalizeAndValidate(scope Scope) (Filters, error) {
 		}
 		if out.Metric != nil || out.Start != nil || out.End != nil || out.Dimension != nil || out.Granularity != nil {
 			return Filters{}, problem.Fail(http.StatusBadRequest, "invalid_filter", "History saved views cannot include usage report filter fields.")
+		}
+		if out.View != nil {
+			v := strings.ToLower(*out.View)
+			switch v {
+			case "requests", "traces", "sessions":
+				out.View = &v
+			default:
+				return Filters{}, problem.Fail(http.StatusBadRequest, "invalid_filter", "Use a view of requests, traces, or sessions.")
+			}
 		}
 	}
 

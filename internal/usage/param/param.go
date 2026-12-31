@@ -156,6 +156,36 @@ func Cursor(query url.Values) (*usage.Cursor, error) {
 	return &usage.Cursor{At: at, ID: id}, nil
 }
 
+// StringCursor parses a timestamp + non-empty string cursor (such as session_id).
+func StringCursor(query url.Values) (*usage.Cursor, error) {
+	raw := Text(query, "cursor")
+	if raw == nil {
+		return nil, nil
+	}
+	at, id, err := usage.DecodeStringCursor(*raw)
+	if err != nil {
+		return nil, problem.Fail(400, "invalid_cursor", "The cursor is invalid.")
+	}
+	return &usage.Cursor{At: at, ID: id}, nil
+}
+
+// TraceCursor parses a timestamp + 32-character hex trace_id cursor.
+func TraceCursor(query url.Values) (*usage.Cursor, error) {
+	raw := Text(query, "cursor")
+	if raw == nil {
+		return nil, nil
+	}
+	at, id, err := usage.DecodeStringCursor(*raw)
+	if err != nil {
+		return nil, problem.Fail(400, "invalid_cursor", "The cursor is invalid.")
+	}
+	decoded, err := hex.DecodeString(id)
+	if err != nil || len(decoded) != 16 {
+		return nil, problem.Fail(400, "invalid_cursor", "The cursor is invalid.")
+	}
+	return &usage.Cursor{At: at, ID: strings.ToLower(id)}, nil
+}
+
 func RevisionCursor(query url.Values) (*int, error) {
 	raw := Text(query, "cursor")
 	if raw == nil {

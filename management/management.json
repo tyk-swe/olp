@@ -26490,6 +26490,231 @@
         }
       }
     },
+    "/api/v1/requests/sessions": {
+      "get": {
+        "operationId": "list_request_sessions",
+        "summary": "List grouped gateway sessions",
+        "description": "Return cursor-paginated grouped session summaries across gateway requests carrying session attribution within the caller's authorized projects. When started_after is omitted, the query is bounded to the last 24 hours.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/RouteQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ProviderIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ModelQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/OperationQuery"
+          },
+          {
+            "$ref": "#/components/parameters/RequestStatusCode"
+          },
+          {
+            "in": "query",
+            "name": "status_class",
+            "required": false,
+            "schema": {
+              "enum": [
+                "errors",
+                "2xx",
+                "4xx",
+                "5xx"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_class",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_after",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_before",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/AttributionKeyQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/SessionIdQuery"
+          },
+          {
+            "in": "query",
+            "name": "cache_result",
+            "required": false,
+            "schema": {
+              "enum": [
+                "hit",
+                "semantic-hit",
+                "miss",
+                "bypass",
+                "any_hit"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_feedback",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_min",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_max",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RequestPayloadSearch"
+          },
+          {
+            "$ref": "#/components/parameters/RequestHasPayload"
+          },
+          {
+            "description": "Filter requests that evaluated the specified guardrail check identifier.",
+            "in": "query",
+            "name": "guardrail_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter requests by guardrail decision outcome.",
+            "in": "query",
+            "name": "guardrail_outcome",
+            "required": false,
+            "schema": {
+              "enum": [
+                "passed",
+                "blocked",
+                "redacted",
+                "masked",
+                "annotated",
+                "monitored",
+                "failed_open",
+                "failed_closed",
+                "skipped"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestSessionListResponse"
+                }
+              }
+            },
+            "description": "Grouped gateway sessions page"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "requests"
+        ]
+      }
+    },
     "/api/v1/requests/{request_id}": {
       "get": {
         "operationId": "get_request",
@@ -30790,6 +31015,231 @@
             "description": "Invalid definition or upstream certification"
           }
         }
+      }
+    },
+    "/api/v1/traces": {
+      "get": {
+        "operationId": "list_traces",
+        "summary": "List grouped traces",
+        "description": "Return cursor-paginated grouped trace summaries combining correlated gateway requests and ingested OTLP spans within the caller's authorized projects. When started_after is omitted, the query is bounded to the last 24 hours.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/RouteQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ProviderIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ModelQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ApiKeyIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/OperationQuery"
+          },
+          {
+            "$ref": "#/components/parameters/RequestStatusCode"
+          },
+          {
+            "in": "query",
+            "name": "status_class",
+            "required": false,
+            "schema": {
+              "enum": [
+                "errors",
+                "2xx",
+                "4xx",
+                "5xx"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_class",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_after",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_before",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/AttributionKeyQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionValueQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AttributionMatchQuery"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/SessionIdQuery"
+          },
+          {
+            "in": "query",
+            "name": "cache_result",
+            "required": false,
+            "schema": {
+              "enum": [
+                "hit",
+                "semantic-hit",
+                "miss",
+                "bypass",
+                "any_hit"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_feedback",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_min",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feedback_max",
+            "required": false,
+            "schema": {
+              "format": "double",
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RequestPayloadSearch"
+          },
+          {
+            "$ref": "#/components/parameters/RequestHasPayload"
+          },
+          {
+            "description": "Filter requests that evaluated the specified guardrail check identifier.",
+            "in": "query",
+            "name": "guardrail_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter requests by guardrail decision outcome.",
+            "in": "query",
+            "name": "guardrail_outcome",
+            "required": false,
+            "schema": {
+              "enum": [
+                "passed",
+                "blocked",
+                "redacted",
+                "masked",
+                "annotated",
+                "monitored",
+                "failed_open",
+                "failed_closed",
+                "skipped"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceListResponse"
+                }
+              }
+            },
+            "description": "Grouped traces page"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "requests"
+        ]
       }
     },
     "/api/v1/traces/{trace_id}": {
@@ -68300,6 +68750,26 @@
         ],
         "type": "object"
       },
+      "RequestSessionListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SessionSummaryResponse"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "RequestSummary": {
         "allOf": [
           {
@@ -72200,6 +72670,14 @@
             "type": "string",
             "format": "uuid"
           },
+          "view": {
+            "type": "string",
+            "enum": [
+              "requests",
+              "traces",
+              "sessions"
+            ]
+          },
           "metric": {
             "type": "string",
             "enum": [
@@ -73841,6 +74319,126 @@
         },
         "required": [
           "tools"
+        ]
+      },
+      "TraceListItem": {
+        "type": "object",
+        "properties": {
+          "trace_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "type": "string"
+          },
+          "latest_activity_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "first_started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "primary_route": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "primary_operation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "span_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_duration_ms": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "output_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cached_input_tokens": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "estimated_cost": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "charge": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unpriced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "trace_id",
+          "latest_activity_at",
+          "first_started_at",
+          "request_count",
+          "span_count",
+          "error_count",
+          "input_tokens",
+          "output_tokens",
+          "cached_input_tokens",
+          "unpriced"
+        ]
+      },
+      "TraceListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TraceListItem"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "TraceResponse": {

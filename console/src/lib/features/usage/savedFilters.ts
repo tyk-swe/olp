@@ -45,6 +45,7 @@ const SHARED_SCALAR_FIELDS = [
 
 const USAGE_SCALAR_FIELDS = ['start', 'end', 'dimension', 'granularity', 'metric'] as const;
 const HISTORY_SCALAR_FIELDS = [
+  'view',
   'status_class',
   'cache_result',
   'error_class',

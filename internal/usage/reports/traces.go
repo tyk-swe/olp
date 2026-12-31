@@ -18,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/usage"
 )
 
 const (
@@ -25,6 +26,8 @@ const (
 	DefaultTraceRequestLimit = 200
 	// DefaultTraceSpanLimit bounds OTLP spans returned in one trace waterfall response.
 	DefaultTraceSpanLimit = 500
+	// DefaultCollectionWindow bounds ListTraces and ListSessions when started_after is omitted.
+	DefaultCollectionWindow = 24 * time.Hour
 )
 
 // TraceSpanItem represents one ingested OTLP span returned in a trace waterfall.
@@ -76,6 +79,26 @@ type TraceResponse struct {
 	SpansTruncated    bool              `json:"spans_truncated"`
 	RequestLimit      int               `json:"request_limit"`
 	SpanLimit         int               `json:"span_limit"`
+}
+
+// TraceListItem is one lean grouped trace summary row returned by GET /api/v1/traces.
+type TraceListItem struct {
+	TraceID           string    `json:"trace_id"`
+	LatestActivityAt  time.Time `json:"latest_activity_at"`
+	FirstStartedAt    time.Time `json:"first_started_at"`
+	PrimaryRoute      *string   `json:"primary_route"`
+	PrimaryOperation  *string   `json:"primary_operation"`
+	RequestCount      int64     `json:"request_count"`
+	SpanCount         int64     `json:"span_count"`
+	ErrorCount        int64     `json:"error_count"`
+	TotalDurationMS   *int64    `json:"total_duration_ms"`
+	InputTokens       int64     `json:"input_tokens"`
+	OutputTokens      int64     `json:"output_tokens"`
+	CachedInputTokens int64     `json:"cached_input_tokens"`
+	EstimatedCost     *string   `json:"estimated_cost"`
+	Charge            *string   `json:"charge"`
+	Currency          *string   `json:"currency"`
+	Unpriced          bool      `json:"unpriced"`
 }
 
 // SessionSummary aggregates latency, token, cost, charge, and error totals
@@ -872,4 +895,354 @@ func ReadSessionSummary(ctx context.Context, q database.Queryer, sessionID strin
 		summary.WallDurationMS = &ms
 	}
 	return summary, nil
+}
+
+func boundedCollectionFilters(f RequestFilters, now time.Time) RequestFilters {
+	if f.StartedAfter != nil {
+		return f
+	}
+	anchor := now.UTC()
+	if f.StartedBefore != nil {
+		anchor = f.StartedBefore.UTC()
+	}
+	after := anchor.Add(-DefaultCollectionWindow)
+	f.StartedAfter = &after
+	return f
+}
+
+func normalizeCollectionLimit(limit int) int {
+	if limit < 1 {
+		return 1
+	}
+	if limit > 200 {
+		return 200
+	}
+	return limit
+}
+
+func hasRequestOnlyFilters(f RequestFilters) bool {
+	if f.Route != nil || f.ProviderID != nil || f.Model != nil || f.Operation != nil ||
+		f.StatusCode != nil || f.CacheResult != nil || f.RequestID != nil || f.ErrorClass != nil ||
+		f.AttributionKey != nil || f.AttributionValue != nil || len(f.Attributions) > 0 ||
+		f.SessionID != nil || f.HasFeedback != nil || f.FeedbackMin != nil || f.FeedbackMax != nil ||
+		f.Search != nil || f.HasPayload != nil || f.GuardrailID != nil || f.GuardrailOutcome != nil {
+		return true
+	}
+	return f.StatusClass != nil && *f.StatusClass != "errors"
+}
+
+func computeFirstStartedAt(reqMinStart *time.Time, spanMinNanos *string, fallback time.Time) time.Time {
+	var minT time.Time
+	hasMin := false
+	consider := func(t time.Time) {
+		if !hasMin || t.Before(minT) {
+			minT = t
+			hasMin = true
+		}
+	}
+	if reqMinStart != nil {
+		consider(reqMinStart.UTC())
+	}
+	if spanMinNanos != nil {
+		if t, ok := nanosStringToTime(*spanMinNanos); ok {
+			consider(t)
+		}
+	}
+	if !hasMin {
+		return fallback.UTC()
+	}
+	return minT
+}
+
+func buildListTracesQuery(f RequestFilters, cursor *usage.Cursor, limit int, now time.Time) filterQuery {
+	bounded := boundedCollectionFilters(f, now)
+	reqOnly := hasRequestOnlyFilters(bounded)
+	errorsOnly := !reqOnly && bounded.StatusClass != nil && *bounded.StatusClass == "errors"
+
+	reqFilters := bounded
+	if errorsOnly {
+		// Aggregate all requests per trace so totals match ReadTrace, then filter combined error_count > 0.
+		reqFilters.StatusClass = nil
+	}
+
+	var q filterQuery
+	q.push(`WITH req_agg AS (
+		SELECT r.trace_id,
+			COUNT(*)::bigint AS request_count,
+			COALESCE(SUM(CASE WHEN r.status_code >= 400 OR r.error_class IS NOT NULL THEN 1 ELSE 0 END), 0)::bigint AS req_errors,
+			MIN(r.started_at) AS req_min_start,
+			MAX(COALESCE(r.completed_at, r.started_at + (COALESCE(r.total_latency_ms, 0) * interval '1 millisecond'))) AS req_max_end,
+			(ARRAY_AGG(r.route_slug ORDER BY r.started_at ASC, r.id ASC))[1] AS primary_route,
+			(ARRAY_AGG(r.operation ORDER BY r.started_at ASC, r.id ASC))[1] AS primary_operation,
+			COALESCE(SUM(u.input_tokens), 0)::bigint AS req_input_tokens,
+			COALESCE(SUM(u.output_tokens), 0)::bigint AS req_output_tokens,
+			COALESCE(SUM(u.cached_input_tokens), 0)::bigint AS cached_input_tokens,
+			SUM(u.estimated_cost)::text AS estimated_cost,
+			SUM(u.charge)::text AS charge,
+			btrim(MAX(u.currency)) AS currency,
+			COALESCE(BOOL_OR(u.unpriced), false) AS unpriced` + attemptUsageFactsJoin(false) + `
+		AND r.trace_id IS NOT NULL`)
+	reqFilters.push(&q)
+	q.push(`
+		GROUP BY r.trace_id
+	),
+	span_agg AS (
+		SELECT s.trace_id,
+			COUNT(*)::bigint AS span_count,
+			COALESCE(SUM(CASE WHEN s.status = 2 THEN 1 ELSE 0 END), 0)::bigint AS span_errors,
+			MIN(s.started_nanos)::text AS span_min_nanos,
+			MAX(s.ended_nanos)::text AS span_max_nanos,
+			MAX(s.received_at) AS span_latest_received,
+			(ARRAY_AGG(s.category ORDER BY s.started_nanos ASC, s.id ASC))[1] AS primary_span_category,
+			COALESCE(SUM(CASE WHEN (s.attributes->>'gen_ai.usage.input_tokens') ~ '^[0-9]+$' THEN (s.attributes->>'gen_ai.usage.input_tokens')::bigint ELSE 0 END), 0)::bigint AS span_input_tokens,
+			COALESCE(SUM(CASE WHEN (s.attributes->>'gen_ai.usage.output_tokens') ~ '^[0-9]+$' THEN (s.attributes->>'gen_ai.usage.output_tokens')::bigint ELSE 0 END), 0)::bigint AS span_output_tokens
+		FROM `)
+	scopedSpans := func() {
+		q.push("olp.trace_spans s WHERE true")
+		if !bounded.Projects.all {
+			q.push(" AND s.project_id = ANY(" + q.bind(bounded.Projects.ids) + "::uuid[])")
+		}
+		if bounded.ProjectID != nil {
+			q.push(" AND s.project_id = " + q.bind(*bounded.ProjectID) + "::uuid")
+		}
+		if bounded.APIKey != nil {
+			q.push(" AND s.api_key_id = " + q.bind(*bounded.APIKey) + "::uuid")
+		}
+		if len(bounded.TraceID) > 0 {
+			q.pushBind(" AND s.trace_id = ", bounded.TraceID)
+		}
+	}
+	if reqOnly {
+		scopedSpans()
+		q.push(" AND s.trace_id IN (SELECT trace_id FROM req_agg)")
+	} else {
+		// Separate branches keep both lookups indexed: ORing the received_at
+		// window with the request trace IDs would scan every retained span.
+		window := "s.received_at >= " + q.bind(*bounded.StartedAfter)
+		if bounded.StartedBefore != nil {
+			window += " AND s.received_at < " + q.bind(*bounded.StartedBefore)
+		}
+		q.push("(SELECT s.* FROM ")
+		scopedSpans()
+		q.push(" AND " + window + " UNION ALL SELECT s.* FROM ")
+		scopedSpans()
+		q.push(" AND s.trace_id IN (SELECT trace_id FROM req_agg) AND NOT (" + window + ")) s")
+	}
+	q.push(`
+		GROUP BY s.trace_id
+	),
+	combined AS (
+		SELECT encode(COALESCE(r.trace_id, s.trace_id), 'hex') AS trace_id_hex,
+			GREATEST(r.req_max_end, s.span_latest_received) AS latest_activity_at,
+			r.req_min_start,
+			r.req_max_end,
+			s.span_min_nanos,
+			s.span_max_nanos,
+			r.primary_route,
+			COALESCE(r.primary_operation, s.primary_span_category) AS primary_operation,
+			COALESCE(r.request_count, 0)::bigint AS request_count,
+			COALESCE(s.span_count, 0)::bigint AS span_count,
+			(COALESCE(r.req_errors, 0) + COALESCE(s.span_errors, 0))::bigint AS error_count,
+			CASE WHEN COALESCE(r.request_count, 0) = 0 THEN COALESCE(s.span_input_tokens, 0) ELSE COALESCE(r.req_input_tokens, 0) END::bigint AS input_tokens,
+			CASE WHEN COALESCE(r.request_count, 0) = 0 THEN COALESCE(s.span_output_tokens, 0) ELSE COALESCE(r.req_output_tokens, 0) END::bigint AS output_tokens,
+			COALESCE(r.cached_input_tokens, 0)::bigint AS cached_input_tokens,
+			r.estimated_cost,
+			r.charge,
+			r.currency,
+			COALESCE(r.unpriced, false) AS unpriced
+		FROM req_agg r `)
+	if reqOnly {
+		q.push("LEFT JOIN span_agg s ON s.trace_id = r.trace_id")
+	} else {
+		q.push("FULL OUTER JOIN span_agg s ON s.trace_id = r.trace_id")
+	}
+	q.push(`
+	)
+	SELECT trace_id_hex, latest_activity_at, req_min_start, req_max_end, span_min_nanos, span_max_nanos,
+		primary_route, primary_operation, request_count, span_count, error_count,
+		input_tokens, output_tokens, cached_input_tokens, estimated_cost, charge, currency, unpriced
+	FROM combined
+	WHERE true`)
+	if errorsOnly {
+		q.push(" AND error_count > 0")
+	}
+	if cursor != nil {
+		q.push(" AND (latest_activity_at, trace_id_hex) < (" + q.bind(cursor.At) + ", " + q.bind(cursor.ID) + ")")
+	}
+	q.push(" ORDER BY latest_activity_at DESC, trace_id_hex DESC LIMIT " + q.bind(int64(limit)+1))
+	return q
+}
+
+// ListTraces returns cursor-paginated grouped trace summaries combining correlated
+// gateway requests and ingested OTLP spans within the caller's authorized project scope.
+// When StartedAfter is omitted, the query is bounded to DefaultCollectionWindow.
+func ListTraces(ctx context.Context, q database.Queryer, f RequestFilters, cursor *usage.Cursor, limit int, now time.Time) ([]TraceListItem, *string, error) {
+	if err := f.Validate(); err != nil {
+		return nil, nil, err
+	}
+	limit = normalizeCollectionLimit(limit)
+	query := buildListTracesQuery(f, cursor, limit, now)
+
+	rows, err := q.Query(ctx, query.sql(), query.args...)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list traces: %w", err)
+	}
+	defer rows.Close()
+
+	items := []TraceListItem{}
+	for rows.Next() {
+		var (
+			item         TraceListItem
+			reqMinStart  *time.Time
+			reqMaxEnd    *time.Time
+			spanMinNanos *string
+			spanMaxNanos *string
+		)
+		if err = rows.Scan(
+			&item.TraceID,
+			&item.LatestActivityAt,
+			&reqMinStart,
+			&reqMaxEnd,
+			&spanMinNanos,
+			&spanMaxNanos,
+			&item.PrimaryRoute,
+			&item.PrimaryOperation,
+			&item.RequestCount,
+			&item.SpanCount,
+			&item.ErrorCount,
+			&item.InputTokens,
+			&item.OutputTokens,
+			&item.CachedInputTokens,
+			&item.EstimatedCost,
+			&item.Charge,
+			&item.Currency,
+			&item.Unpriced,
+		); err != nil {
+			return nil, nil, fmt.Errorf("list traces: %w", err)
+		}
+		item.LatestActivityAt = item.LatestActivityAt.UTC()
+		item.FirstStartedAt = computeFirstStartedAt(reqMinStart, spanMinNanos, item.LatestActivityAt)
+		item.TotalDurationMS = computeWallDurationMS(reqMinStart, reqMaxEnd, spanMinNanos, spanMaxNanos)
+		items = append(items, item)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("list traces: %w", err)
+	}
+
+	var next *string
+	if len(items) > limit {
+		items = items[:limit]
+		last := items[len(items)-1]
+		token := usage.EncodeStringCursor(last.LatestActivityAt, last.TraceID)
+		next = &token
+	}
+	return items, next, nil
+}
+
+func buildListSessionsQuery(f RequestFilters, cursor *usage.Cursor, limit int, now time.Time) filterQuery {
+	bounded := boundedCollectionFilters(f, now)
+
+	var q filterQuery
+	q.push(`WITH session_agg AS (
+		SELECT r.attribution->>'session' AS session_id,
+			COUNT(*)::bigint AS request_count,
+			COALESCE(SUM(CASE WHEN r.status_code >= 400 OR r.error_class IS NOT NULL THEN 1 ELSE 0 END), 0)::bigint AS error_count,
+			COALESCE(SUM(r.total_latency_ms), 0)::bigint AS total_latency_ms,
+			ROUND(AVG(r.total_latency_ms))::bigint AS avg_latency_ms,
+			MAX(r.total_latency_ms)::bigint AS max_latency_ms,
+			MIN(r.started_at) AS first_started_at,
+			MAX(COALESCE(r.completed_at, r.started_at + (COALESCE(r.total_latency_ms, 0) * interval '1 millisecond'))) AS last_completed_at,
+			COALESCE(SUM(u.input_tokens), 0)::bigint AS input_tokens,
+			COALESCE(SUM(u.output_tokens), 0)::bigint AS output_tokens,
+			COALESCE(SUM(u.cached_input_tokens), 0)::bigint AS cached_input_tokens,
+			COALESCE(SUM(u.cache_write_input_tokens), 0)::bigint AS cache_write_input_tokens,
+			SUM(u.estimated_cost)::text AS estimated_cost,
+			SUM(u.charge)::text AS charge,
+			btrim(MAX(u.currency)) AS currency,
+			COALESCE(SUM(CASE WHEN u.unpriced THEN 1 ELSE 0 END), 0)::bigint AS unpriced_count` + attemptUsageFactsJoin(true) + `
+		AND r.attribution ? 'session'
+		AND NULLIF(r.attribution->>'session', '') IS NOT NULL`)
+	bounded.push(&q)
+	q.push(`
+		GROUP BY r.attribution->>'session'
+	)
+	SELECT session_id, request_count, error_count, total_latency_ms, avg_latency_ms, max_latency_ms,
+		first_started_at, last_completed_at, input_tokens, output_tokens,
+		cached_input_tokens, cache_write_input_tokens, estimated_cost, charge, currency, unpriced_count
+	FROM session_agg
+	WHERE true`)
+	if cursor != nil {
+		q.push(" AND (last_completed_at, session_id) < (" + q.bind(cursor.At) + ", " + q.bind(cursor.ID) + ")")
+	}
+	q.push(" ORDER BY last_completed_at DESC, session_id DESC LIMIT " + q.bind(int64(limit)+1))
+	return q
+}
+
+// ListSessions returns cursor-paginated grouped gateway session summaries matching
+// ReadSessionSummary aggregates within the caller's authorized project scope.
+// When StartedAfter is omitted, the query is bounded to DefaultCollectionWindow.
+func ListSessions(ctx context.Context, q database.Queryer, f RequestFilters, cursor *usage.Cursor, limit int, now time.Time) ([]SessionSummary, *string, error) {
+	if err := f.Validate(); err != nil {
+		return nil, nil, err
+	}
+	limit = normalizeCollectionLimit(limit)
+	query := buildListSessionsQuery(f, cursor, limit, now)
+
+	rows, err := q.Query(ctx, query.sql(), query.args...)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list sessions: %w", err)
+	}
+	defer rows.Close()
+
+	items := []SessionSummary{}
+	for rows.Next() {
+		var item SessionSummary
+		if err = rows.Scan(
+			&item.SessionID,
+			&item.RequestCount,
+			&item.ErrorCount,
+			&item.TotalLatencyMS,
+			&item.AvgLatencyMS,
+			&item.MaxLatencyMS,
+			&item.FirstStartedAt,
+			&item.LastCompletedAt,
+			&item.InputTokens,
+			&item.OutputTokens,
+			&item.CachedInputTokens,
+			&item.CacheWriteInputTokens,
+			&item.EstimatedCost,
+			&item.Charge,
+			&item.Currency,
+			&item.UnpricedCount,
+		); err != nil {
+			return nil, nil, fmt.Errorf("list sessions: %w", err)
+		}
+		if item.FirstStartedAt != nil {
+			t := item.FirstStartedAt.UTC()
+			item.FirstStartedAt = &t
+		}
+		if item.LastCompletedAt != nil {
+			t := item.LastCompletedAt.UTC()
+			item.LastCompletedAt = &t
+		}
+		if item.FirstStartedAt != nil && item.LastCompletedAt != nil {
+			ms := max(item.LastCompletedAt.Sub(*item.FirstStartedAt).Milliseconds(), int64(0))
+			item.WallDurationMS = &ms
+		}
+		items = append(items, item)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("list sessions: %w", err)
+	}
+
+	var next *string
+	if len(items) > limit {
+		items = items[:limit]
+		last := items[len(items)-1]
+		if last.LastCompletedAt != nil {
+			token := usage.EncodeStringCursor(*last.LastCompletedAt, last.SessionID)
+			next = &token
+		}
+	}
+	return items, next, nil
 }

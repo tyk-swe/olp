@@ -445,6 +445,49 @@ func TestReadRequestExportProjectionOmitsGuardrailDecisions(t *testing.T) {
 	}
 }
 
+func TestRequestPageQueriesUseSetBasedCTEs(t *testing.T) {
+	t.Run("ListRequests unfiltered uses matched_requests and set-based CTEs", func(t *testing.T) {
+		rec := &recordingQueryer{}
+		if _, _, err := ListRequests(t.Context(), rec, RequestFilters{Projects: AllProjects()}, nil, 50); err != nil {
+			t.Fatalf("ListRequests: %v", err)
+		}
+		sql := rec.queries[0]
+		for _, required := range []string{
+			"WITH matched_requests AS MATERIALIZED",
+			"usage_totals AS MATERIALIZED",
+			"GROUP BY f.request_id, f.request_started_at",
+			"feedback_totals AS MATERIALIZED",
+			"GROUP BY rf.request_id, rf.request_started_at",
+			"ORDER BY r.started_at DESC, r.id DESC",
+		} {
+			if !strings.Contains(sql, required) {
+				t.Errorf("ListRequests missing %q:\n%s", required, sql)
+			}
+		}
+		for _, forbidden := range []string{"LEFT JOIN LATERAL", "container_sessions", "jsonb_agg("} {
+			if strings.Contains(sql, forbidden) {
+				t.Errorf("ListRequests unexpectedly contains %q:\n%s", forbidden, sql)
+			}
+		}
+	})
+
+	t.Run("ReadRequestExport computes container_sessions via set-based CTE without lateral join", func(t *testing.T) {
+		rec := &recordingQueryer{}
+		if _, err := ReadRequestExport(t.Context(), rec, RequestFilters{Projects: AllProjects()}); err != nil {
+			t.Fatalf("ReadRequestExport: %v", err)
+		}
+		sql := rec.queries[0]
+		if strings.Contains(sql, "LEFT JOIN LATERAL") {
+			t.Errorf("ReadRequestExport unexpectedly contains LEFT JOIN LATERAL:\n%s", sql)
+		}
+		for _, required := range []string{"WITH matched_requests AS MATERIALIZED", "usage_totals AS MATERIALIZED", "u.container_sessions"} {
+			if !strings.Contains(sql, required) {
+				t.Errorf("ReadRequestExport missing %q:\n%s", required, sql)
+			}
+		}
+	})
+}
+
 func TestGetRequestProjectionIncludesDetailFields(t *testing.T) {
 	rec := &recordingQueryer{}
 	_, err := GetRequest(t.Context(), rec, "123e4567-e89b-12d3-a456-426614174000")
