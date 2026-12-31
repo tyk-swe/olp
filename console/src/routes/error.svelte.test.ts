@@ -84,3 +84,13 @@ it('includes the configured brand name in the error page title when branding res
     expect(document.title).toBe('Error 500 · Acme Gateway');
   });
 });
+
+it('renders inside the SetupFrame landmark with a skip link', () => {
+  const { target } = renderError(404);
+  const skipLink = target.querySelector<HTMLAnchorElement>('a.skip-link');
+  const main = target.querySelector('main#setup-content');
+  expect(skipLink?.getAttribute('href')).toBe('#setup-content');
+  expect(main).not.toBeNull();
+  expect(main?.getAttribute('tabindex')).toBe('-1');
+  expect(main?.querySelector('h1')?.textContent).toContain('Page not found');
+});
