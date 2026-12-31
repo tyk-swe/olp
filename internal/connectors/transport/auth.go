@@ -178,10 +178,15 @@ func (a *Auth) authenticateAWS(ctx context.Context, req *http.Request, c connect
 	}
 	sign := func(ctx context.Context, req *http.Request, body []byte) ([]string, error) {
 		hash := sha256.Sum256(body)
+		payloadHash := hex.EncodeToString(hash[:])
+		service := c.AWSService()
+		if service == "s3" {
+			req.Header.Set("X-Amz-Content-Sha256", payloadHash)
+		}
 		signer := v4.NewSigner(func(options *v4.SignerOptions) {
-			options.DisableURIPathEscaping = c.AWSService() == "s3"
+			options.DisableURIPathEscaping = service == "s3"
 		})
-		if err := signer.SignHTTP(ctx, creds, req, hex.EncodeToString(hash[:]), c.AWSService(), c.CloudRegion, time.Now()); err != nil {
+		if err := signer.SignHTTP(ctx, creds, req, payloadHash, service, c.CloudRegion, time.Now()); err != nil {
 			return nil, connectors.ErrAuthentication
 		}
 		header := req.Header.Get("Authorization")

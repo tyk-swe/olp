@@ -56,7 +56,6 @@ func (t transport) s3(target Target) signer {
 	config := target.Config
 	config.SigningService = "s3"
 	return func(ctx context.Context, request *http.Request) error {
-		request.Header.Set("X-Amz-Content-Sha256", emptyPrefixDigest)
 		_, err := t.auth.Apply(ctx, request, config, target.Secret, nil)
 		return err
 	}
