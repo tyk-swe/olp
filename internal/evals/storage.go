@@ -177,33 +177,6 @@ func CreateDatasetItem(ctx context.Context, tx pgx.Tx, datasetID string, in Data
 	return created[0], nil
 }
 
-func insertDatasetItem(ctx context.Context, tx pgx.Tx, datasetID string, in DatasetItemWrite) (DatasetItem, error) {
-	id := ids.New()
-	now := time.Now().UTC()
-	vars, meta, varsJSON, metaJSON, err := encodeDatasetItemMaps(in)
-	if err != nil {
-		return DatasetItem{}, err
-	}
-	_, err = tx.Exec(ctx, `
-		INSERT INTO olp.eval_dataset_items(id, dataset_id, input, variables, expected_output, metadata, created_at, updated_at)
-		VALUES($1, $2, $3, $4, $5, $6, $7, $7)`,
-		id, datasetID, in.Input, varsJSON, in.ExpectedOutput, metaJSON, now,
-	)
-	if err != nil {
-		return DatasetItem{}, err
-	}
-	return DatasetItem{
-		ID:             id,
-		DatasetID:      datasetID,
-		Input:          in.Input,
-		Variables:      vars,
-		ExpectedOutput: in.ExpectedOutput,
-		Metadata:       meta,
-		CreatedAt:      now,
-		UpdatedAt:      now,
-	}, nil
-}
-
 // CreateDatasetItemsBulk atomically inserts multiple dataset items inside tx,
 // locking the dataset row to enforce HardMaxItems without partial writes.
 func CreateDatasetItemsBulk(ctx context.Context, tx pgx.Tx, datasetID string, items []DatasetItemWrite) ([]DatasetItem, int, error) {
@@ -222,13 +195,51 @@ func CreateDatasetItemsBulk(ctx context.Context, tx pgx.Tx, datasetID string, it
 	if existing+len(items) > HardMaxItems {
 		return nil, existing, problem.Invalid("items", fmt.Sprintf("Adding %d item(s) would bring the dataset to %d items, exceeding the limit of %d.", len(items), existing+len(items), HardMaxItems))
 	}
-	created := make([]DatasetItem, 0, len(items))
-	for _, in := range items {
-		item, err := insertDatasetItem(ctx, tx, datasetID, in)
+	if len(items) == 0 {
+		return []DatasetItem{}, existing, nil
+	}
+
+	now := time.Now().UTC()
+	n := len(items)
+	itemIDs := make([]string, n)
+	inputs := make([]string, n)
+	varsJSONs := make([][]byte, n)
+	expectedOutputs := make([]string, n)
+	metaJSONs := make([][]byte, n)
+	created := make([]DatasetItem, n)
+
+	for i, in := range items {
+		vars, meta, varsJSON, metaJSON, err := encodeDatasetItemMaps(in)
 		if err != nil {
 			return nil, existing, err
 		}
-		created = append(created, item)
+		id := ids.New()
+		itemIDs[i] = id
+		inputs[i] = in.Input
+		varsJSONs[i] = varsJSON
+		expectedOutputs[i] = in.ExpectedOutput
+		metaJSONs[i] = metaJSON
+		created[i] = DatasetItem{
+			ID:             id,
+			DatasetID:      datasetID,
+			Input:          in.Input,
+			Variables:      vars,
+			ExpectedOutput: in.ExpectedOutput,
+			Metadata:       meta,
+			CreatedAt:      now,
+			UpdatedAt:      now,
+		}
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO olp.eval_dataset_items(dataset_id, id, input, variables, expected_output, metadata, created_at, updated_at)
+		SELECT $1::uuid, u.id, u.input, u.variables, u.expected_output, u.metadata, $7::timestamptz, $7::timestamptz
+		FROM unnest($2::uuid[], $3::text[], $4::jsonb[], $5::text[], $6::jsonb[])
+			AS u(id, input, variables, expected_output, metadata)`,
+		datasetID, itemIDs, inputs, varsJSONs, expectedOutputs, metaJSONs, now,
+	)
+	if err != nil {
+		return nil, existing, err
 	}
 	return created, existing + len(created), nil
 }
