@@ -200,21 +200,4 @@ describe('SaveLogsToDatasetDialog', () => {
     await eventually(() => expect(closed).toBe(true));
     expect(datasetAttempts).toBe(2);
   });
-
-  it('disables submit when no existing dataset or new dataset target is available', async () => {
-    serve(
-      routes({
-        'GET /api/v1/evals/datasets': () => json({ items: [] }),
-        'GET /api/v1/projects': () => json({ items: [], next_cursor: null })
-      }),
-      ['read', 'usage', 'read_payloads']
-    );
-
-    const { target } = mountWithState(SaveLogsToDatasetDialog, { filters: {}, onClose: () => {} }, { attach: true });
-
-    await eventually(() => {
-      expect(findControl(target, 'Target dataset', HTMLSelectElement).value).toBe('');
-      expect(findButton(target, 'Save to dataset')?.disabled).toBe(true);
-    });
-  });
 });

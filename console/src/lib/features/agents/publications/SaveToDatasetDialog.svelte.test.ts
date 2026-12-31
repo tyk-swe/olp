@@ -73,11 +73,7 @@ describe('SaveToDatasetDialog', () => {
     props.projectId = 'proj-c';
     flushSync();
 
-    await eventually(() => {
-      const select = findControl(target, 'Target dataset', HTMLSelectElement);
-      expect(select.value).toBe('');
-      expect(findButton(target, 'Save test case')?.disabled).toBe(true);
-    });
+    await eventually(() => expect(findControl(target, 'Target dataset', HTMLSelectElement).value).toBe(''));
   });
 
   it('shows project-prefixed dataset labels without dataset-creation permission when projectId is empty', async () => {

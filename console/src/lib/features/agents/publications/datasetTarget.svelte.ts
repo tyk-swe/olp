@@ -78,15 +78,6 @@ export class DatasetTarget {
     return !this.projectId() && this.projects.length > 0;
   }
 
-  get hasValidTarget() {
-    if (this.loadError) return false;
-    if (this.selectedDatasetId) {
-      return this.datasets.some((dataset) => dataset.id === this.selectedDatasetId);
-    }
-    if (!this.canCreate) return false;
-    return Boolean(this.newDatasetName.trim()) && Boolean(this.projectId() || this.selectedProjectId);
-  }
-
   projectNameFor(datasetId: string): string | undefined {
     const dataset = this.datasets.find((item) => item.id === datasetId);
     if (!dataset?.project_id) return undefined;

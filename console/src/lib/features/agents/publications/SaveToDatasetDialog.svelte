@@ -73,9 +73,7 @@
     () => projectId,
     (message) => (error = message)
   );
-  const canSubmit = $derived(
-    !saving && !payload.busy && !target.loading && !payload.error && !target.loadError && target.hasValidTarget
-  );
+  const canSubmit = $derived(!saving && !payload.busy && !target.loading && !payload.error && !target.loadError);
   const isDirty = $derived(
     !saved &&
       (Boolean(target.newDatasetName.trim()) ||

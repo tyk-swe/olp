@@ -38,7 +38,7 @@
     () => filters.project_id,
     (message) => (error = message)
   );
-  const canSubmit = $derived(!saving && !target.loading && !target.loadError && target.hasValidTarget);
+  const canSubmit = $derived(!saving && !target.loading && !target.loadError);
   const isDirty = $derived(!saved && (Boolean(target.newDatasetName.trim()) || maxItems !== '50'));
 
   $effect(() => {
