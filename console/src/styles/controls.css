@@ -147,6 +147,68 @@
   display: none;
 }
 
+.tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.tab-btn {
+  display: inline-flex;
+  min-height: var(--control-height-sm);
+  align-items: center;
+  justify-content: center;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-field);
+  background: transparent;
+  color: var(--foreground-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tab-btn[aria-selected='true'] {
+  border-color: var(--border-selected);
+  background: var(--surface-selected);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.tab-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.control-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  color: var(--foreground-muted);
+  font-size: var(--text-caption);
+  line-height: 1.35;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-press) var(--ease-out),
+    border-color var(--duration-press) var(--ease-out),
+    color var(--duration-press) var(--ease-out);
+}
+
+.control-chip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.control-chip:disabled,
+.control-chip[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 @keyframes spin {
   to {
     transform: rotate(1turn);
@@ -221,6 +283,17 @@
   .requests-link:hover {
     color: var(--foreground);
     text-decoration-color: currentColor;
+  }
+
+  .tab-btn:hover:not([aria-selected='true'], :disabled) {
+    background: var(--surface-hover);
+    color: var(--foreground);
+  }
+
+  .control-chip:hover:not(:disabled, [aria-disabled='true']) {
+    border-color: var(--border-selected);
+    background: var(--surface-hover);
+    color: var(--foreground);
   }
 }
 
@@ -593,6 +666,14 @@ dialog .form-actions.is-sticky {
 
 @media (forced-colors: active) {
   .button {
+    border-color: ButtonText;
+  }
+
+  .tab-btn[aria-selected='true'] {
+    border: 2px solid Highlight;
+  }
+
+  .control-chip {
     border-color: ButtonText;
   }
 
