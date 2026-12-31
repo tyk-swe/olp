@@ -20,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -46,7 +47,11 @@ type batchUploadHarness struct {
 	upstream *atomic.Int32
 }
 
-func newBatchUploadHarness(t *testing.T, fidelity string, guardrailAction guardrail.Action) batchUploadHarness {
+func newBatchUploadHarness(t testing.TB, fidelity string, guardrailAction guardrail.Action) batchUploadHarness {
+	return newBatchUploadHarnessWithSlot(t, fidelity, guardrailAction, true, nil)
+}
+
+func newBatchUploadHarnessWithSlot(t testing.TB, fidelity string, guardrailAction guardrail.Action, slotEnabled bool, maxConcurrency *int64) batchUploadHarness {
 	t.Helper()
 	var upstreamCalls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -85,10 +90,11 @@ func newBatchUploadHarness(t *testing.T, fidelity string, guardrailAction guardr
 		Slots: []routing.Slot{{
 			ID:                uuid.NewString(),
 			Name:              "default",
-			Enabled:           true,
+			Enabled:           slotEnabled,
 			Weight:            1,
 			CredentialID:      &cred,
 			CredentialVersion: &ver,
+			MaxConcurrency:    maxConcurrency,
 		}},
 	}
 	route := routing.Route{
@@ -186,8 +192,9 @@ func newBatchUploadHarness(t *testing.T, fidelity string, guardrailAction guardr
 			Retained: server.Retained,
 			Log:      log,
 		}, spool, nil),
-		spool:     spool,
-		contracts: resources.NewContractStore(nil, "test-install", &secrets.KeyRing{}),
+		spool:      spool,
+		contracts:  resources.NewContractStore(nil, "test-install", &secrets.KeyRing{}),
+		lineDigest: func(id string) ([]byte, bool) { return []byte(id), true },
 	}
 
 	auth := keyauthority.Authority{
@@ -278,18 +285,15 @@ func TestStrictBatchUploadGuardrailsReconcilesSourceAndAsset(t *testing.T) {
 
 	cases := []struct {
 		name            string
-		snapshotMode    string
 		guardrailAction guardrail.Action
 		headerAction    batch.GuardrailAction
 		wantDropped     int64
-		wantRedacted    int64
 		wantItems       int
 		wantContains    []string
 		wantAbsent      []string
 	}{
 		{
 			name:            "drop_line",
-			snapshotMode:    routing.FidelityStrict,
 			guardrailAction: guardrail.Annotate,
 			headerAction:    batch.GuardrailActionDropLine,
 			wantDropped:     1,
@@ -297,22 +301,12 @@ func TestStrictBatchUploadGuardrailsReconcilesSourceAndAsset(t *testing.T) {
 			wantContains:    []string{"req-1"},
 			wantAbsent:      []string{"req-2", "secret"},
 		},
-		{
-			name:            "redact_line",
-			snapshotMode:    routing.FidelityTransformed,
-			guardrailAction: guardrail.Redact,
-			headerAction:    batch.GuardrailActionRedactLine,
-			wantRedacted:    1,
-			wantItems:       2,
-			wantContains:    []string{"req-1", "req-2"},
-			wantAbsent:      []string{"secret"},
-		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h := newBatchUploadHarness(t, tc.snapshotMode, tc.guardrailAction)
+			h := newBatchUploadHarness(t, routing.FidelityStrict, tc.guardrailAction)
 			form, fields := stageBatchForm(t, h.spool, input)
 			original := fields.file
 
@@ -322,30 +316,31 @@ func TestStrictBatchUploadGuardrailsReconcilesSourceAndAsset(t *testing.T) {
 
 			x := h.entry.SessionCall(httptest.NewRecorder(), req, wire.File, "unary")
 			h.entry.BindAuthority(x, h.auth)
-			strictRoute := h.route
-			strictRoute.Fidelity = routing.RouteFidelity{Mode: routing.FidelityStrict}
-			x.Plan.Leg.BindRoute(&strictRoute, "")
+			route := h.route
+			x.Plan.Leg.BindRoute(&route, "")
 
-			preScanSource, e := readStrictUploadSource(x, req, form, fields)
-			if e != nil {
-				t.Fatalf("initial readStrictUploadSource failed: %+v", e)
-			}
 			form.Disarm()
 			defer h.surface.unstage(original, "original cleanup failed")
 
-			updatedFields, updatedSource, summary, e := h.surface.applyBatchUploadGuardrails(
-				t.Context(), req, x, h.auth, &strictRoute, form, fields, preScanSource,
-			)
+			engine := x.Snapshot().GuardrailEngine(route.Slug, h.auth.ID)
+			prepared, e := h.surface.prepareBatchUpload(t.Context(), x, &route, h.pin, connectors.BatchOpenAI, fields, engine, tc.headerAction)
 			if e != nil {
-				t.Fatalf("applyBatchUploadGuardrails failed: %+v", e)
+				t.Fatalf("prepareBatchUpload failed: %+v", e)
 			}
-			if updatedFields.file == original {
+			if prepared.sending.file == original {
 				t.Fatal("expected guardrail scan to produce a rewritten spool part")
 			}
+			updatedFields := fields
+			updatedFields.file = prepared.sending.file
 			defer h.surface.unstage(updatedFields.file, "scanned cleanup failed")
+			updatedSource, e := readStrictUploadSource(x, req, form, updatedFields)
+			if e != nil {
+				t.Fatalf("readStrictUploadSource failed: %+v", e)
+			}
 
-			if summary == nil || summary.DroppedLines != tc.wantDropped || summary.RedactedLines != tc.wantRedacted {
-				t.Fatalf("summary = %+v, want dropped=%d redacted=%d", summary, tc.wantDropped, tc.wantRedacted)
+			summary := prepared.guardrailSummary
+			if summary == nil || summary.DroppedLines != tc.wantDropped {
+				t.Fatalf("summary = %+v, want dropped=%d", summary, tc.wantDropped)
 			}
 
 			opened, err := h.spool.Open(updatedFields.file.Handle)
@@ -375,7 +370,7 @@ func TestStrictBatchUploadGuardrailsReconcilesSourceAndAsset(t *testing.T) {
 				surface:          h.surface,
 				x:                x,
 				authority:        h.auth,
-				route:            &strictRoute,
+				route:            &route,
 				pin:              h.pin,
 				fields:           updatedFields,
 				source:           updatedSource,
@@ -475,28 +470,23 @@ func TestBatchUploadEmptyInputWithZeroDroppedLinesBypassesGuardrailBlock(t *test
 	t.Parallel()
 
 	h := newBatchUploadHarness(t, routing.FidelityStrict, guardrail.Annotate)
-	_, fields := stageBatchForm(t, h.spool, "")
+	form, fields := stageBatchForm(t, h.spool, "")
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
 	req.Header.Set(kernel.StateRouteHeader, h.route.Slug)
 	req.Header.Set(batch.HeaderBatchGuardrailAction, string(batch.GuardrailActionDropLine))
+	rec := httptest.NewRecorder()
 
-	x := h.entry.SessionCall(httptest.NewRecorder(), req, wire.File, "unary")
+	x := h.entry.SessionCall(rec, req, wire.File, "unary")
 	h.entry.BindAuthority(x, h.auth)
 	route := h.route
 	x.Plan.Leg.BindRoute(&route, "")
 
-	scanned, summary, e := h.surface.scanBatchUploadGuardrails(t.Context(), req, x, h.auth, &route, fields.file)
-	if e != nil {
-		t.Fatalf("scanBatchUploadGuardrails returned error for empty input: %+v", e)
+	h.surface.uploadBatchFile(rec, req, x, h.auth, &route, form, fields)
+
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"target_capability"`) {
+		t.Fatalf("status = %d, want an unqualified batch refusal; body = %s", rec.Code, rec.Body.String())
 	}
-	if scanned != fields.file {
-		t.Fatal("expected original file part to be returned when zero lines were dropped")
-	}
-	if summary == nil || summary.ScannedLines != 0 || summary.DroppedLines != 0 {
-		t.Fatalf("unexpected summary: %+v", summary)
-	}
-	h.surface.unstage(fields.file, "cleanup failed")
 	if remaining := countSpoolFiles(t, h.spoolDir); remaining != 0 {
 		t.Errorf("remaining spool files = %d, want 0", remaining)
 	}
@@ -616,13 +606,19 @@ func TestBatchUploadGuardrailPolicyFloorEnforcement(t *testing.T) {
 			route := h.route
 			x.Plan.Leg.BindRoute(&route, "")
 
-			scanned, summary, e := h.surface.scanBatchUploadGuardrails(t.Context(), req, x, h.auth, &route, fields.file)
+			engine := x.Snapshot().GuardrailEngine(route.Slug, h.auth.ID)
+			action, e := resolveBatchGuardrailAction(req, engine, guardrail.Input)
 			if e != nil {
-				t.Fatalf("header=%q scanBatchUploadGuardrails failed: %+v", hdr, e)
+				t.Fatalf("header=%q resolveBatchGuardrailAction failed: %+v", hdr, e)
 			}
-			if scanned != fields.file {
+			prepared, e := h.surface.prepareBatchUpload(t.Context(), x, &route, h.pin, connectors.BatchOpenAI, fields, engine, action)
+			if e != nil {
+				t.Fatalf("header=%q prepareBatchUpload failed: %+v", hdr, e)
+			}
+			if prepared.sending.file != fields.file {
 				t.Fatalf("header=%q expected original file part to be preserved", hdr)
 			}
+			summary := prepared.guardrailSummary
 			if summary == nil || summary.Action != hdr || summary.FlaggedLines != 1 {
 				t.Fatalf("header=%q unexpected summary: %+v", hdr, summary)
 			}
@@ -667,5 +663,336 @@ func TestLazyBatchSpool(t *testing.T) {
 	body, err := io.ReadAll(opened.File)
 	if err != nil || string(body) != prefix+"changed\n" {
 		t.Fatalf("rewritten = %q, error %v", body, err)
+	}
+}
+
+func TestGuardedBatchUploadSingleSpoolOpenAndSingleParse(t *testing.T) {
+	t.Parallel()
+
+	type adapterCase struct {
+		name              string
+		fidelity          string
+		guardrailAction   guardrail.Action
+		headerAction      batch.GuardrailAction
+		providerIdentity  config.Identity[string]
+		vendorID          string
+		model             string
+		adapter           connectors.BatchAdapter
+		input             string
+		wantNewSpoolFiles int
+		wantItems         int
+		wantLineCount     int
+	}
+
+	const cleanOpenAI = `{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"hello"}]}}` + "\n" +
+		`{"custom_id":"req-2","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"world"}]}}` + "\n"
+	const aliasOpenAI = `{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":"batch-guardrail-route","messages":[{"role":"user","content":"hello"}]}}` + "\n" +
+		`{"custom_id":"req-2","method":"POST","url":"/v1/chat/completions","body":{"model":"batch-guardrail-route","messages":[{"role":"user","content":"world"}]}}` + "\n"
+	const secretSecondLine = `{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"hello"}]}}` + "\n" +
+		`{"custom_id":"req-2","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"contains secret token"}]}}` + "\n"
+
+	cases := []adapterCase{
+		{
+			name:              "non-strict OpenAI clean matching model writes zero new spool files",
+			fidelity:          routing.FidelityTransformed,
+			guardrailAction:   guardrail.Redact,
+			headerAction:      batch.GuardrailActionRedactLine,
+			providerIdentity:  config.Identity[string]{Kind: "azure_openai", ProfileID: "azure-v1-chat", ProfileRevision: connectors.ProfileRevision, AuthMode: "api_key"},
+			model:             "gpt-4o",
+			adapter:           connectors.BatchOpenAI,
+			input:             cleanOpenAI,
+			wantNewSpoolFiles: 0,
+			wantLineCount:     2,
+		},
+		{
+			name:              "non-strict OpenAI alias model rewrites lazily in one pass",
+			fidelity:          routing.FidelityTransformed,
+			guardrailAction:   guardrail.Redact,
+			headerAction:      batch.GuardrailActionRedactLine,
+			providerIdentity:  config.Identity[string]{Kind: "azure_openai", ProfileID: "azure-v1-chat", ProfileRevision: connectors.ProfileRevision, AuthMode: "api_key"},
+			model:             "gpt-4o",
+			adapter:           connectors.BatchOpenAI,
+			input:             aliasOpenAI,
+			wantNewSpoolFiles: 1,
+			wantLineCount:     2,
+		},
+		{
+			name:              "managed Mistral omits leading blank lines",
+			fidelity:          routing.FidelityTransformed,
+			guardrailAction:   guardrail.Redact,
+			headerAction:      batch.GuardrailActionRedactLine,
+			providerIdentity:  config.Identity[string]{Kind: connectors.KindOpenAICompatible, ProfileID: "compatible-chat", ProfileRevision: connectors.ProfileRevision, AuthMode: connectors.AuthAPIKey},
+			vendorID:          "mistral",
+			model:             "mistral-small-latest",
+			adapter:           connectors.BatchMistral,
+			input:             "\n \r\n" + strings.ReplaceAll(cleanOpenAI, "gpt-4o", "mistral-small-latest"),
+			wantNewSpoolFiles: 1,
+			wantLineCount:     2,
+		},
+		{
+			name:              "managed Together opens once and parses once per line",
+			fidelity:          routing.FidelityTransformed,
+			guardrailAction:   guardrail.Redact,
+			headerAction:      batch.GuardrailActionRedactLine,
+			providerIdentity:  config.Identity[string]{Kind: connectors.KindOpenAICompatible, ProfileID: "compatible-chat", ProfileRevision: connectors.ProfileRevision, AuthMode: connectors.AuthAPIKey},
+			vendorID:          "together",
+			model:             "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+			adapter:           connectors.BatchTogether,
+			input:             strings.ReplaceAll(cleanOpenAI, "gpt-4o", "meta-llama/Llama-3.3-70B-Instruct-Turbo"),
+			wantNewSpoolFiles: 1,
+			wantLineCount:     2,
+		},
+		{
+			name:              "managed Gemini opens once and parses once per line",
+			fidelity:          routing.FidelityTransformed,
+			guardrailAction:   guardrail.Redact,
+			headerAction:      batch.GuardrailActionRedactLine,
+			providerIdentity:  config.Identity[string]{Kind: connectors.KindGemini, ProfileID: "gemini-generation", ProfileRevision: connectors.ProfileRevision, AuthMode: connectors.AuthAPIKey},
+			vendorID:          "google",
+			model:             "gemini-2.5-pro",
+			adapter:           connectors.BatchGeminiManaged,
+			input:             strings.ReplaceAll(cleanOpenAI, "gpt-4o", "gemini-2.5-pro"),
+			wantNewSpoolFiles: 1,
+			wantLineCount:     2,
+		},
+		{
+			name:              "strict native Azure clean writes zero new spool files",
+			fidelity:          routing.FidelityStrict,
+			guardrailAction:   guardrail.Block,
+			headerAction:      batch.GuardrailActionBlockBatch,
+			providerIdentity:  config.Identity[string]{Kind: "azure_openai", ProfileID: "azure-v1-chat", ProfileRevision: connectors.ProfileRevision, AuthMode: "api_key"},
+			model:             "gpt-4o",
+			adapter:           connectors.BatchOpenAI,
+			input:             cleanOpenAI,
+			wantNewSpoolFiles: 0,
+			wantItems:         2,
+		},
+		{
+			name:              "strict native Azure drop_line rewrites once and validates surviving lines",
+			fidelity:          routing.FidelityStrict,
+			guardrailAction:   guardrail.Annotate,
+			headerAction:      batch.GuardrailActionDropLine,
+			providerIdentity:  config.Identity[string]{Kind: "azure_openai", ProfileID: "azure-v1-chat", ProfileRevision: connectors.ProfileRevision, AuthMode: "api_key"},
+			model:             "gpt-4o",
+			adapter:           connectors.BatchOpenAI,
+			input:             secretSecondLine,
+			wantNewSpoolFiles: 1,
+			wantItems:         1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newBatchUploadHarness(t, tc.fidelity, tc.guardrailAction)
+
+			var spoolOpens atomic.Int32
+			var lineParses atomic.Int32
+			h.surface.onSpoolOpen = func(staging.Handle) {
+				spoolOpens.Add(1)
+			}
+			h.surface.parseBatchLine = func(data []byte, limits oif.Limits) (oif.Document, error) {
+				lineParses.Add(1)
+				return oif.ParseJSON(data, limits)
+			}
+
+			pin := *h.pin
+			pin.Model = tc.model
+			pin.Provider.Identity = tc.providerIdentity
+			pin.Provider.Identity.Endpoint = h.pin.Provider.Identity.Endpoint
+			pin.Provider.VendorID = tc.vendorID
+			pin.Provider.Capabilities = []routing.Capability{
+				{Model: tc.model, Operation: "batch", Surface: "openai", Mode: "unary"},
+				{Model: tc.model, Operation: "generation", Surface: "openai", Mode: "unary"},
+			}
+
+			form, fields := stageBatchForm(t, h.spool, tc.input)
+			original := fields.file
+			defer h.surface.unstage(original, "original cleanup failed")
+			beforeFiles := countSpoolFiles(t, h.spoolDir)
+
+			req := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
+			req.Header.Set(kernel.StateRouteHeader, h.route.Slug)
+			req.Header.Set(batch.HeaderBatchGuardrailAction, string(tc.headerAction))
+
+			x := h.entry.SessionCall(httptest.NewRecorder(), req, wire.File, "unary")
+			h.entry.BindAuthority(x, h.auth)
+			route := h.route
+			x.Plan.Leg.BindRoute(&route, "")
+
+			engine := x.Snapshot().GuardrailEngine(route.Slug, h.auth.ID)
+			action, e := resolveBatchGuardrailAction(req, engine, guardrail.Input)
+			if e != nil {
+				t.Fatalf("resolveBatchGuardrailAction failed: %+v", e)
+			}
+
+			prepared, e := h.surface.prepareBatchUpload(t.Context(), x, &route, &pin, tc.adapter, fields, engine, action)
+			if e != nil {
+				t.Fatalf("prepareBatchUpload failed: %+v", e)
+			}
+			if prepared.sending.file != original {
+				defer h.surface.unstage(prepared.sending.file, "processed cleanup failed")
+			}
+
+			if got := spoolOpens.Load(); got != 1 {
+				t.Errorf("spool opens = %d, want 1", got)
+			}
+			if got := lineParses.Load(); got != 2 {
+				t.Errorf("oif.ParseJSON calls = %d, want 2 (one per non-empty line)", got)
+			}
+			newFiles := countSpoolFiles(t, h.spoolDir) - beforeFiles
+			if newFiles != tc.wantNewSpoolFiles {
+				t.Errorf("new spool files = %d, want %d", newFiles, tc.wantNewSpoolFiles)
+			}
+			if tc.adapter.Managed() {
+				opened, err := h.spool.Open(prepared.sending.file.Handle)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = opened.File.Close() }()
+				out, err := io.ReadAll(opened.File)
+				if err != nil || !strings.HasPrefix(string(out), "{") {
+					t.Errorf("translated file = %q, error %v; want it to start with a request", out, err)
+				}
+			}
+			if tc.wantNewSpoolFiles == 0 && prepared.sending.file != original {
+				t.Errorf("expected original spool part to be reused")
+			}
+			if tc.wantLineCount > 0 && prepared.sending.manifest.LineCount != tc.wantLineCount {
+				t.Errorf("manifest.LineCount = %d, want %d", prepared.sending.manifest.LineCount, tc.wantLineCount)
+			}
+			if tc.wantItems > 0 {
+				if prepared.contract.items != tc.wantItems {
+					t.Errorf("contract.items = %d, want %d", prepared.contract.items, tc.wantItems)
+				}
+				if prepared.sending.file != original {
+					fields.file = prepared.sending.file
+					reconciled, e := readStrictUploadSource(x, req, form, fields)
+					if e != nil {
+						t.Fatalf("readStrictUploadSource failed: %+v", e)
+					}
+					u := batchFileUpload{
+						surface: h.surface, x: x, authority: h.auth, route: &route, pin: &pin,
+						fields: fields, source: reconciled, guardrailSummary: prepared.guardrailSummary,
+					}
+					doc := u.durableDocument(resources.DurableContractVersion, prepared.contract, []byte(`{"id":"file_upstream"}`))
+					var sourceFields []strictSourceField
+					if err := json.Unmarshal(doc.Source, &sourceFields); err != nil {
+						t.Fatalf("unmarshal DurableDocument.Source failed: %v", err)
+					}
+					for _, sf := range sourceFields {
+						if sf.Name == "file" && (sf.Asset == nil || sf.Asset.SHA256 != doc.Asset.SHA256 || sf.Asset.Size != doc.Asset.Size) {
+							t.Errorf("reconciled source asset mismatch: source=%+v asset=%+v", sf.Asset, doc.Asset)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestBatchUploadErrorPathsReleaseHoldAndCleanSpool(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name            string
+		fidelity        string
+		guardrailAction guardrail.Action
+		disableSlots    bool
+		input           string
+		wantCode        string
+	}{
+		{
+			name:            "no valid pin cleans spool",
+			fidelity:        routing.FidelityTransformed,
+			guardrailAction: guardrail.Block,
+			disableSlots:    true,
+			input:           `{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"hello"}]}}` + "\n",
+		},
+		{
+			name:            "guardrail block releases hold and cleans spool",
+			fidelity:        routing.FidelityTransformed,
+			guardrailAction: guardrail.Block,
+			input:           `{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"contains secret"}]}}` + "\n",
+			wantCode:        "guardrail_blocked",
+		},
+		{
+			name:            "translation error releases hold and cleans spool",
+			fidelity:        routing.FidelityTransformed,
+			guardrailAction: guardrail.Block,
+			input:           `{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":"wrong-model","messages":[{"role":"user","content":"hello"}]}}` + "\n",
+			wantCode:        "unsupported_parameter",
+		},
+		{
+			name:            "strict contract error releases hold and cleans spool",
+			fidelity:        routing.FidelityStrict,
+			guardrailAction: guardrail.Block,
+			input:           `{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":"wrong-model","messages":[{"role":"user","content":"hello"}]}}` + "\n",
+			wantCode:        "target_capability",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newBatchUploadHarnessWithSlot(t, tc.fidelity, tc.guardrailAction, !tc.disableSlots, nil)
+			var holdReleases atomic.Int32
+			h.surface.onHoldRelease = func() {
+				holdReleases.Add(1)
+			}
+
+			form, fields := stageBatchForm(t, h.spool, tc.input)
+			req := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
+			req.Header.Set(kernel.StateRouteHeader, h.route.Slug)
+			rec := httptest.NewRecorder()
+
+			x := h.entry.SessionCall(rec, req, wire.File, "unary")
+			h.entry.BindAuthority(x, h.auth)
+			route := h.route
+			x.Plan.Leg.BindRoute(&route, "")
+
+			h.surface.uploadBatchFile(rec, req, x, h.auth, &route, form, fields)
+
+			if rec.Code < 400 {
+				t.Fatalf("status = %d, want error status; body = %s", rec.Code, rec.Body.String())
+			}
+			if tc.wantCode != "" {
+				var payload struct {
+					Error struct {
+						Code string `json:"code"`
+					} `json:"error"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+					t.Fatalf("unmarshal error body failed: %v", err)
+				}
+				if payload.Error.Code != tc.wantCode {
+					t.Errorf("error.code = %q, want %q (body=%s)", payload.Error.Code, tc.wantCode, rec.Body.String())
+				}
+			}
+			if remaining := countSpoolFiles(t, h.spoolDir); remaining != 0 {
+				t.Errorf("remaining spool files = %d, want 0", remaining)
+			}
+			wantHoldReleases := int32(1)
+			if tc.disableSlots {
+				wantHoldReleases = 0
+			}
+			if got := holdReleases.Load(); got != wantHoldReleases {
+				t.Errorf("hold releases = %d, want %d", got, wantHoldReleases)
+			}
+			if !tc.disableSlots {
+				// Verify p.Hold was released by acquiring a fresh pin on the MaxConcurrency=1 slot.
+				nextReq := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
+				nextReq.Header.Set(kernel.StateRouteHeader, h.route.Slug)
+				nextX := h.entry.SessionCall(httptest.NewRecorder(), nextReq, wire.File, "unary")
+				h.entry.BindAuthority(nextX, h.auth)
+				nextRoute := h.route
+				nextX.Plan.Leg.BindRoute(&nextRoute, "")
+				pin, e := h.surface.batchUploadPin(t.Context(), nextX, &nextRoute)
+				if e != nil {
+					t.Fatalf("subsequent batchUploadPin failed (leaked hold?): %+v", e)
+				}
+				h.surface.kernel.Settle.ReleaseHold(t.Context(), pin.Hold)
+			}
+		})
 	}
 }

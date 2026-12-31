@@ -216,31 +216,42 @@ func scanJSONL(ctx context.Context, in io.Reader, out io.Writer, engine *guardra
 	return summary, nil
 }
 
-func scanLine(
+// DocumentScanResult holds the outcome of evaluating an already-parsed JSONL
+// object document through a guardrail engine.
+type DocumentScanResult struct {
+	Document oif.Document
+	Changed  bool
+	Dropped  bool
+	Blocked  bool
+}
+
+// IsGuardrailParseLimitError reports whether err is an oif parser depth or node
+// limit error that must fail closed when guardrails are enforced.
+func IsGuardrailParseLimitError(err error) bool {
+	cause, ok := errors.AsType[*oif.SourceError](err)
+	return ok && (cause.Code == "depth_limit" || cause.Code == "node_limit")
+}
+
+// ScanDocument evaluates an already-parsed JSONL object document through engine
+// for the given phase and action, updating summary in place. When Changed is
+// true, Document holds the redacted oif.Document produced by surface.Apply;
+// otherwise Document is the original input document.
+func ScanDocument(
 	ctx context.Context,
-	line []byte,
+	doc oif.Document,
 	lineNumber int64,
 	engine *guardrails.Engine,
 	phase guardrail.Phase,
 	action GuardrailAction,
 	opts ScanOptions,
 	summary *GuardrailSummary,
-) (outLine []byte, drop bool, blocked bool, err error) {
-	doc, parseErr := oif.ParseJSON(line, oif.Limits{AllowDuplicateKeys: true, MaxBytes: batches.MaxLineBytes})
-	if parseErr != nil || doc.Root().Kind() != oif.Object {
-		// An oversized or too deeply nested envelope must not hide an otherwise
-		// inspectable payload behind a parser limit.
-		if cause, ok := errors.AsType[*oif.SourceError](parseErr); ok && (cause.Code == "depth_limit" || cause.Code == "node_limit") && action != GuardrailActionMonitor {
-			return nil, false, false, guardrails.ErrSurface
-		}
-		return line, false, false, nil
-	}
+) (DocumentScanResult, error) {
 	customID, pointer := batchPayload(doc, phase == guardrail.Output)
 	surface, surfErr := guardrails.NativeSurfaceAt(doc, pointer, phase == guardrail.Output)
 	if surfErr != nil {
 		// Unrecognized or non-text payload: let pass if monitor, otherwise respect engine unavailability.
 		if action == GuardrailActionMonitor {
-			return line, false, false, nil
+			return DocumentScanResult{Document: doc}, nil
 		}
 		unavail, uErr := engine.Unavailable(phase)
 		recordTriggers(summary, lineNumber, customID, unavail.Decisions)
@@ -249,13 +260,13 @@ func scanLine(
 			switch action {
 			case GuardrailActionDropLine:
 				summary.DroppedLines++
-				return nil, true, false, nil
+				return DocumentScanResult{Dropped: true}, nil
 			default:
 				summary.BlockedLines++
-				return nil, false, true, nil
+				return DocumentScanResult{Blocked: true}, nil
 			}
 		}
-		return line, false, false, nil
+		return DocumentScanResult{Document: doc}, nil
 	}
 
 	evalReq := guardrails.Evaluation{
@@ -274,56 +285,88 @@ func scanLine(
 	if errors.Is(evalErr, guardrails.ErrBlocked) {
 		switch action {
 		case GuardrailActionMonitor:
-			return line, false, false, nil
+			return DocumentScanResult{Document: doc}, nil
 		case GuardrailActionDropLine:
 			summary.DroppedLines++
-			return nil, true, false, nil
+			return DocumentScanResult{Dropped: true}, nil
 		case GuardrailActionRedactLine:
 			if res.Changed {
 				rewritten, applyErr := surface.Apply(res.Segments)
 				if applyErr == nil {
 					summary.RedactedLines++
-					return rewritten.Bytes(), false, false, nil
+					return DocumentScanResult{Document: rewritten, Changed: true}, nil
 				}
 			}
 			// If a blocking rule triggered without redaction spans, redact via
 			// dropping or blocking safely instead of leaking unredacted text.
 			summary.BlockedLines++
-			return nil, false, true, nil
+			return DocumentScanResult{Blocked: true}, nil
 		default: // block_batch
 			summary.BlockedLines++
-			return nil, false, true, nil
+			return DocumentScanResult{Blocked: true}, nil
 		}
 	}
 	if evalErr != nil {
-		return nil, false, false, evalErr
+		return DocumentScanResult{}, evalErr
 	}
 
 	if res.Changed {
 		switch action {
 		case GuardrailActionMonitor:
-			return line, false, false, nil
+			return DocumentScanResult{Document: doc}, nil
 		case GuardrailActionDropLine:
 			summary.DroppedLines++
-			return nil, true, false, nil
+			return DocumentScanResult{Dropped: true}, nil
 		case GuardrailActionBlockBatch:
 			summary.BlockedLines++
-			return nil, false, true, nil
+			return DocumentScanResult{Blocked: true}, nil
 		default: // redact_line
 			rewritten, applyErr := surface.Apply(res.Segments)
 			if applyErr != nil {
-				return nil, false, false, applyErr
+				return DocumentScanResult{}, applyErr
 			}
 			summary.RedactedLines++
-			return rewritten.Bytes(), false, false, nil
+			return DocumentScanResult{Document: rewritten, Changed: true}, nil
 		}
 	}
 
 	if flagged && action == GuardrailActionDropLine {
 		summary.DroppedLines++
-		return nil, true, false, nil
+		return DocumentScanResult{Dropped: true}, nil
 	}
 
+	return DocumentScanResult{Document: doc}, nil
+}
+
+func scanLine(
+	ctx context.Context,
+	line []byte,
+	lineNumber int64,
+	engine *guardrails.Engine,
+	phase guardrail.Phase,
+	action GuardrailAction,
+	opts ScanOptions,
+	summary *GuardrailSummary,
+) (outLine []byte, drop bool, blocked bool, err error) {
+	doc, parseErr := oif.ParseJSON(line, oif.Limits{AllowDuplicateKeys: true, MaxBytes: batches.MaxLineBytes})
+	if parseErr != nil || doc.Root().Kind() != oif.Object {
+		// An oversized or too deeply nested envelope must not hide an otherwise
+		// inspectable payload behind a parser limit.
+		if IsGuardrailParseLimitError(parseErr) && action != GuardrailActionMonitor {
+			return nil, false, false, guardrails.ErrSurface
+		}
+		return line, false, false, nil
+	}
+	res, err := ScanDocument(ctx, doc, lineNumber, engine, phase, action, opts, summary)
+	if err != nil {
+		return nil, false, false, err
+	}
+	if res.Blocked || res.Dropped {
+		return nil, res.Dropped, res.Blocked, nil
+	}
+	if res.Changed {
+		return res.Document.Bytes(), false, false, nil
+	}
 	return line, false, false, nil
 }
 

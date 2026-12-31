@@ -445,3 +445,123 @@ func TestDecodeCostLifetimeNoRetryAndResettingTTL(t *testing.T) {
 		}
 	})
 }
+
+func TestVerifyCostCallAndInstallSnapshotCallPipeline(t *testing.T) {
+	t.Parallel()
+	day := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	w := limits.Windows{
+		DailyID: 1, DailyStart: day, DailyEnd: day.Add(24 * time.Hour),
+		WeeklyID: 1, WeeklyStart: day, WeeklyEnd: day.Add(7 * 24 * time.Hour),
+		MonthlyID: 2, MonthlyStart: day, MonthlyEnd: day.AddDate(0, 1, 0),
+	}
+	snap1 := limits.Snapshot{
+		OwnerID: owner, Basis: limits.BasisCost, Windows: w,
+		DailyAccrued: "0.1", WeeklyAccrued: "0.1", MonthlyAccrued: "0.1",
+	}
+	snap2 := limits.Snapshot{
+		OwnerID: owner, Basis: limits.BasisCharge, Windows: w,
+		DailyAccrued: "0.2", WeeklyAccrued: "0.2", MonthlyAccrued: "0.2",
+	}
+
+	t.Run("InstallSnapshotCall validates snapshot and durable", func(t *testing.T) {
+		t.Parallel()
+		runner, err := NewRunner(&scripted{answer: func([]string) (any, error) { return nil, nil }}, "olp:test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runner.InstallSnapshotCall(limits.Snapshot{}, nil); err == nil {
+			t.Fatal("expected error for invalid snapshot")
+		}
+		if _, err := runner.InstallSnapshotCall(snap1, &Durable{Version: -1, Open: "0"}); err == nil {
+			t.Fatal("expected error for negative durable version")
+		}
+		if _, err := runner.InstallSnapshotCall(snap1, &Durable{Version: 1, Open: "not-a-number"}); err == nil {
+			t.Fatal("expected error for invalid durable open amount")
+		}
+	})
+
+	t.Run("RunCalls pipelines InstallSnapshotCall and decodes stale version", func(t *testing.T) {
+		t.Parallel()
+		var pipelineCount int
+		client := &scripted{answer: func(args []string) (any, error) {
+			if strings.Contains(strings.Join(args, " "), ":charge:day") {
+				return []any{int64(1), int64(-1), "stale_durable_version", int64(0), int64(0)}, nil
+			}
+			return []any{int64(1), int64(1), "ok", int64(1), int64(1)}, nil
+		}}
+		wrapped := &pipelineCountingCommander{scripted: client, onPipeline: func() { pipelineCount++ }}
+		runner, err := NewRunner(wrapped, "olp:test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c1, err := runner.InstallSnapshotCall(snap1, &Durable{Version: 2, Open: "0.5"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c2, err := runner.InstallSnapshotCall(snap2, &Durable{Version: 2, Open: "0.5"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		errs := runner.RunCalls(t.Context(), []Call{c1, c2})
+		if pipelineCount != 1 {
+			t.Fatalf("pipeline calls = %d, want 1", pipelineCount)
+		}
+		if len(errs) != 2 || errs[0] != nil || !errors.Is(errs[1], ErrStaleDurableVersion) {
+			t.Fatalf("RunCalls(InstallSnapshotCall) = %v, want [nil, ErrStaleDurableVersion]", errs)
+		}
+	})
+
+	t.Run("RunCalls pipelines VerifyCostCall and decodes ok, exceeded, and durable missing", func(t *testing.T) {
+		t.Parallel()
+		var pipelineCount int
+		client := &scripted{answer: func(args []string) (any, error) {
+			joined := strings.Join(args, " ")
+			switch {
+			case strings.Contains(joined, ":charge:day"):
+				return []any{int64(1), int64(0), "daily_cost", int64(5000), int64(1), int64(2)}, nil
+			case strings.Contains(joined, "0192cf87d4ab7f2ea8b1c2d3e4f50608"):
+				return []any{int64(1), int64(-1), "uninitialized_durable_cost_state", int64(0), int64(1), int64(2)}, nil
+			default:
+				return []any{int64(1), int64(1), "ok", int64(0), int64(1), int64(2)}, nil
+			}
+		}}
+		wrapped := &pipelineCountingCommander{scripted: client, onPipeline: func() { pipelineCount++ }}
+		runner, err := NewRunner(wrapped, "olp:test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := []Call{
+			runner.VerifyCostCall(CostCaps{Owner: limits.Owner{ID: owner, Basis: limits.BasisCost}, Daily: "1"}),
+			runner.VerifyCostCall(CostCaps{Owner: limits.Owner{ID: owner, Basis: limits.BasisCharge}, Daily: "1"}),
+			runner.VerifyCostCall(CostCaps{Owner: limits.Owner{ID: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50608", Basis: limits.BasisCost}, Daily: "1"}),
+		}
+		errs := runner.RunCalls(t.Context(), calls)
+		if pipelineCount != 1 {
+			t.Fatalf("pipeline calls = %d, want 1", pipelineCount)
+		}
+		if len(errs) != 3 {
+			t.Fatalf("len(errs) = %d, want 3", len(errs))
+		}
+		if errs[0] != nil {
+			t.Fatalf("errs[0] = %v, want nil", errs[0])
+		}
+		if exceeded, ok := errors.AsType[*limits.ExceededError](errs[1]); !ok || exceeded.Dimension != limits.DimensionDailyCost || exceeded.Basis != limits.BasisCharge {
+			t.Fatalf("errs[1] = %v, want daily_cost ExceededError on charge basis", errs[1])
+		}
+		if !errors.Is(errs[2], ErrDurableMissing) {
+			t.Fatalf("errs[2] = %v, want ErrDurableMissing", errs[2])
+		}
+	})
+}
+
+type pipelineCountingCommander struct {
+	*scripted
+	onPipeline func()
+}
+
+func (p *pipelineCountingCommander) Pipeline(ctx context.Context, commands ...[]string) ([]any, error) {
+	if p.onPipeline != nil {
+		p.onPipeline()
+	}
+	return p.scripted.Pipeline(ctx, commands...)
+}

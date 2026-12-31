@@ -3,6 +3,8 @@ package debits
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -88,6 +90,10 @@ type Syncer struct {
 	flightTimeout   time.Duration
 	readProjection  func(context.Context, string) (ownerProjection, error)
 	installSnapshot func(context.Context, limits.Snapshot, *scripts.Durable) (limits.Installed, error)
+	admitReadTx     func(context.Context, func(pgx.Tx) error) error
+	admitWriteTx    func(context.Context, func(pgx.Tx) error) error
+	admitMarkReady  func(context.Context, string, string) (int64, error)
+	openFreshOwner  func(context.Context, pgx.Tx, limits.OwnerKind, string) error
 
 	reconcileMu    sync.Mutex
 	reconcileAfter string
@@ -200,14 +206,6 @@ func (y *Syncer) installOwnerProjection(ctx context.Context, owner string, proj 
 		y.versions.record(owner, proj.version)
 	}
 	return nil
-}
-
-func (y *Syncer) syncOwnerTx(ctx context.Context, tx pgx.Tx, owner string) error {
-	proj, err := readOwnerProjectionTx(ctx, tx, owner)
-	if err != nil {
-		return err
-	}
-	return y.installOwnerProjection(ctx, owner, proj)
 }
 
 type windowSpend struct {
@@ -341,10 +339,256 @@ func uniqueOwners(owners []string) []string {
 	return unique
 }
 
+const markReadySQL = `UPDATE olp.execution_debits SET state='ready' WHERE id=$1 AND claim_id=$2 AND state='prepared' AND prepared_until>clock_timestamp()`
+
+type ownerWindowSpend struct {
+	accrued   string
+	unpriced  int64
+	charged   string
+	uncharged int64
+}
+
+func readOwnerProjectionsTx(ctx context.Context, tx pgx.Tx, ownerIDs []string) (map[string]ownerProjection, []string, error) {
+	if len(ownerIDs) == 0 {
+		return map[string]ownerProjection{}, nil, nil
+	}
+	w, err := ledger.CurrentBudgetWindows(ctx, tx, time.Now())
+	if err != nil {
+		return nil, nil, err
+	}
+
+	versionRows, err := tx.Query(ctx, `SELECT u.owner::text,COALESCE(v.version,0)
+ FROM unnest($1::uuid[]) AS u(owner)
+ LEFT JOIN olp.execution_debit_versions v ON v.owner_id=u.owner`, ownerIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	type ownerVersion struct {
+		owner   string
+		version int64
+	}
+	versionList, err := pgx.CollectRows(versionRows, func(row pgx.CollectableRow) (ownerVersion, error) {
+		var ov ownerVersion
+		err := row.Scan(&ov.owner, &ov.version)
+		return ov, err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	versions := make(map[string]int64, len(ownerIDs))
+	for _, ov := range versionList {
+		versions[ov.owner] = ov.version
+	}
+
+	openRows, err := tx.Query(ctx, `SELECT o.owner_id::text,o.basis,
+ COALESCE(sum(GREATEST(0,o.bound-CASE WHEN o.basis='charge' THEN d.observed_charge ELSE d.observed_cost END)),0)::text,
+ COALESCE(bool_or(d.bound_violation OR d.state='conflict'),false)
+ FROM olp.execution_debit_owners o JOIN olp.execution_debits d ON d.id=o.dispatch_id
+ WHERE o.owner_id=ANY($1::uuid[]) AND d.closed_at IS NULL
+ GROUP BY o.owner_id,o.basis`, ownerIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	type openRow struct {
+		owner   string
+		basis   limits.Basis
+		open    string
+		blocked bool
+	}
+	openList, err := pgx.CollectRows(openRows, func(row pgx.CollectableRow) (openRow, error) {
+		var r openRow
+		err := row.Scan(&r.owner, &r.basis, &r.open, &r.blocked)
+		return r, err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	type ownerBasisKey struct {
+		owner string
+		basis limits.Basis
+	}
+	durables := make(map[ownerBasisKey]scripts.Durable, len(openList))
+	for _, r := range openList {
+		durables[ownerBasisKey{owner: r.owner, basis: r.basis}] = scripts.Durable{
+			Version: versions[r.owner],
+			Open:    r.open,
+			Blocked: r.blocked,
+		}
+	}
+
+	spendRows, err := tx.Query(ctx, `SELECT owner_id::text,window_kind,
+ sum(accrued)::text,sum(unpriced_attempts)::bigint,
+ sum(charged)::text,sum(uncharged_attempts)::bigint
+ FROM olp.execution_owner_spend
+ WHERE owner_id=ANY($1::uuid[]) AND ((window_kind='day' AND window_id=$2) OR (window_kind='month' AND window_id=$3) OR (window_kind='week' AND window_id=$4))
+ GROUP BY owner_id,window_kind`, ownerIDs, w.DailyID, w.MonthlyID, w.WeeklyID)
+	if err != nil {
+		return nil, nil, err
+	}
+	type spendRow struct {
+		owner string
+		kind  string
+		spend ownerWindowSpend
+	}
+	spendList, err := pgx.CollectRows(spendRows, func(row pgx.CollectableRow) (spendRow, error) {
+		var r spendRow
+		err := row.Scan(&r.owner, &r.kind, &r.spend.accrued, &r.spend.unpriced, &r.spend.charged, &r.spend.uncharged)
+		return r, err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	byOwnerSpend := make(map[string]map[string]ownerWindowSpend, len(ownerIDs))
+	for _, r := range spendList {
+		if byOwnerSpend[r.owner] == nil {
+			byOwnerSpend[r.owner] = make(map[string]ownerWindowSpend, 3)
+		}
+		byOwnerSpend[r.owner][r.kind] = r.spend
+	}
+
+	projections := make(map[string]ownerProjection, len(ownerIDs))
+	var missing []string
+	for _, ownerID := range ownerIDs {
+		byKind := byOwnerSpend[ownerID]
+		day, okDay := byKind["day"]
+		week, okWeek := byKind["week"]
+		month, okMonth := byKind["month"]
+		if !okDay || !okWeek || !okMonth || day.accrued == "" || week.accrued == "" || month.accrued == "" || day.charged == "" || week.charged == "" || month.charged == "" {
+			missing = append(missing, ownerID)
+			continue
+		}
+		version := versions[ownerID]
+		costDurable, ok := durables[ownerBasisKey{owner: ownerID, basis: limits.BasisCost}]
+		if !ok {
+			costDurable = scripts.Durable{Version: version, Open: "0"}
+		}
+		chargeDurable, ok := durables[ownerBasisKey{owner: ownerID, basis: limits.BasisCharge}]
+		if !ok {
+			chargeDurable = scripts.Durable{Version: version, Open: "0"}
+		}
+		projections[ownerID] = ownerProjection{
+			version: version,
+			bases: [2]basisProjection{
+				{
+					snapshot: limits.Snapshot{
+						OwnerID:          ownerID,
+						Basis:            limits.BasisCost,
+						Windows:          w,
+						DailyAccrued:     day.accrued,
+						WeeklyAccrued:    week.accrued,
+						MonthlyAccrued:   month.accrued,
+						UnpricedAttempts: month.unpriced,
+					},
+					durable: costDurable,
+				},
+				{
+					snapshot: limits.Snapshot{
+						OwnerID:          ownerID,
+						Basis:            limits.BasisCharge,
+						Windows:          w,
+						DailyAccrued:     day.charged,
+						WeeklyAccrued:    week.charged,
+						MonthlyAccrued:   month.charged,
+						UnpricedAttempts: month.uncharged,
+					},
+					durable: chargeDurable,
+				},
+			},
+		}
+	}
+	return projections, missing, nil
+}
+
+func (y *Syncer) runAdmitReadTx(ctx context.Context, run func(pgx.Tx) error) error {
+	if y.admitReadTx != nil {
+		return y.admitReadTx(ctx, run)
+	}
+	return y.store.inReadSnapshotTx(ctx, run)
+}
+
+func (y *Syncer) runAdmitWriteTx(ctx context.Context, run func(pgx.Tx) error) error {
+	if y.admitWriteTx != nil {
+		return y.admitWriteTx(ctx, run)
+	}
+	return y.store.inTx(ctx, run)
+}
+
+func (y *Syncer) markDebitReady(ctx context.Context, id, claim string) error {
+	if y.admitMarkReady != nil {
+		affected, err := y.admitMarkReady(ctx, id, claim)
+		if err != nil {
+			return err
+		}
+		if affected != 1 {
+			return ErrState
+		}
+		return nil
+	}
+	tag, err := y.store.pool.Exec(ctx, markReadySQL, id, claim)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrState
+	}
+	return nil
+}
+
+func (y *Syncer) openFreshOwnerTx(ctx context.Context, tx pgx.Tx, kind limits.OwnerKind, ownerID string) error {
+	if y.openFreshOwner != nil {
+		return y.openFreshOwner(ctx, tx, kind, ownerID)
+	}
+	return ledger.OpenFreshOwner(ctx, tx, kind, ownerID)
+}
+
+func (y *Syncer) installOwnerProjections(ctx context.Context, ownerIDs []string, projections map[string]ownerProjection) error {
+	if len(ownerIDs) == 0 {
+		return nil
+	}
+	calls := make([]scripts.Call, 0, len(ownerIDs)*2)
+	for _, ownerID := range ownerIDs {
+		proj := projections[ownerID]
+		for i := range proj.bases {
+			durable := proj.bases[i].durable
+			c, err := y.scripts.InstallSnapshotCall(proj.bases[i].snapshot, &durable)
+			if err != nil {
+				return err
+			}
+			calls = append(calls, c)
+		}
+	}
+	errs := y.scripts.RunCalls(ctx, calls)
+	for i, ownerID := range ownerIDs {
+		stale := false
+		for offset := range 2 {
+			err := errs[i*2+offset]
+			if err == nil {
+				continue
+			}
+			if errors.Is(err, scripts.ErrStaleDurableVersion) {
+				stale = true
+				continue
+			}
+			return err
+		}
+		if !stale {
+			y.versions.record(ownerID, projections[ownerID].version)
+		}
+	}
+	return nil
+}
+
 func (y *Syncer) Admit(ctx context.Context, id, claim string, boundaries []limits.Boundary) error {
-	return y.store.inTx(ctx, func(tx pgx.Tx) error {
+	var budgets []limits.CostBudget
+	var budgetedIDs []string
+	var projections map[string]ownerProjection
+	var missingIDs []string
+	ownerKinds := make(map[string]limits.OwnerKind, len(boundaries))
+
+	// Phase 1: Lock-free REPEATABLE READ snapshot to validate debit & boundaries and batch-read projections.
+	if err := y.runAdmitReadTx(ctx, func(tx pgx.Tx) error {
 		var state State
-		if err := tx.QueryRow(ctx, `SELECT state FROM olp.execution_debits WHERE id=$1 AND claim_id=$2 AND prepared_until>clock_timestamp() FOR UPDATE`, id, claim).Scan(&state); err != nil || state != Prepared {
+		if err := tx.QueryRow(ctx, `SELECT state FROM olp.execution_debits WHERE id=$1 AND claim_id=$2 AND prepared_until>clock_timestamp()`, id, claim).Scan(&state); err != nil || state != Prepared {
 			return ErrState
 		}
 		owners, err := ownersTx(ctx, tx, id)
@@ -354,16 +598,14 @@ func (y *Syncer) Admit(ctx context.Context, id, claim string, boundaries []limit
 		if len(boundaries)*2 != len(owners) {
 			return ErrConflict
 		}
-		if err := lockOwners(ctx, tx, owners); err != nil {
-			return err
-		}
 		kinds := make(map[limits.Owner]limits.OwnerKind, len(owners))
 		for _, o := range owners {
 			kinds[limits.Owner{ID: o.ID, Basis: o.Basis}] = o.Kind
 		}
 		seen := make(map[string]bool, len(boundaries))
 		for _, b := range boundaries {
-			kind, owned := kinds[limits.Owner{ID: b.Owner.ID, Basis: b.Owner.Basis.Normalized()}]
+			basis := b.Owner.Basis.Normalized()
+			kind, owned := kinds[limits.Owner{ID: b.Owner.ID, Basis: basis}]
 			if seen[b.Owner.ID] || !owned {
 				return ErrConflict
 			}
@@ -371,34 +613,72 @@ func (y *Syncer) Admit(ctx context.Context, id, claim string, boundaries []limit
 			if b.Budget == nil {
 				continue
 			}
-			if err := y.admitTx(ctx, tx, limits.Owner{ID: b.Owner.ID, Kind: kind, Basis: b.Owner.Basis}, *b.Budget); err != nil {
-				return err
+			budget := *b.Budget
+			if budget.Owner.ID != b.Owner.ID || budget.Owner.Basis.Normalized() != basis || !ids.Valid(b.Owner.ID) || budget.Validate() != nil {
+				return ErrConflict
 			}
+			ownerKinds[b.Owner.ID] = kind
+			budgets = append(budgets, budget)
+			budgetedIDs = append(budgetedIDs, b.Owner.ID)
 		}
-		_, err = tx.Exec(ctx, `UPDATE olp.execution_debits SET state='ready' WHERE id=$1`, id)
+		if len(budgetedIDs) == 0 {
+			return nil
+		}
+		projections, missingIDs, err = readOwnerProjectionsTx(ctx, tx, budgetedIDs)
 		return err
-	})
-}
+	}); err != nil {
+		return err
+	}
 
-func (y *Syncer) admitTx(ctx context.Context, tx pgx.Tx, owner limits.Owner, budget limits.CostBudget) error {
-	if budget.Owner.ID != owner.ID || budget.Owner.Basis.Normalized() != owner.Basis.Normalized() || !ids.Valid(owner.ID) || budget.Validate() != nil {
-		return ErrConflict
+	// Cold-owner initialization outside the read-only snapshot transaction.
+	if len(missingIDs) > 0 {
+		// Without the advisory locks, a shared order keeps concurrent
+		// initializers from deadlocking on each other's window rows.
+		slices.Sort(missingIDs)
+		if err := y.runAdmitWriteTx(ctx, func(tx pgx.Tx) error {
+			for _, ownerID := range missingIDs {
+				if err := y.openFreshOwnerTx(ctx, tx, ownerKinds[ownerID], ownerID); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		var reloaded map[string]ownerProjection
+		var stillMissing []string
+		if err := y.runAdmitReadTx(ctx, func(tx pgx.Tx) error {
+			var err error
+			reloaded, stillMissing, err = readOwnerProjectionsTx(ctx, tx, missingIDs)
+			return err
+		}); err != nil {
+			return err
+		}
+		if len(stillMissing) > 0 {
+			return limits.ErrUninitializedCost
+		}
+		maps.Copy(projections, reloaded)
 	}
-	if err := y.syncFreshTx(ctx, tx, owner); err != nil {
-		return err
-	}
-	return y.scripts.VerifyCost(ctx, scripts.BudgetCaps(budget))
-}
 
-func (y *Syncer) syncFreshTx(ctx context.Context, tx pgx.Tx, owner limits.Owner) error {
-	err := y.syncOwnerTx(ctx, tx, owner.ID)
-	if !errors.Is(err, limits.ErrUninitializedCost) {
+	// Phase 2: Pipelined Valkey InstallSnapshot and VerifyCost with zero PostgreSQL locks or connections held.
+	// Every owner is installed: the version cache cannot tell whether Valkey still
+	// holds what it recorded after a restart or failover, and accrued spend moves
+	// without a version bump. A newer projection in Valkey rejects ours as stale.
+	if err := y.installOwnerProjections(ctx, budgetedIDs, projections); err != nil {
 		return err
 	}
-	if err := ledger.OpenFreshOwner(ctx, tx, owner.Kind, owner.ID); err != nil {
-		return err
+	verifyCalls := make([]scripts.Call, len(budgets))
+	for i, budget := range budgets {
+		verifyCalls[i] = y.scripts.VerifyCostCall(scripts.BudgetCaps(budget))
 	}
-	return y.syncOwnerTx(ctx, tx, owner.ID)
+	for _, err := range y.scripts.RunCalls(ctx, verifyCalls) {
+		if err != nil {
+			return err
+		}
+	}
+
+	// Phase 3: Atomic conditional transition to ready in PostgreSQL.
+	return y.markDebitReady(ctx, id, claim)
 }
 
 func (y *Syncer) ReconcileDebits(ctx context.Context) error {

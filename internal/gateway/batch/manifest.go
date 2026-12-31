@@ -1,15 +1,13 @@
 package batch
 
 import (
-	"bufio"
-	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"hash"
 	"net/http"
 	"strings"
 	"time"
@@ -186,12 +184,18 @@ type LineTarget struct {
 	CheckOpenAIEndpoint func(endpoint, pointer string) *fault.Error
 }
 
-type lineTranslator struct {
+// LineTranslator incrementally validates and translates already-parsed batch
+// JSONL object documents while tracking seen custom_id values, endpoint
+// uniformity, and the incremental manifest digest.
+type LineTranslator struct {
 	target            LineTarget
+	digest            func(string) ([]byte, bool)
 	upstreamModel     string
 	upstreamModelJSON string
 	routeSlugJSON     string
 	customIDLimit     int
+	seen              map[string]struct{}
+	manifestHash      hash.Hash
 	endpoint          string
 	operation         wire.LineOperation
 	family            wire.Format
@@ -199,16 +203,22 @@ type lineTranslator struct {
 	defaults          protocols.Object
 	hasEndpoint       bool
 	hasDefaults       bool
+	count             int
 }
 
-func newLineTranslator(target LineTarget) lineTranslator {
+// NewLineTranslator constructs a stateful LineTranslator for incremental
+// single-pass batch translation.
+func NewLineTranslator(digest func(string) ([]byte, bool), target LineTarget) *LineTranslator {
 	upstreamModel := target.Provider.Connector().Model(target.Model)
-	return lineTranslator{
+	return &LineTranslator{
 		target:            target,
+		digest:            digest,
 		upstreamModel:     upstreamModel,
 		upstreamModelJSON: string(mustJSON(upstreamModel)),
 		routeSlugJSON:     string(mustJSON(target.Route.Slug)),
 		customIDLimit:     customIDLimit(target.Adapter),
+		seen:              map[string]struct{}{},
+		manifestHash:      sha256.New(),
 	}
 }
 
@@ -216,73 +226,28 @@ func batchFileError(format string, lineNumber int) *fault.Error {
 	return fault.InvalidRequest("unsupported_parameter", fmt.Sprintf(format, lineNumber), new("file"))
 }
 
-func TranslateLines(writer *io.PipeWriter, input io.Reader, digest func(string) ([]byte, bool), target LineTarget) (Manifest, error) {
-	fail := func(err error) (Manifest, error) {
-		_ = writer.CloseWithError(err)
-		return Manifest{}, err
-	}
-	defer func() { _ = writer.Close() }()
-	scanner := bufio.NewScanner(input)
-	scanner.Buffer(make([]byte, 64*1024), LineLimit+2)
-	seen := map[string]struct{}{}
-	manifestHash := sha256.New()
-	translator := newLineTranslator(target)
-	endpoint := ""
-	count := 0
-	for lineNumber := 1; scanner.Scan(); lineNumber++ {
-		if len(scanner.Bytes()) > LineLimit {
-			return fail(batchFileError("Batch file line %d exceeds the supported bounds.", lineNumber))
-		}
-		raw := bytes.TrimSpace(scanner.Bytes())
-		if len(raw) == 0 {
-			continue
-		}
-		if count >= MaxLines {
-			return fail(batchFileError("Batch file line %d exceeds the supported bounds.", lineNumber))
-		}
-		customID, lineURL, encoded, err := translator.translate(raw, lineNumber)
-		if err != nil {
-			return fail(err)
-		}
-		if _, duplicate := seen[customID]; duplicate {
-			return fail(batchFileError("Batch file line %d repeats a custom_id.", lineNumber))
-		}
-		if endpoint != "" && endpoint != lineURL {
-			return fail(batchFileError("Batch file line %d has an unsupported or mixed endpoint.", lineNumber))
-		}
-		customIDDigest, ok := digest(customID)
-		if !ok {
-			return fail(errors.New("batch digest key is unavailable"))
-		}
-		if endpoint == "" {
-			endpoint = strings.Clone(lineURL)
-			translator.endpoint = endpoint
-			translator.hasEndpoint = true
-		}
-		seen[customID] = struct{}{}
-		_, _ = manifestHash.Write(customIDDigest)
-		if _, err := writer.Write(append(encoded, '\n')); err != nil {
-			return fail(err)
-		}
-		count++
-	}
-	if err := scanner.Err(); err != nil {
-		return fail(batchFileError("Batch file line %d exceeds the supported bounds.", count+1))
-	}
-	if count == 0 {
-		return fail(fault.InvalidRequest("unsupported_parameter", "The batch file must contain at least one request.", new("file")))
-	}
-	operation, _ := wire.BatchLineOperation(endpoint)
-	return Manifest{
-		Adapter: target.Adapter, Endpoint: endpoint, LineOperation: operation, LineCount: count,
-		ManifestDigest: hex.EncodeToString(manifestHash.Sum(nil)),
-	}, nil
+// BatchLineNotObjectError returns the standard validation error when a JSONL
+// line fails parsing or is not a JSON object.
+func BatchLineNotObjectError(lineNumber int) *fault.Error {
+	return batchFileError("Batch file line %d is not a JSON object.", lineNumber)
 }
 
-func (s *lineTranslator) translate(raw []byte, lineNumber int) (string, string, []byte, error) {
-	document, err := oif.ParseJSON(raw, oif.Limits{AllowDuplicateKeys: true, MaxBytes: LineLimit})
-	if err != nil || document.Root().Kind() != oif.Object {
-		return "", "", nil, batchFileError("Batch file line %d is not a JSON object.", lineNumber)
+// BatchLineBoundsError returns the standard validation error when a JSONL line
+// exceeds supported byte or line-count bounds.
+func BatchLineBoundsError(lineNumber int) *fault.Error {
+	return batchFileError("Batch file line %d exceeds the supported bounds.", lineNumber)
+}
+
+// TranslateDocument validates and translates an already-parsed JSONL object
+// document at lineNumber. It returns the encoded output line bytes (without
+// trailing newline) and changed=true when the output differs from
+// document.Bytes().
+func (s *LineTranslator) TranslateDocument(document oif.Document, lineNumber int) ([]byte, bool, error) {
+	if s.count >= MaxLines {
+		return nil, false, BatchLineBoundsError(lineNumber)
+	}
+	if document.Root().Kind() != oif.Object {
+		return nil, false, BatchLineNotObjectError(lineNumber)
 	}
 	root := document.Root()
 	customIDVal, hasCustomID := root.Lookup("custom_id")
@@ -298,7 +263,7 @@ func (s *lineTranslator) translate(raw []byte, lineNumber int) (string, string, 
 	}
 	if !hasCustomID || !customIDOK || customID == "" || len(customID) > s.customIDLimit ||
 		!hasMethod || !methodOK || method != "POST" || !hasBody || !urlOK {
-		return "", "", nil, batchFileError("Batch file line %d has an unsupported shape.", lineNumber)
+		return nil, false, batchFileError("Batch file line %d has an unsupported shape.", lineNumber)
 	}
 	var operation wire.LineOperation
 	var family wire.Format
@@ -309,7 +274,7 @@ func (s *lineTranslator) translate(raw []byte, lineNumber int) (string, string, 
 		var ok bool
 		operation, family, ok = batchEndpoint(s.target.Adapter, s.target.Provider.Connector().BatchLineEndpoint(url))
 		if !ok {
-			return "", "", nil, batchFileError("Batch file line %d has an unsupported or mixed endpoint.", lineNumber)
+			return nil, false, batchFileError("Batch file line %d has an unsupported or mixed endpoint.", lineNumber)
 		}
 		if s.target.Adapter == connectors.BatchGeminiManaged {
 			encodedWire = wire.Gemini
@@ -321,38 +286,78 @@ func (s *lineTranslator) translate(raw []byte, lineNumber int) (string, string, 
 		}
 	}
 	if bodyVal.Kind() != oif.Object {
-		return "", "", nil, batchFileError("Batch file line %d has an unsupported model.", lineNumber)
+		return nil, false, batchFileError("Batch file line %d has an unsupported model.", lineNumber)
 	}
 	modelVal, hasModel := bodyVal.Lookup("model")
 	bodyModel, modelOK := modelVal.Chars()
 	if !hasModel || !modelOK || (bodyModel != s.target.Route.Slug && bodyModel != s.target.Model && bodyModel != s.upstreamModel) {
-		return "", "", nil, batchFileError("Batch file line %d has an unsupported model.", lineNumber)
+		return nil, false, batchFileError("Batch file line %d has an unsupported model.", lineNumber)
 	}
+	var encoded []byte
+	var changed bool
+	var err error
 	if s.target.Adapter == connectors.BatchOpenAI {
-		encoded, err := s.bindOpenAILine(document, url, modelVal)
-		return customID, url, encoded, err
+		encoded, changed, err = s.bindOpenAILine(document, url, modelVal)
+	} else {
+		encoded, err = s.encodeLine(customID, url, bodyVal, bodyModel, operation, family, encodedWire, lineNumber)
+		changed = true
 	}
-	encoded, err := s.encodeLine(customID, url, bodyVal, bodyModel, operation, family, encodedWire, lineNumber)
-	return customID, url, encoded, err
+	if err != nil {
+		return nil, false, err
+	}
+	if _, duplicate := s.seen[customID]; duplicate {
+		return nil, false, batchFileError("Batch file line %d repeats a custom_id.", lineNumber)
+	}
+	if s.hasEndpoint && s.endpoint != url {
+		return nil, false, batchFileError("Batch file line %d has an unsupported or mixed endpoint.", lineNumber)
+	}
+	customIDDigest, ok := s.digest(customID)
+	if !ok {
+		return nil, false, errors.New("batch digest key is unavailable")
+	}
+	_, _ = s.manifestHash.Write(customIDDigest)
+	if !s.hasEndpoint {
+		s.endpoint = strings.Clone(url)
+		s.hasEndpoint = true
+	}
+	s.seen[customID] = struct{}{}
+	s.count++
+	return encoded, changed, nil
 }
 
-func (s *lineTranslator) bindOpenAILine(document oif.Document, url string, modelVal oif.Value) ([]byte, error) {
+// Manifest finalizes the batch manifest after all surviving lines have been
+// processed. It returns a validation error when no lines were translated.
+func (s *LineTranslator) Manifest() (Manifest, error) {
+	if s.count == 0 {
+		return Manifest{}, fault.InvalidRequest("unsupported_parameter", "The batch file must contain at least one request.", new("file"))
+	}
+	operation, _ := wire.BatchLineOperation(s.endpoint)
+	return Manifest{
+		Adapter:        s.target.Adapter,
+		Endpoint:       s.endpoint,
+		LineOperation:  operation,
+		LineCount:      s.count,
+		ManifestDigest: hex.EncodeToString(s.manifestHash.Sum(nil)),
+	}, nil
+}
+
+func (s *LineTranslator) bindOpenAILine(document oif.Document, url string, modelVal oif.Value) ([]byte, bool, error) {
 	if s.target.CheckOpenAIEndpoint != nil {
 		if e := s.target.CheckOpenAIEndpoint(url, "file"); e != nil {
-			return nil, e
+			return nil, false, e
 		}
 	}
 	if modelVal.Raw() == s.upstreamModelJSON {
-		return document.Bytes(), nil
+		return document.Bytes(), false, nil
 	}
 	bound, err := oif.Apply(document, []oif.Change{{Pointer: "/body/model", Value: s.upstreamModelJSON, Origin: oif.ResourceBinding, Reason: "batch model affinity"}})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return bound.Bytes(), nil
+	return bound.Bytes(), true, nil
 }
 
-func (s *lineTranslator) encodeLine(customID, url string, bodyVal oif.Value, bodyModel string, operation wire.LineOperation, family, encodedWire wire.Format, lineNumber int) ([]byte, error) {
+func (s *LineTranslator) encodeLine(customID, url string, bodyVal oif.Value, bodyModel string, operation wire.LineOperation, family, encodedWire wire.Format, lineNumber int) ([]byte, error) {
 	untranslatable := batchFileError("Batch file line %d cannot be translated.", lineNumber)
 	bodyDocument, err := bodyVal.Subdocument()
 	if err != nil {

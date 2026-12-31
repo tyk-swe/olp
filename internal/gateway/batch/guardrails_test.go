@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/resources/batches"
 )
@@ -227,4 +228,86 @@ func TestScanJSONLLazyRewrite(t *testing.T) {
 			t.Fatalf("bad suffix %q", suffix.String())
 		}
 	}
+}
+
+func TestScanDocument(t *testing.T) {
+	t.Parallel()
+	parse := func(line string) oif.Document {
+		t.Helper()
+		doc, err := oif.ParseJSON([]byte(line), oif.Limits{AllowDuplicateKeys: true, MaxBytes: batches.MaxLineBytes})
+		if err != nil {
+			t.Fatalf("ParseJSON failed: %v", err)
+		}
+		return doc
+	}
+	cleanDoc := parse(`{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"hello world"}]}}`)
+	badDoc := parse(`{"custom_id":"req-2","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"my secret token"}]}}`)
+
+	t.Run("clean document passes unchanged", func(t *testing.T) {
+		t.Parallel()
+		engine := compileKeywordEngine(t, guardrail.Input, guardrail.Redact, false, "secret")
+		var summary GuardrailSummary
+		res, err := ScanDocument(t.Context(), cleanDoc, 1, engine, guardrail.Input, GuardrailActionRedactLine, ScanOptions{Route: "r"}, &summary)
+		if err != nil || res.Changed || res.Dropped || res.Blocked {
+			t.Fatalf("unexpected result: %+v err=%v", res, err)
+		}
+		if !bytes.Equal(res.Document.Bytes(), cleanDoc.Bytes()) {
+			t.Fatalf("expected original document bytes")
+		}
+	})
+
+	t.Run("redact_line returns rewritten oif.Document with Changed=true", func(t *testing.T) {
+		t.Parallel()
+		engine := compileKeywordEngine(t, guardrail.Input, guardrail.Redact, false, "secret")
+		var summary GuardrailSummary
+		res, err := ScanDocument(t.Context(), badDoc, 2, engine, guardrail.Input, GuardrailActionRedactLine, ScanOptions{Route: "r"}, &summary)
+		if err != nil || !res.Changed || res.Dropped || res.Blocked {
+			t.Fatalf("unexpected result: %+v err=%v", res, err)
+		}
+		if strings.Contains(string(res.Document.Bytes()), "secret") {
+			t.Fatalf("expected secret to be redacted: %s", res.Document.Bytes())
+		}
+		if summary.RedactedLines != 1 || summary.FlaggedLines != 1 {
+			t.Fatalf("unexpected summary: %+v", summary)
+		}
+	})
+
+	t.Run("drop_line returns Dropped=true", func(t *testing.T) {
+		t.Parallel()
+		engine := compileKeywordEngine(t, guardrail.Input, guardrail.Block, false, "secret")
+		var summary GuardrailSummary
+		res, err := ScanDocument(t.Context(), badDoc, 2, engine, guardrail.Input, GuardrailActionDropLine, ScanOptions{Route: "r"}, &summary)
+		if err != nil || !res.Dropped || res.Blocked || res.Changed {
+			t.Fatalf("unexpected result: %+v err=%v", res, err)
+		}
+		if summary.DroppedLines != 1 {
+			t.Fatalf("unexpected summary: %+v", summary)
+		}
+	})
+
+	t.Run("block_batch returns Blocked=true", func(t *testing.T) {
+		t.Parallel()
+		engine := compileKeywordEngine(t, guardrail.Input, guardrail.Block, false, "secret")
+		var summary GuardrailSummary
+		res, err := ScanDocument(t.Context(), badDoc, 2, engine, guardrail.Input, GuardrailActionBlockBatch, ScanOptions{Route: "r"}, &summary)
+		if err != nil || !res.Blocked || res.Dropped || res.Changed {
+			t.Fatalf("unexpected result: %+v err=%v", res, err)
+		}
+		if summary.BlockedLines != 1 {
+			t.Fatalf("unexpected summary: %+v", summary)
+		}
+	})
+
+	t.Run("IsGuardrailParseLimitError classifies depth and node limits", func(t *testing.T) {
+		t.Parallel()
+		if !IsGuardrailParseLimitError(&oif.SourceError{Code: "depth_limit"}) {
+			t.Error("expected depth_limit to be recognized")
+		}
+		if !IsGuardrailParseLimitError(&oif.SourceError{Code: "node_limit"}) {
+			t.Error("expected node_limit to be recognized")
+		}
+		if IsGuardrailParseLimitError(&oif.SourceError{Code: "expected_object"}) {
+			t.Error("did not expect expected_object to be treated as limit error")
+		}
+	})
 }
