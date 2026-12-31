@@ -15,9 +15,13 @@ const (
 	refreshMaxBackoff     = 1600 * time.Millisecond
 )
 
+// The dispatch is part of the key because a vendor may place the same credential
+// in a different header per endpoint, so waiters can only share an authorization
+// that was built for their own endpoint.
 type refreshKey struct {
 	credentialID       string
 	rejectedGeneration int64
+	dispatch           codemode.Dispatch
 }
 
 type refreshFlight struct {
@@ -100,7 +104,11 @@ func (c *refreshCoordinator) poll(ctx context.Context, key refreshKey, flight *r
 
 	backoff := refreshInitialBackoff
 	for {
-		auth, err := probe(ctx)
+		// Later waiters keep the flight alive, so a stalled probe needs its
+		// own deadline.
+		probeCtx, cancel := context.WithTimeout(ctx, refreshWaitTimeout)
+		auth, err := probe(probeCtx)
+		cancel()
 		if err == nil && auth.CredentialID == key.credentialID && auth.GrantGeneration > key.rejectedGeneration {
 			resolvedAuth = auth
 			resolved = true

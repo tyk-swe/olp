@@ -115,6 +115,7 @@ func (a *codeAttempt) refreshed(ctx context.Context, adapter codeadapter.Vendor)
 	auth, ok := a.forwarder.refresh.wait(refreshCtx, refreshKey{
 		credentialID:       a.auth.CredentialID,
 		rejectedGeneration: a.auth.GrantGeneration,
+		dispatch:           dispatch,
 	}, func(pollCtx context.Context) (code.Authorization, error) {
 		return a.forwarder.authorizer.AuthorizeCode(pollCtx, a.config, a.permit.Account, dispatch)
 	})

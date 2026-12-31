@@ -414,6 +414,80 @@ func TestCredentialRefreshDifferentKeysIndependent(t *testing.T) {
 	})
 }
 
+func TestCredentialRefreshAuthorizesEachEndpoint(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const credID = "cred-kimi"
+		const principal = "principal-kimi"
+
+		vendor, ok := adapter.Lookup(code.AdapterKimiCode)
+		if !ok {
+			t.Fatal("kimi vendor missing")
+		}
+		release := make(chan struct{})
+		auth := &stubAuthorizer{
+			fn: func(_ context.Context, _ routing.Configuration, _ code.Account, dispatch code.Dispatch) (code.Authorization, error) {
+				<-release
+				endpoint, _ := vendor.Endpoint(dispatch.ClientPath)
+				return code.Authorization{
+					CredentialID: credID, GrantGeneration: 2, Principal: principal,
+					Headers: http.Header{endpoint.CredentialHeader: {"fresh-key"}},
+				}, nil
+			},
+		}
+		forwarder := &Forwarder{authorizer: auth}
+
+		var wg sync.WaitGroup
+		for _, path := range []string{"v1/messages", "v1/chat/completions"} {
+			attempt, _ := refreshTestAttempt(t, forwarder, credID, 1, principal)
+			if attempt.endpoint, ok = vendor.Endpoint(path); !ok {
+				t.Fatalf("kimi %s endpoint missing", path)
+			}
+			wg.Go(func() {
+				if !attempt.refreshed(t.Context(), vendor) {
+					t.Errorf("%s waiter returned false, want true", path)
+				}
+			})
+		}
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+	})
+}
+
+func TestCredentialRefreshAbandonsStalledProbe(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const credID = "cred-stalled"
+		const principal = "principal-1"
+
+		var calls atomic.Int32
+		forwarder := &Forwarder{authorizer: &stubAuthorizer{
+			fn: func(ctx context.Context, _ routing.Configuration, _ code.Account, _ code.Dispatch) (code.Authorization, error) {
+				if calls.Add(1) == 1 {
+					<-ctx.Done()
+					return code.Authorization{}, ctx.Err()
+				}
+				return validCodexAuth(credID, 2, principal), nil
+			},
+		}}
+		first, vendor := refreshTestAttempt(t, forwarder, credID, 1, principal)
+		second, _ := refreshTestAttempt(t, forwarder, credID, 1, principal)
+
+		var wg sync.WaitGroup
+		wg.Go(func() { first.refreshed(t.Context(), vendor) })
+		time.Sleep(refreshWaitTimeout / 2)
+		// The second waiter joins the stalled flight and keeps it alive after
+		// the first one times out.
+		if !second.refreshed(t.Context(), vendor) {
+			t.Error("waiter behind a stalled probe returned false, want true")
+		}
+		wg.Wait()
+	})
+}
+
 func TestRecoverCredentialRefreshAndFallback(t *testing.T) {
 	t.Parallel()
 
