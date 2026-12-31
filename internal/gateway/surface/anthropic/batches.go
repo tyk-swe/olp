@@ -168,28 +168,17 @@ func (s surface) selectPinWithFiles(ctx context.Context, x *kernel.Run, authorit
 	return p, files, nil
 }
 
-func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Run, keyauthority.Authority, *resources.Resource, *kernel.Pin) *fault.Error) {
-	lookup := pinned.ResourceLookup{
-		Kind: resources.KindAnthropicBatch, ID: r.PathValue("id"),
-		Missing: "No message batch with this identifier exists for this key.", Unreadable: "The batch mapping could not be read.",
-	}
-	s.pinned.ServeResource(w, r, wire.AnthropicBatch, true, s.begin, func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
-		headers, err := betaHeaders(r.Header)
-		if err != nil {
-			return resourcehttp.ResourceTarget{}, err
-		}
-		x.Bindings.PinnedHeaders = headers
-		return s.pinned.ResolveStateResource(ctx, x, authority, lookup, "anthropic", use)
-	}, func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
-		if err := mergeProviderBeta(x, target.Pin); err != nil {
-			return err
-		}
-		return op(ctx, x, authority, target.Resource, target.Pin)
-	})
+func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Run, *resources.Resource, *kernel.Pin) *fault.Error) {
+	s.resourceCall(w, r, anthropicResource{
+		family:     wire.AnthropicBatch,
+		kind:       resources.KindAnthropicBatch,
+		missing:    "No message batch with this identifier exists for this key.",
+		unreadable: "The batch mapping could not be read.",
+	}, use, op)
 }
 
 func (s surface) batchRequest(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, method string, cancel bool) {
-	s.batchCall(w, r, use, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.batchCall(w, r, use, func(ctx context.Context, x *kernel.Run, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		path := "messages/batches/" + url.PathEscape(res.UpstreamID)
 		if cancel {
 			path += "/cancel"
@@ -229,7 +218,7 @@ func (s surface) cancelBatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) deleteBatch(w http.ResponseWriter, r *http.Request) {
-	s.batchCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.batchCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Run, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		if err := s.pinned.RequireBatchEvidenceSettled(ctx, res.UUID); err != nil {
 			return err
 		}
@@ -263,7 +252,7 @@ func (s surface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) batchResults(w http.ResponseWriter, r *http.Request) {
-	s.batchCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.batchCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		endpoint, err := p.Provider.Connector().ResourceURL(p.Model, "messages/batches/"+url.PathEscape(res.UpstreamID)+"/results", nil)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
