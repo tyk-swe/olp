@@ -321,20 +321,25 @@ var bedrockExceptionByCode = map[string]string{
 	"modelTimeoutException":          "ModelTimeoutException",
 }
 
-// isCanonicalBedrockException reports whether code is already an AWS Smithy
+// IsCanonicalBedrockException reports whether code is already an AWS Smithy
 // PascalCase exception name (such as ValidationException or ThrottlingException)
 // rather than an internal snake_case gateway fault code.
-func isCanonicalBedrockException(code string) bool {
+func IsCanonicalBedrockException(code string) bool {
 	if code == "" || code[0] < 'A' || code[0] > 'Z' {
 		return false
 	}
+	hasLower := false
 	for i := 1; i < len(code); i++ {
 		c := code[i]
-		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+		switch {
+		case c >= 'a' && c <= 'z':
+			hasLower = true
+		case (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'):
+		default:
 			return false
 		}
 	}
-	return true
+	return hasLower
 }
 
 // bedrockErrorType maps internal gateway faults to canonical AWS Smithy
@@ -344,7 +349,7 @@ func bedrockErrorType(e *Error) string {
 	if e == nil {
 		return "InternalServerException"
 	}
-	if isCanonicalBedrockException(e.Code) {
+	if IsCanonicalBedrockException(e.Code) {
 		return e.Code
 	}
 	if mapped, ok := bedrockExceptionByCode[e.Code]; ok {

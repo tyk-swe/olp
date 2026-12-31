@@ -271,32 +271,11 @@ func UpstreamError(f *AttemptFailure) *fault.Error {
 				param := f.upstream.Param
 				out.Param = &param
 			}
-		} else if f.class != ClassCredential && f.Status != fault.StatusOverloaded && isCanonicalBedrockException(f.upstream.Code) {
-			out.Code = f.upstream.Code
-			if f.upstream.Message != "" {
-				out.Message = f.upstream.Message
-			}
+		} else {
+			f.preserveBedrockUpstream(&out)
 		}
 	}
 	return &out
-}
-
-func isCanonicalBedrockException(code string) bool {
-	if code == "" || code[0] < 'A' || code[0] > 'Z' {
-		return false
-	}
-	hasLower := false
-	for i := 1; i < len(code); i++ {
-		c := code[i]
-		switch {
-		case c >= 'a' && c <= 'z':
-			hasLower = true
-		case (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'):
-		default:
-			return false
-		}
-	}
-	return hasLower
 }
 
 func (s *Retained) StateDeadline(ctx context.Context, route *routing.Route) (context.Context, context.CancelFunc) {
