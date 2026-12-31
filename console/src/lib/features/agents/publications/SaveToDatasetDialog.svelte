@@ -41,12 +41,14 @@
   let error = $state('');
   let initialInput = $state('');
   let initialExpectedOutput = $state('');
+  let payloadReloadToken = $state(0);
   const payload = useAction();
 
   // Retained request content lives only inside this dialog. The action
   // cancels reads on close or principal changes without caching the payload.
   $effect(() => {
     const id = requestId;
+    void payloadReloadToken;
     untrack(
       () =>
         void payload.run(
@@ -62,11 +64,16 @@
     return () => payload.cancel();
   });
 
+  function retryPayload() {
+    payloadReloadToken += 1;
+  }
+
   const target = new DatasetTarget(
     'request',
     () => projectId,
     (message) => (error = message)
   );
+  const canSubmit = $derived(!saving && !payload.busy && !target.loading && !payload.error && !target.loadError);
   const isDirty = $derived(
     !saved &&
       (Boolean(target.newDatasetName.trim()) ||
@@ -76,7 +83,7 @@
 
   async function handleSubmit(event: SubmitEvent, close: () => void) {
     event.preventDefault();
-    if (saving || payload.busy || payload.error) return;
+    if (!canSubmit) return;
     saving = true;
     error = '';
     try {
@@ -105,7 +112,22 @@
   {#snippet children(close)}
     <form class="stack" onsubmit={(event) => void handleSubmit(event, close)} data-testid="save-to-dataset-dialog">
       {#if payload.error}
-        <Callout tone="danger">{payload.error}</Callout>
+        <Callout tone="danger">
+          {payload.error}
+          {#snippet actions()}
+            <Button small variant="secondary" srContext="loading request payload" onclick={retryPayload}>Retry</Button>
+          {/snippet}
+        </Callout>
+      {/if}
+      {#if target.loadError}
+        <Callout tone="danger">
+          {target.loadError}
+          {#snippet actions()}
+            <Button small variant="secondary" srContext="loading evaluation datasets" onclick={() => target.reload()}>
+              Retry
+            </Button>
+          {/snippet}
+        </Callout>
       {/if}
       {#if error}
         <Callout tone="danger">{error}</Callout>
@@ -120,9 +142,7 @@
         <TextareaField label="Expected output" rows={4} bind:value={expectedOutputDraft} />
 
         <div class="page-actions">
-          <Button type="submit" variant="primary" busy={saving} disabled={saving || Boolean(payload.error)}>
-            Save test case
-          </Button>
+          <Button type="submit" variant="primary" busy={saving} disabled={!canSubmit}>Save test case</Button>
           <Button variant="quiet" disabled={saving} onclick={close}>Cancel</Button>
         </div>
       {/if}

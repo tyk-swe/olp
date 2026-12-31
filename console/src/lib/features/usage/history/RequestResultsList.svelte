@@ -125,7 +125,9 @@
   }
 
   function traceHref(traceId: string): string {
-    return resolve(`traces/${encodeURIComponent(traceId)}`);
+    const projectId = listState.applied.project_id ?? page.url.searchParams.get('project_id');
+    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+    return resolve(`traces/${encodeURIComponent(traceId)}${query}`);
   }
 
   function detailHref(requestId: string): string {
