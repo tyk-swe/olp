@@ -129,3 +129,214 @@ func TestReadTraceAndSessionValidation(t *testing.T) {
 		}
 	}
 }
+
+func ptr[T any](v T) *T {
+	return &v
+}
+
+func TestSummarizeTraceRequestsParity(t *testing.T) {
+	t.Parallel()
+	base := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+
+	t.Run("empty", func(t *testing.T) {
+		got, err := summarizeTraceRequests(nil)
+		if err != nil {
+			t.Fatalf("summarizeTraceRequests(nil): %v", err)
+		}
+		if got.count != 0 || got.errors != 0 || got.minStart != nil || got.maxEnd != nil ||
+			got.estimatedCost != nil || got.charge != nil || got.currency != nil || got.unpriced {
+			t.Fatalf("unexpected non-zero totals for empty requests: %+v", got)
+		}
+	})
+
+	t.Run("decimals_errors_currency_unpriced_and_completed_fallback", func(t *testing.T) {
+		reqs := []RequestListItem{
+			{
+				StartedAt:      base.Add(100 * time.Millisecond),
+				CompletedAt:    ptr(base.Add(350 * time.Millisecond)),
+				StatusCode:     ptr(int32(200)),
+				TotalLatencyMS: ptr(int64(250)),
+				TokenTotals: TokenTotals{
+					InputTokens:       ptr(int64(100)),
+					OutputTokens:      ptr(int64(50)),
+					CachedInputTokens: ptr(int64(10)),
+				},
+				EstimatedCost: ptr("0.0100"),
+				Charge:        ptr("0.0150"),
+				Currency:      ptr("EUR"),
+				Unpriced:      ptr(false),
+			},
+			{
+				// CompletedAt is nil -> falls back to StartedAt + TotalLatencyMS (600ms -> base+800ms).
+				// Both status >= 400 and error_class set -> counted as 1 error.
+				StartedAt:      base.Add(200 * time.Millisecond),
+				StatusCode:     ptr(int32(502)),
+				ErrorClass:     ptr("upstream_error"),
+				TotalLatencyMS: ptr(int64(600)),
+				TokenTotals: TokenTotals{
+					InputTokens:       ptr(int64(200)),
+					OutputTokens:      ptr(int64(10)),
+					CachedInputTokens: ptr(int64(5)),
+				},
+				EstimatedCost: ptr("0.02"),
+				Charge:        nil, // partial null charge
+				Currency:      ptr("USD "),
+				Unpriced:      ptr(true),
+			},
+			{
+				// Error via error_class only (status_code nil), no usage facts at all.
+				StartedAt:  base,
+				ErrorClass: ptr("timeout"),
+			},
+		}
+
+		got, err := summarizeTraceRequests(reqs)
+		if err != nil {
+			t.Fatalf("summarizeTraceRequests: %v", err)
+		}
+		if got.count != 3 {
+			t.Fatalf("count = %d, want 3", got.count)
+		}
+		if got.errors != 2 {
+			t.Fatalf("errors = %d, want 2", got.errors)
+		}
+		if got.minStart == nil || !got.minStart.Equal(base) {
+			t.Fatalf("minStart = %v, want %v", got.minStart, base)
+		}
+		wantMaxEnd := base.Add(800 * time.Millisecond)
+		if got.maxEnd == nil || !got.maxEnd.Equal(wantMaxEnd) {
+			t.Fatalf("maxEnd = %v, want %v", got.maxEnd, wantMaxEnd)
+		}
+		if got.inputTokens != 300 || got.outputTokens != 60 || got.cachedInputTokens != 15 {
+			t.Fatalf("tokens = (%d, %d, %d), want (300, 60, 15)", got.inputTokens, got.outputTokens, got.cachedInputTokens)
+		}
+		// Preserves PostgreSQL numeric scale: max(scale(0.0100), scale(0.02)) == 4 -> "0.0300".
+		if got.estimatedCost == nil || *got.estimatedCost != "0.0300" {
+			t.Fatalf("estimatedCost = %v, want 0.0300", got.estimatedCost)
+		}
+		if got.charge == nil || *got.charge != "0.0150" {
+			t.Fatalf("charge = %v, want 0.0150", got.charge)
+		}
+		if got.currency == nil || *got.currency != "USD" {
+			t.Fatalf("currency = %v, want USD", got.currency)
+		}
+		if !got.unpriced {
+			t.Fatal("unpriced = false, want true")
+		}
+	})
+
+	t.Run("all_null_costs_return_nil", func(t *testing.T) {
+		reqs := []RequestListItem{
+			{StartedAt: base, StatusCode: ptr(int32(200))},
+			{StartedAt: base.Add(time.Second), StatusCode: ptr(int32(200))},
+		}
+		got, err := summarizeTraceRequests(reqs)
+		if err != nil {
+			t.Fatalf("summarizeTraceRequests: %v", err)
+		}
+		if got.estimatedCost != nil || got.charge != nil || got.currency != nil {
+			t.Fatalf("expected nil costs and currency, got cost=%v charge=%v currency=%v", got.estimatedCost, got.charge, got.currency)
+		}
+	})
+
+	t.Run("clock_skew_clamps_wall_duration_to_zero", func(t *testing.T) {
+		reqs := []RequestListItem{
+			{
+				StartedAt:   base,
+				CompletedAt: ptr(base.Add(-200 * time.Millisecond)),
+				StatusCode:  ptr(int32(200)),
+			},
+		}
+		got, err := summarizeTraceRequests(reqs)
+		if err != nil {
+			t.Fatalf("summarizeTraceRequests: %v", err)
+		}
+		wall := computeWallDurationMS(got.minStart, got.maxEnd, nil, nil)
+		if wall == nil || *wall != 0 {
+			t.Fatalf("wall duration = %v, want 0", wall)
+		}
+	})
+
+	t.Run("zero_scale_and_trailing_zero_decimals", func(t *testing.T) {
+		reqs := []RequestListItem{
+			{StartedAt: base, EstimatedCost: ptr("0.0000"), Charge: ptr("10")},
+			{StartedAt: base, EstimatedCost: ptr("0.0000"), Charge: ptr("5")},
+		}
+		got, err := summarizeTraceRequests(reqs)
+		if err != nil {
+			t.Fatalf("summarizeTraceRequests: %v", err)
+		}
+		if got.estimatedCost == nil || *got.estimatedCost != "0.0000" {
+			t.Fatalf("estimatedCost = %v, want 0.0000", got.estimatedCost)
+		}
+		if got.charge == nil || *got.charge != "15" {
+			t.Fatalf("charge = %v, want 15", got.charge)
+		}
+	})
+}
+
+func TestSummarizeTraceSpansParity(t *testing.T) {
+	t.Parallel()
+
+	makeSpan := func(start, end string, status int16, rawAttrs string) TraceSpanItem {
+		span := TraceSpanItem{
+			StartedNanos: start,
+			EndedNanos:   end,
+			Status:       status,
+		}
+		if err := span.decodeAttributes([]byte(rawAttrs)); err != nil {
+			t.Fatalf("decodeAttributes(%s): %v", rawAttrs, err)
+		}
+		return span
+	}
+
+	spans := []TraceSpanItem{
+		// Numeric JSON values + shorter digit string to verify numeric (not lexicographic) min/max.
+		makeSpan("900000000", "1200000000", 1, `{"gen_ai.usage.input_tokens":120,"gen_ai.usage.output_tokens":45}`),
+		// Digit-only string attributes (must match PG regex ^[0-9]+$).
+		makeSpan("1000000000", "1800000000", 2, `{"gen_ai.usage.input_tokens":"80","gen_ai.usage.output_tokens":"25"}`),
+		// Invalid values: negative, float, non-digit string, padded string -> all ignored as 0.
+		makeSpan("1100000000", "1500000000", 0, `{"gen_ai.usage.input_tokens":-10,"gen_ai.usage.output_tokens":"12.5"}`),
+		makeSpan("1200000000", "1600000000", 2, `{"gen_ai.usage.input_tokens":" 50 ","gen_ai.usage.output_tokens":"abc"}`),
+	}
+
+	otlpOnly := summarizeTraceSpans(spans, true)
+	if otlpOnly.count != 4 {
+		t.Fatalf("count = %d, want 4", otlpOnly.count)
+	}
+	if otlpOnly.errors != 2 {
+		t.Fatalf("errors = %d, want 2", otlpOnly.errors)
+	}
+	if otlpOnly.minNanos == nil || *otlpOnly.minNanos != "900000000" {
+		t.Fatalf("minNanos = %v, want 900000000", otlpOnly.minNanos)
+	}
+	if otlpOnly.maxNanos == nil || *otlpOnly.maxNanos != "1800000000" {
+		t.Fatalf("maxNanos = %v, want 1800000000", otlpOnly.maxNanos)
+	}
+	if otlpOnly.inputTokens != 200 || otlpOnly.outputTokens != 70 {
+		t.Fatalf("OTLP-only tokens = (%d, %d), want (200, 70)", otlpOnly.inputTokens, otlpOnly.outputTokens)
+	}
+
+	withRequests := summarizeTraceSpans(spans, false)
+	if withRequests.count != 4 || withRequests.errors != 2 {
+		t.Fatalf("withRequests count/errors = (%d, %d), want (4, 2)", withRequests.count, withRequests.errors)
+	}
+	if withRequests.inputTokens != 0 || withRequests.outputTokens != 0 {
+		t.Fatalf("withRequests tokens = (%d, %d), want (0, 0)", withRequests.inputTokens, withRequests.outputTokens)
+	}
+}
+
+func TestBuildTraceSpanTotalsQueryGatesRegexParsing(t *testing.T) {
+	t.Parallel()
+	traceID := make([]byte, 16)
+
+	withTokens := buildTraceSpanTotalsQuery(traceID, AllProjects(), nil, true)
+	if !strings.Contains(withTokens.sql(), "gen_ai.usage.input_tokens") || !strings.Contains(withTokens.sql(), "gen_ai.usage.output_tokens") {
+		t.Fatalf("expected token regex expressions when includeTokens=true: %s", withTokens.sql())
+	}
+
+	withoutTokens := buildTraceSpanTotalsQuery(traceID, AllProjects(), nil, false)
+	if strings.Contains(withoutTokens.sql(), "gen_ai.usage.input_tokens") || strings.Contains(withoutTokens.sql(), "gen_ai.usage.output_tokens") {
+		t.Fatalf("unexpected token regex expressions when includeTokens=false: %s", withoutTokens.sql())
+	}
+}
