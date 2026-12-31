@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -60,13 +62,35 @@ type geminiFile struct {
 func TestGeminiUploadResumeAndOffsetMismatch(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
+	var g *storedGateway
+	var interrupted string // session to cancel while the provider holds its next request
 	upstream := &retainedUpstream{replies: geminiReplies, headers: func(r *http.Request) map[string]string {
+		if session := interrupted; session != "" {
+			interrupted = ""
+			cancel, err := http.NewRequestWithContext(t.Context(), "POST", g.server.URL+session, nil)
+			if err != nil {
+				t.Error(err)
+				return nil
+			}
+			for name, value := range geminiKey("owner", map[string]string{"X-OLP-Route": g.plan.slug, "X-Goog-Upload-Command": "cancel"}) {
+				cancel.Header.Set(name, value)
+			}
+			response, err := g.server.Client().Do(cancel)
+			if err != nil {
+				t.Error(err)
+				return nil
+			}
+			_ = response.Body.Close()
+			if response.StatusCode != 200 {
+				t.Errorf("cancel during an upload = %d, want 200", response.StatusCode)
+			}
+		}
 		if r.Header.Get("X-Goog-Upload-Command") == "upload" && r.ContentLength == 3 {
 			return map[string]string{"X-Goog-Upload-Size-Received": "9"}
 		}
 		return geminiUploadHeaders(r)
 	}}
-	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+	g = newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
 		slug: "gemini-chunks", model: "gemini-model", kind: "gemini", surface: "gemini", version: "/v1beta", secure: true,
 		operations: []string{"generation", "batch"}, upstream: upstream,
 	})
@@ -117,6 +141,23 @@ func TestGeminiUploadResumeAndOffsetMismatch(t *testing.T) {
 	command(broken, "upload", "0", "abc", 502)
 	command(broken, "query", "", "", 409)
 	command(broken, "upload", "0", "hello", 409)
+
+	for _, last := range []struct{ command, offset, body string }{{"upload", "0", "hello"}, {"finalize", "10", ""}} {
+		session := start()
+		if last.command == "finalize" {
+			command(session, "upload", "0", "helloworld", 200)
+		}
+		interrupted = session
+		command(session, last.command, last.offset, last.body, 409)
+		id := session[strings.LastIndex(session, "/")+1:]
+		if err := g.store.Update(t.Context(), id, "failed", nil, nil); !errors.Is(err, resources.ErrNotFound) {
+			t.Fatalf("marking a cancelled upload failed = %v, want %v", err, resources.ErrNotFound)
+		}
+		_, raw := g.send(t, "POST", session, geminiKey("owner", map[string]string{"X-Goog-Upload-Command": "query"}), "", 409)
+		if !strings.Contains(string(raw), "has been cancelled") {
+			t.Fatalf("session after a late %s is %s, want it still cancelled", last.command, raw)
+		}
+	}
 }
 
 func TestGeminiInteractionsReserveOutputTokens(t *testing.T) {

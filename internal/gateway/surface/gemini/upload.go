@@ -29,8 +29,10 @@ import (
 )
 
 type uploadCommand struct {
-	query    bool
+	upload   bool
 	finalize bool
+	query    bool
+	cancel   bool
 }
 
 func parseCommand(value string) (uploadCommand, *fault.Error) {
@@ -44,13 +46,17 @@ func parseCommand(value string) (uploadCommand, *fault.Error) {
 	switch strings.Join(tokens, ", ") {
 	case "query":
 		return uploadCommand{query: true}, nil
+	case "cancel":
+		return uploadCommand{cancel: true}, nil
 	case "upload":
-		return uploadCommand{}, nil
-	case "upload, finalize":
+		return uploadCommand{upload: true}, nil
+	case "finalize":
 		return uploadCommand{finalize: true}, nil
+	case "upload, finalize", "finalize, upload":
+		return uploadCommand{upload: true, finalize: true}, nil
 	default:
 		param := "X-Goog-Upload-Command"
-		return uploadCommand{}, fault.InvalidRequest("invalid_value", "The upload command must be upload, upload, finalize, or query.", &param)
+		return uploadCommand{}, fault.InvalidRequest("invalid_value", "The upload command must be upload, finalize, upload, finalize, query, or cancel.", &param)
 	}
 }
 
@@ -98,12 +104,16 @@ func (s stateSurface) finishAck(w http.ResponseWriter, x *kernel.Run, exchange *
 	controller := http.NewResponseController(w)
 	_ = controller.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
 	if err := controller.Flush(); err != nil {
-		exchange.Delivery(usage.ClientUnobserved)
+		if exchange != nil {
+			exchange.Delivery(usage.ClientUnobserved)
+		}
 		x.Accounting.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The upload acknowledgement could not be delivered.")
 		s.kernel.Settle.Finish(x, &kernel.Outcome{Err: x.Accounting.Failure, Committed: true, Cancelled: true}, 0)
 		return
 	}
-	exchange.Delivery(usage.ClientTerminal)
+	if exchange != nil {
+		exchange.Delivery(usage.ClientTerminal)
+	}
 	s.kernel.Settle.Finish(x, &kernel.Outcome{Committed: true}, http.StatusOK)
 }
 
@@ -125,13 +135,34 @@ func readState(resource *resources.Resource) (sessionState, error) {
 }
 
 func (c uploadCommand) header() string {
-	if c.finalize {
+	switch {
+	case c.cancel:
+		return "cancel"
+	case c.upload && c.finalize:
 		return "upload, finalize"
+	case c.finalize:
+		return "finalize"
+	default:
+		return "upload"
 	}
-	return "upload"
 }
 
-func acceptsChunk(length int64, rawOffset string, state sessionState, finalize bool, maximum int64) *fault.Error {
+func acceptsChunk(length int64, rawOffset string, state sessionState, command uploadCommand, maximum int64) *fault.Error {
+	if command.finalize && !command.upload {
+		if length != 0 {
+			param := "Content-Length"
+			return fault.InvalidRequest("invalid_value", "A finalize upload command cannot contain a body.", &param)
+		}
+		offset := state.offset
+		if rawOffset != "" {
+			var err *fault.Error
+			offset, err = parseOffset(rawOffset)
+			if err != nil {
+				return err
+			}
+		}
+		return validateChunk(state.expected, state.offset, offset, 0, true)
+	}
 	if length < 0 {
 		param := "Content-Length"
 		return fault.InvalidRequest("missing_required_parameter", "Content-Length is required for Gemini upload chunks.", &param)
@@ -140,7 +171,7 @@ func acceptsChunk(length int64, rawOffset string, state sessionState, finalize b
 	if err != nil {
 		return err
 	}
-	if err := validateChunk(state.expected, state.offset, offset, length, finalize); err != nil {
+	if err := validateChunk(state.expected, state.offset, offset, length, command.finalize); err != nil {
 		return err
 	}
 	if length > maximum {
@@ -190,7 +221,11 @@ func (s stateSurface) continueUpload(w http.ResponseWriter, r *http.Request) {
 			u.report()
 			return nil
 		}
-		if err := acceptsChunk(r.ContentLength, r.Header.Get("X-Goog-Upload-Offset"), state, command.finalize, s.kernel.Entry.Config.MaxMediaBodyBytes); err != nil {
+		if command.cancel {
+			u.cancel(ctx)
+			return nil
+		}
+		if err := acceptsChunk(r.ContentLength, r.Header.Get("X-Goog-Upload-Offset"), state, command, s.kernel.Entry.Config.MaxMediaBodyBytes); err != nil {
 			return err
 		}
 		staged, err := u.stage(ctx, r.Body)
@@ -231,8 +266,11 @@ func (s stateSurface) session(r *http.Request, authority keyauthority.Authority)
 	if err != nil {
 		return nil, uploadCommand{}, fault.ServerError(http.StatusInternalServerError, "internal_error", "The Gemini upload session could not be read.")
 	}
-	if session.State == "failed" {
+	switch session.State {
+	case "failed":
 		return nil, uploadCommand{}, fault.ServerError(http.StatusConflict, "resource_transition", "The Gemini upload session has failed.")
+	case "cancelled":
+		return nil, uploadCommand{}, fault.ServerError(http.StatusConflict, "resource_transition", "The Gemini upload session has been cancelled.")
 	}
 	command, commandErr := parseCommand(r.Header.Get("X-Goog-Upload-Command"))
 	return session, command, commandErr
@@ -276,6 +314,55 @@ func (u upload) report() {
 	}
 	acknowledge(u.w, u.x, u.state.offset, "active")
 	u.kernel.Settle.Finish(u.x, &kernel.Outcome{Committed: true}, http.StatusOK)
+}
+
+func (u upload) cancel(ctx context.Context) {
+	if u.r.ContentLength != 0 {
+		u.kernel.Entry.Refuse(u.x, u.w, fault.InvalidRequest("invalid_request", "A cancel upload command cannot contain a body.", nil))
+		return
+	}
+	uploadURL, err := u.uploadURL(ctx)
+	if err != nil {
+		u.kernel.Entry.Refuse(u.x, u.w, err)
+		return
+	}
+	headers := http.Header{
+		"X-Goog-Upload-Command": {u.command.header()},
+	}
+	resp, failure := u.kernel.Retained.PinnedRequest(ctx, u.x, u.pin, kernel.PinnedRequestSpec{
+		Method:   http.MethodPost,
+		Endpoint: uploadURL,
+		Body:     bytes.NewReader(nil),
+		Length:   0,
+		Accept:   "application/json",
+		Headers:  headers,
+	})
+	var exchange *kernel.PinnedExchange
+	if failure == nil {
+		defer func() { _ = resp.Body.Close() }()
+		resp.Exchange.Complete(kernel.ClassSuccess)
+		exchange = resp.Exchange
+	} else if failure.Status != 499 {
+		if failure.Acceptance.Unresolved() || failure.Status == http.StatusNotFound || failure.Status == http.StatusGone {
+			u.fail()
+		}
+		u.kernel.Entry.Refuse(u.x, u.w, kernel.UpstreamError(failure))
+		return
+	}
+	commitCtx, stop := refs.CommitContext(ctx)
+	storeErr := u.gemini.CancelGeminiUpload(commitCtx, u.contracts, u.authority.ID, u.session.UUID)
+	stop()
+	if storeErr != nil {
+		if errors.Is(storeErr, resources.ErrTransition) || errors.Is(storeErr, resources.ErrNotFound) {
+			u.kernel.Entry.Refuse(u.x, u.w, fault.ServerError(http.StatusConflict, "resource_transition", "The Gemini upload session is no longer active."))
+			return
+		}
+		u.fail()
+		u.kernel.Entry.Refuse(u.x, u.w, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The Gemini upload cancellation could not be stored."))
+		return
+	}
+	acknowledge(u.w, u.x, u.state.offset, "cancelled")
+	u.finishAck(u.w, u.x, exchange)
 }
 
 type chunk struct {
@@ -342,11 +429,19 @@ func (s stateSurface) unstage(staged chunk) {
 	}
 }
 
-func (u upload) send(ctx context.Context, staged chunk) (*kernel.PinnedResponse, *fault.Error) {
+func (u upload) uploadURL(ctx context.Context) (string, *fault.Error) {
 	uploadURL, err := u.gemini.ReadGeminiUploadURL(ctx, u.contracts, u.session.UUID)
 	generationURL, generationErr := transport.Endpoints().URL(u.pin.Provider.Connector(), wire.Gemini, u.pin.Model, false)
 	if err != nil || generationErr != nil || gemini.ValidateUploadURL(uploadURL, generationURL, u.kernel.Egress) != nil {
-		return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The Gemini upload session URL is unavailable.")
+		return "", fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The Gemini upload session URL is unavailable.")
+	}
+	return uploadURL, nil
+}
+
+func (u upload) send(ctx context.Context, staged chunk) (*kernel.PinnedResponse, *fault.Error) {
+	uploadURL, err := u.uploadURL(ctx)
+	if err != nil {
+		return nil, err
 	}
 	headers := http.Header{
 		"X-Goog-Upload-Command": {u.command.header()},
@@ -376,6 +471,10 @@ func (u upload) advance(ctx context.Context, resp *kernel.PinnedResponse, offset
 	commitCtx, stop := refs.CommitContext(ctx)
 	err := u.store.Update(commitCtx, u.session.ID, "active", metadata, nil)
 	stop()
+	if errors.Is(err, resources.ErrNotFound) {
+		u.kernel.Entry.Refuse(u.x, u.w, fault.ServerError(http.StatusConflict, "resource_transition", "The Gemini upload session is no longer active."))
+		return
+	}
 	if err != nil {
 		u.fail()
 		u.kernel.Entry.Refuse(u.x, u.w, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The Gemini upload offset could not be stored."))
@@ -416,6 +515,9 @@ func (u upload) bind(ctx context.Context, resp *kernel.PinnedResponse, offset in
 		UpstreamID: file.upstreamID, State: file.state, Metadata: withManifest(file.metadata, manifest), ExpiresAt: file.expires,
 	})
 	stop()
+	if errors.Is(storeErr, resources.ErrTransition) || errors.Is(storeErr, resources.ErrNotFound) {
+		return nil, fault.ServerError(http.StatusConflict, "resource_transition", "The Gemini upload session is no longer active.")
+	}
 	if storeErr != nil {
 		u.fail()
 		return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The finalized Gemini file could not be stored.")

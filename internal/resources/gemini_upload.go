@@ -47,20 +47,28 @@ func (s *GeminiStore) ReadGeminiUploadURL(ctx context.Context, contracts *Contra
 	return string(plain), nil
 }
 
-func lockActiveGeminiUpload(ctx context.Context, tx pgx.Tx, owner string, sessionID uuid.UUID, finalOffset int64) error {
+func lockActiveGeminiUploadRow(ctx context.Context, tx pgx.Tx, owner string, sessionID uuid.UUID) ([]byte, error) {
 	var state string
 	var metadata []byte
 	err := tx.QueryRow(ctx, `SELECT state,metadata FROM olp.provider_resources
 		WHERE id=$1 AND kind=$2 AND api_key_id=$3 AND state<>$4 AND (expires_at IS NULL OR expires_at>now()) FOR UPDATE`,
 		sessionID, KindGeminiUpload, owner, StateDeleted).Scan(&state, &metadata)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
+		return nil, ErrNotFound
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if state != "active" {
-		return ErrTransition
+		return nil, ErrTransition
+	}
+	return metadata, nil
+}
+
+func lockActiveGeminiUpload(ctx context.Context, tx pgx.Tx, owner string, sessionID uuid.UUID, finalOffset int64) error {
+	metadata, err := lockActiveGeminiUploadRow(ctx, tx, owner, sessionID)
+	if err != nil {
+		return err
 	}
 	var upload struct {
 		Expected int64 `json:"expected_length"`
@@ -82,6 +90,27 @@ func closeGeminiUploadTx(ctx context.Context, tx pgx.Tx, owner string, sessionID
 		return ErrTransition
 	}
 	return secrets.Delete(ctx, tx, secrets.ProviderUploadSession, sessionID.String())
+}
+
+func (s *GeminiStore) CancelGeminiUpload(ctx context.Context, contracts *ContractStore, owner string, sessionID uuid.UUID) error {
+	if !contracts.Encrypted() || sessionID == uuid.Nil || owner == "" {
+		return ErrContract
+	}
+	return database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := lockActiveGeminiUploadRow(ctx, tx, owner, sessionID); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE olp.provider_resources SET state=$2,updated_at=now()
+			WHERE id=$1 AND kind=$3 AND api_key_id=$4 AND state=$5`,
+			sessionID, "cancelled", KindGeminiUpload, owner, "active")
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrTransition
+		}
+		return secrets.Delete(ctx, tx, secrets.ProviderUploadSession, sessionID.String())
+	})
 }
 
 func (s *GeminiStore) FinalizeGeminiUpload(ctx context.Context, contracts *ContractStore, owner string, sessionID uuid.UUID, finalOffset int64, file *Resource) (*Resource, error) {
