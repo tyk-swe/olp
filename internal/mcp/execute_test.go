@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
@@ -24,6 +26,7 @@ import (
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -962,6 +965,170 @@ func TestReserveToolRateErrorMappingAndPartialRefund(t *testing.T) {
 		for key, count := range cmd.held {
 			if count != 0 {
 				t.Errorf("partial hold not refunded for %s: %d", key, count)
+			}
+		}
+	})
+}
+
+type certifyTestPeer struct {
+	tools []upstream.ListedTool
+	err   error
+}
+
+func (p certifyTestPeer) Protocol() string { return messages.SupportedProtocols()[0] }
+func (p certifyTestPeer) Capabilities() upstream.Capabilities {
+	return upstream.Capabilities{Tools: true}
+}
+func (p certifyTestPeer) ListTools(context.Context, string) (upstream.ToolList, error) {
+	if p.err != nil {
+		return upstream.ToolList{}, p.err
+	}
+	return upstream.ToolList{Tools: p.tools}, nil
+}
+func (p certifyTestPeer) CallTool(context.Context, string, json.RawMessage) (upstream.ToolResult, error) {
+	return upstream.ToolResult{}, upstream.ErrTransport
+}
+func (p certifyTestPeer) ListResources(context.Context, string) (upstream.ResourceList, error) {
+	return upstream.ResourceList{}, upstream.ErrTransport
+}
+func (p certifyTestPeer) ListResourceTemplates(context.Context, string) (upstream.ResourceTemplateList, error) {
+	return upstream.ResourceTemplateList{}, upstream.ErrTransport
+}
+func (p certifyTestPeer) ReadResource(context.Context, string) (upstream.ReadResourceResult, error) {
+	return upstream.ReadResourceResult{}, upstream.ErrTransport
+}
+func (p certifyTestPeer) ListPrompts(context.Context, string) (upstream.PromptList, error) {
+	return upstream.PromptList{}, upstream.ErrTransport
+}
+func (p certifyTestPeer) GetPrompt(context.Context, string, map[string]string) (upstream.GetPromptResult, error) {
+	return upstream.GetPromptResult{}, upstream.ErrTransport
+}
+func (p certifyTestPeer) ListChanged() bool     { return false }
+func (p certifyTestPeer) Close(context.Context) {}
+
+func TestCertifyTransportClassificationAndNoRecompile(t *testing.T) {
+	peer := certifyTestPeer{tools: []upstream.ListedTool{
+		{Name: "lookup", Description: "looks up records", InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`)},
+	}}
+	cat, err := upstream.CertifyCatalog(t.Context(), peer, nil)
+	if err != nil {
+		t.Fatalf("CertifyCatalog: %v", err)
+	}
+
+	// Matching pinned digest must certify with zero JSON Schema compilations.
+	before := routing.ToolSchemaCompileCount()
+	if got := certifyTransport(t.Context(), peer, nil, cat.Digest); got != sessions.Certified {
+		t.Fatalf("certifyTransport(match) = %v, want Certified", got)
+	}
+	if after := routing.ToolSchemaCompileCount(); after != before {
+		t.Fatalf("certifyTransport compiled %d schemas on matching pinned digest, want 0", after-before)
+	}
+
+	// Full Executor.Execute must also perform zero schema compilations on matching digest.
+	fixture := newExecutionFixture(t, executionScenario{})
+	beforeExec := routing.ToolSchemaCompileCount()
+	execRes := fixture.executor.Execute(t.Context(), fixture.request)
+	if _, ok := execRes.Outcome.(Completed); !ok {
+		t.Fatalf("Execute outcome = %+v, want Completed", execRes)
+	}
+	if afterExec := routing.ToolSchemaCompileCount(); afterExec != beforeExec {
+		t.Fatalf("Executor.Execute compiled %d schemas on matching pinned digest, want 0", afterExec-beforeExec)
+	}
+
+	// Valid drifted catalog classifies as Drifted.
+	drifted := certifyTestPeer{tools: []upstream.ListedTool{
+		{Name: "lookup", Description: "changed", InputSchema: json.RawMessage(`{"type":"object"}`)},
+	}}
+	if got := certifyTransport(t.Context(), drifted, nil, cat.Digest); got != sessions.Drifted {
+		t.Fatalf("certifyTransport(drifted) = %v, want Drifted", got)
+	}
+
+	// Invalid JSON Schema classifies as Invalid (not Drifted).
+	invalid := certifyTestPeer{tools: []upstream.ListedTool{
+		{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object","properties":{"x":{"$ref":"https://example.com/bad.json"}}}`)},
+	}}
+	if got := certifyTransport(t.Context(), invalid, nil, cat.Digest); got != sessions.Invalid {
+		t.Fatalf("certifyTransport(invalid schema) = %v, want Invalid", got)
+	}
+
+	// Escaped credential reflection classifies as Invalid.
+	reflected := certifyTestPeer{tools: []upstream.ListedTool{
+		{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object","properties":{"x":{"type":"string","default":"tok\u002den"}}}`)},
+	}}
+	refCat, err := upstream.CertifyCatalog(t.Context(), reflected, nil)
+	if err != nil {
+		t.Fatalf("CertifyCatalog(reflected): %v", err)
+	}
+	if got := certifyTransport(t.Context(), reflected, []byte("tok-en"), refCat.Digest); got != sessions.Invalid {
+		t.Fatalf("certifyTransport(reflected) = %v, want Invalid", got)
+	}
+}
+
+func BenchmarkCertify(b *testing.B) {
+	ctx := context.Background()
+
+	b.Run("StandardMCP128", func(b *testing.B) {
+		tools := make([]upstream.ListedTool, 128)
+		for i := range 128 {
+			tools[i] = upstream.ListedTool{
+				Name:        fmt.Sprintf("tool_%03d", i),
+				Description: fmt.Sprintf("Performs operation %d", i),
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","minLength":1},"limit":{"type":"integer","minimum":1,"maximum":100},"tags":{"type":"array","items":{"type":"string"}}},"required":["id"]}`),
+			}
+		}
+		peer := certifyTestPeer{tools: tools}
+		cat, err := upstream.CertifyCatalog(ctx, peer, nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if got := certifyTransport(ctx, peer, nil, cat.Digest); got != sessions.Certified {
+				b.Fatalf("certifyTransport = %v, want Certified", got)
+			}
+		}
+	})
+
+	b.Run("OpenAPI128", func(b *testing.B) {
+		ops := make([]routing.MCPOpenAPIOperation, 128)
+		for i := range 128 {
+			ops[i] = routing.MCPOpenAPIOperation{
+				ToolName:    fmt.Sprintf("op_%03d", i),
+				Method:      http.MethodGet,
+				Path:        fmt.Sprintf("/v1/items/%d/{id}", i),
+				Description: fmt.Sprintf("Get item %d", i),
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","minLength":1},"limit":{"type":"integer","minimum":1,"maximum":100}},"required":["id"]}`),
+				Parameters:  []routing.MCPOpenAPIParameter{{PropertyName: "id", Name: "id", In: "path", Required: true}},
+			}
+		}
+		policy := &egress.Policy{
+			AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+			PlainHTTPHosts:  []string{"127.0.0.1"},
+		}
+		dialer := upstream.NewDialer(policy, nil)
+		peer, err := dialer(ctx, "http://127.0.0.1:8080", nil, upstream.TransportOptions{
+			ClientName: "bench",
+			Timeout:    time.Second,
+			Transport:  routing.MCPOpenAPI,
+			OpenAPI:    &routing.MCPOpenAPIBinding{Operations: ops},
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer peer.Close(ctx)
+		cat, err := upstream.CertifyCatalog(ctx, peer, nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if got := certifyTransport(ctx, peer, nil, cat.Digest); got != sessions.Certified {
+			b.Fatalf("warmup certifyTransport = %v, want Certified", got)
+		}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if got := certifyTransport(ctx, peer, nil, cat.Digest); got != sessions.Certified {
+				b.Fatalf("certifyTransport = %v, want Certified", got)
 			}
 		}
 	})

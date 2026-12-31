@@ -1,11 +1,21 @@
 package upstream
 
 import (
+	"bytes"
+	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"slices"
 	"testing"
+	"time"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type fakeUpstream struct {
@@ -149,4 +159,266 @@ func TestReflectsCredentialFindsNestedSecrets(t *testing.T) {
 			t.Errorf("reflectsCredential(%v) = %v, want %v", tc.value, got, tc.want)
 		}
 	}
+}
+
+func referenceCatalogDigest(t *testing.T, listed []ListedTool) string {
+	t.Helper()
+	tools := make([]routing.MCPTool, 0, len(listed))
+	for _, lt := range listed {
+		val, err := jsonschema.UnmarshalJSON(bytes.NewReader(lt.InputSchema))
+		if err != nil {
+			t.Fatalf("reference unmarshal %s: %v", lt.Name, err)
+		}
+		input, err := json.Marshal(val)
+		if err != nil {
+			t.Fatalf("reference marshal %s: %v", lt.Name, err)
+		}
+		tools = append(tools, routing.MCPTool{Name: lt.Name, Description: lt.Description, InputSchema: input})
+	}
+	slices.SortFunc(tools, func(a, b routing.MCPTool) int { return cmp.Compare(a.Name, b.Name) })
+	encoded, err := json.Marshal(tools)
+	if err != nil {
+		t.Fatalf("reference marshal tools: %v", err)
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:])
+}
+
+func TestVerifyCatalogDigestMatchesReferenceAndSkipsSchemaCompile(t *testing.T) {
+	tools := []ListedTool{
+		{
+			Name:        "zeta",
+			Description: "handles <html & unicode \u2028>",
+			InputSchema: json.RawMessage(`{
+				"required": ["id"],
+				"properties": {
+					"precision": {"type": "number", "const": 9007199254740993, "minimum": 1.00},
+					"html": {"type": "string", "default": "a<b&c>d\u002dx"},
+					"id": {"type": "string"}
+				},
+				"type": "object"
+			}`),
+		},
+		{
+			Name:        "alpha",
+			Description: "first tool",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"nested":{"type":"array","items":{"type":"boolean"}}}}`),
+		},
+	}
+	peer := fakeUpstream{
+		protocol: "2025-11-25",
+		pages: map[string]ToolList{
+			"":   {Tools: tools[:1], NextCursor: "p2"},
+			"p2": {Tools: tools[1:]},
+		},
+	}
+
+	wantDigest := referenceCatalogDigest(t, tools)
+	catalog, err := CertifyCatalog(context.Background(), peer, []byte("unrelated-token"))
+	if err != nil {
+		t.Fatalf("CertifyCatalog: %v", err)
+	}
+	if catalog.Digest != wantDigest {
+		t.Fatalf("CertifyCatalog digest = %q, want reference %q", catalog.Digest, wantDigest)
+	}
+
+	before := routing.ToolSchemaCompileCount()
+	if err := VerifyCatalogDigest(context.Background(), peer, []byte("unrelated-token"), wantDigest); err != nil {
+		t.Fatalf("VerifyCatalogDigest: %v", err)
+	}
+	if after := routing.ToolSchemaCompileCount(); after != before {
+		t.Fatalf("VerifyCatalogDigest compiled %d schemas on matching pinned digest, want 0", after-before)
+	}
+}
+
+func TestVerifyCatalogDigestClassifiesDriftInvalidAndCredentialReflection(t *testing.T) {
+	credential := []byte("secret-bearer")
+	basePeer := singlePageUpstream(listedTool("alpha"))
+	baseCatalog, err := CertifyCatalog(context.Background(), basePeer, nil)
+	if err != nil {
+		t.Fatalf("CertifyCatalog: %v", err)
+	}
+
+	t.Run("drifted valid catalog returns ErrCatalogDrifted", func(t *testing.T) {
+		driftedPeer := singlePageUpstream(listedTool("alpha"), listedTool("beta"))
+		before := routing.ToolSchemaCompileCount()
+		err := VerifyCatalogDigest(context.Background(), driftedPeer, nil, baseCatalog.Digest)
+		if !errors.Is(err, ErrCatalogDrifted) {
+			t.Fatalf("VerifyCatalogDigest err = %v, want ErrCatalogDrifted", err)
+		}
+		if after := routing.ToolSchemaCompileCount(); after <= before {
+			t.Fatalf("expected fallback schema compilation on drift mismatch")
+		}
+	})
+
+	t.Run("invalid json schema on mismatch returns ErrCertification", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			schema string
+		}{
+			{"remote ref", `{"type":"object","properties":{"x":{"$ref":"https://example.com/schema.json"}}}`},
+			{"invalid required type", `{"type":"object","required":123}`},
+			{"duplicate keys", `{"type":"object","properties":{},"properties":{}}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				invalidPeer := singlePageUpstream(ListedTool{Name: "alpha", InputSchema: json.RawMessage(tc.schema)})
+				err := VerifyCatalogDigest(context.Background(), invalidPeer, nil, baseCatalog.Digest)
+				if !errors.Is(err, ErrCertification) {
+					t.Fatalf("VerifyCatalogDigest(%s) err = %v, want ErrCertification", tc.name, err)
+				}
+			})
+		}
+	})
+
+	t.Run("credential reflection rejected even if digest matches", func(t *testing.T) {
+		cases := []struct {
+			name string
+			tool ListedTool
+		}{
+			{"description", ListedTool{Name: "alpha", Description: "uses secret-bearer", InputSchema: json.RawMessage(`{"type":"object"}`)}},
+			{"raw schema", ListedTool{Name: "alpha", InputSchema: json.RawMessage(`{"type":"object","properties":{"x":{"type":"string","default":"secret-bearer"}}}`)}},
+			{"escaped value", ListedTool{Name: "alpha", InputSchema: json.RawMessage(`{"type":"object","properties":{"x":{"type":"string","default":"secret\u002dbearer"}}}`)}},
+			{"escaped key", ListedTool{Name: "alpha", InputSchema: json.RawMessage(`{"type":"object","properties":{"secret\u002dbearer":{"type":"string"}}}`)}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				peer := singlePageUpstream(tc.tool)
+				pinned, err := CertifyCatalog(context.Background(), peer, nil)
+				if err != nil {
+					t.Fatalf("CertifyCatalog(nil): %v", err)
+				}
+				if err := VerifyCatalogDigest(context.Background(), peer, credential, pinned.Digest); !errors.Is(err, ErrCertification) {
+					t.Fatalf("VerifyCatalogDigest err = %v, want ErrCertification", err)
+				}
+			})
+		}
+	})
+}
+
+func benchmarkStandardTools(n int) fakeUpstream {
+	tools := make([]ListedTool, n)
+	for i := range n {
+		tools[i] = ListedTool{
+			Name:        fmt.Sprintf("tool_%03d", i),
+			Description: fmt.Sprintf("Performs operation %d with structured parameters", i),
+			InputSchema: json.RawMessage(fmt.Sprintf(
+				`{"type":"object","properties":{"id":{"type":"string","minLength":1},"limit":{"type":"integer","minimum":1,"maximum":100},"tags":{"type":"array","items":{"type":"string"}},"filter":{"type":"object","properties":{"status":{"type":"string","enum":["open","closed"]},"owner":{"type":"string"}}}},"required":["id"]}`,
+			)),
+		}
+	}
+	return singlePageUpstream(tools...)
+}
+
+func benchmarkOpenAPIBinding(n int) *routing.MCPOpenAPIBinding {
+	ops := make([]routing.MCPOpenAPIOperation, n)
+	for i := range n {
+		ops[i] = routing.MCPOpenAPIOperation{
+			ToolName:      fmt.Sprintf("op_%03d", i),
+			OperationID:   fmt.Sprintf("operation_%03d", i),
+			Method:        http.MethodPost,
+			Path:          fmt.Sprintf("/v1/resources/%d/{id}", i),
+			Description:   fmt.Sprintf("REST operation %d", i),
+			InputSchema:   json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","minLength":1},"limit":{"type":"integer","minimum":1,"maximum":100},"body":{"type":"object","properties":{"name":{"type":"string"},"active":{"type":"boolean"}}}},"required":["id"]}`),
+			Parameters:    []routing.MCPOpenAPIParameter{{PropertyName: "id", Name: "id", In: "path", Required: true}, {PropertyName: "limit", Name: "limit", In: "query"}},
+			BodyMediaType: "application/json",
+			BodyProperty:  "body",
+		}
+	}
+	return &routing.MCPOpenAPIBinding{Operations: ops}
+}
+
+func BenchmarkCertify(b *testing.B) {
+	ctx := context.Background()
+
+	b.Run("StandardMCP128/CertifyCatalog", func(b *testing.B) {
+		peer := benchmarkStandardTools(128)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if _, err := CertifyCatalog(ctx, peer, nil); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+
+	b.Run("StandardMCP128/VerifyCatalogDigest", func(b *testing.B) {
+		peer := benchmarkStandardTools(128)
+		cat, err := CertifyCatalog(ctx, peer, nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if err := VerifyCatalogDigest(ctx, peer, nil, cat.Digest); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+
+	b.Run("OpenAPI1/VerifyCatalogDigest", func(b *testing.B) {
+		peer, err := dialOpenAPI(testOpenAPIPolicy(), "http://127.0.0.1:8080", nil, TransportOptions{
+			OpenAPI: benchmarkOpenAPIBinding(1),
+			Timeout: time.Second,
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		cat, err := CertifyCatalog(ctx, peer, nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		// Warm the one-time digest cache on the transport (equivalent to snapshot precomputation).
+		if err := VerifyCatalogDigest(ctx, peer, nil, cat.Digest); err != nil {
+			b.Fatal(err)
+		}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if err := VerifyCatalogDigest(ctx, peer, nil, cat.Digest); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+
+	b.Run("OpenAPI128/CertifyCatalog", func(b *testing.B) {
+		peer, err := dialOpenAPI(testOpenAPIPolicy(), "http://127.0.0.1:8080", nil, TransportOptions{
+			OpenAPI: benchmarkOpenAPIBinding(128),
+			Timeout: time.Second,
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if _, err := CertifyCatalog(ctx, peer, nil); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+
+	b.Run("OpenAPI128/VerifyCatalogDigest", func(b *testing.B) {
+		peer, err := dialOpenAPI(testOpenAPIPolicy(), "http://127.0.0.1:8080", nil, TransportOptions{
+			OpenAPI: benchmarkOpenAPIBinding(128),
+			Timeout: time.Second,
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		cat, err := CertifyCatalog(ctx, peer, nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err := VerifyCatalogDigest(ctx, peer, nil, cat.Digest); err != nil {
+			b.Fatal(err)
+		}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if err := VerifyCatalogDigest(ctx, peer, nil, cat.Digest); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }
