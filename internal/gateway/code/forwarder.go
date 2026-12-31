@@ -69,6 +69,7 @@ type Forwarder struct {
 	pool            *egress.ScopedTransportPool
 	cloak           *codecloak.Engine
 	pacer           *codexPacer
+	refresh         refreshCoordinator
 	auth            *transport.Auth
 	log             *slog.Logger
 	now             func() time.Time
