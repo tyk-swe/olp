@@ -90,7 +90,7 @@ func (h *Handler) prepareResearch(r *http.Request, release *release.Release, rou
 
 func (h *Handler) researchAuthority(r *http.Request, route code.Route, service string, authority keyauthority.Authority) (keyauthority.Authority, code.Account, error) {
 	ctx := r.Context()
-	fresh, account, err := h.ledger.AuthorizeResearch(ctx, route, authority.ID, service)
+	fresh, account, err := h.ledger.AuthorizeResearch(ctx, route, authority.ID, service, authority.EndUserDigest)
 	if err != nil {
 		return fresh, account, err
 	}
@@ -107,6 +107,21 @@ func (h *Handler) researchAuthority(r *http.Request, route code.Route, service s
 	}
 	if failure != nil {
 		return current, account, code.Refuse(failure.Status, "code_permission_denied")
+	}
+	if current.EndUserDigest != authority.EndUserDigest {
+		digest := current.EndUserDigest
+		fresh, account, err = h.ledger.AuthorizeResearch(ctx, route, authority.ID, service, digest)
+		if err != nil {
+			return fresh, account, err
+		}
+		if fresh.ID != authority.ID || account.ID != route.Tools.AccountID || account.ProjectID != route.ProjectID {
+			return fresh, account, code.Refuse(403, "code_research_account_unavailable")
+		}
+		current, err = requestpolicy.BindWorkload(fresh, authority)
+		if err != nil {
+			return fresh, account, err
+		}
+		current = current.WithRequestContext(current.Attribution, digest)
 	}
 	if !current.AllowsEndUser(current.EndUserDigest) {
 		return current, account, code.Refuse(403, "code_permission_denied")

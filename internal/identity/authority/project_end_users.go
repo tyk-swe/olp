@@ -17,6 +17,7 @@ type ProjectEndUserEntry struct {
 // all API keys and workload bindings belonging to the same project.
 type ProjectEndUsers struct {
 	entries map[string]ProjectEndUserEntry
+	active  bool
 }
 
 // NewProjectEndUsers wraps a pre-resolved digest map in an immutable registry.
@@ -25,12 +26,28 @@ func NewProjectEndUsers(entries map[string]ProjectEndUserEntry) *ProjectEndUsers
 	if len(entries) == 0 {
 		return nil
 	}
-	return &ProjectEndUsers{entries: entries}
+	return &ProjectEndUsers{entries: entries, active: true}
+}
+
+// NewScopedProjectEndUsers wraps at most one pre-resolved end-user entry while
+// preserving whether the project's end-user registry is active.
+// Returns nil when the registry is inactive and no entry is present.
+func NewScopedProjectEndUsers(active bool, digest string, entry *ProjectEndUserEntry) *ProjectEndUsers {
+	if digest != "" && entry != nil {
+		return &ProjectEndUsers{
+			entries: map[string]ProjectEndUserEntry{digest: *entry},
+			active:  true,
+		}
+	}
+	if !active {
+		return nil
+	}
+	return &ProjectEndUsers{active: true}
 }
 
 // Active reports whether the registry contains any end-user records.
 func (r *ProjectEndUsers) Active() bool {
-	return r != nil && len(r.entries) > 0
+	return r != nil && (r.active || len(r.entries) > 0)
 }
 
 // Len returns the number of registered end-user records.
@@ -76,6 +93,18 @@ func (r *ProjectEndUsers) HasLimitedEntries() bool {
 	return false
 }
 
+func (r *ProjectEndUsers) entry(digest string) (ProjectEndUserEntry, bool) {
+	if r == nil || digest == "" {
+		return ProjectEndUserEntry{}, false
+	}
+	entry, ok := r.entries[digest]
+	return entry, ok
+}
+
+func projectEndUserEntryEqual(a, b ProjectEndUserEntry) bool {
+	return a.Blocked == b.Blocked && a.HasLimits == b.HasLimits && reflect.DeepEqual(a.Limits, b.Limits)
+}
+
 // Equal reports whether two registries contain identical entries.
 func (r *ProjectEndUsers) Equal(other *ProjectEndUsers) bool {
 	if r == other {
@@ -84,12 +113,33 @@ func (r *ProjectEndUsers) Equal(other *ProjectEndUsers) bool {
 	if r == nil || other == nil {
 		return false
 	}
-	if len(r.entries) != len(other.entries) {
+	if r.Active() != other.Active() || len(r.entries) != len(other.entries) {
 		return false
 	}
-	return maps.EqualFunc(r.entries, other.entries, func(a, b ProjectEndUserEntry) bool {
-		return a.Blocked == b.Blocked && a.HasLimits == b.HasLimits && reflect.DeepEqual(a.Limits, b.Limits)
-	})
+	return maps.EqualFunc(r.entries, other.entries, projectEndUserEntryEqual)
+}
+
+// EqualForDigest reports whether two registries have the same activity state
+// and identical policy for digest in O(1) time.
+func (r *ProjectEndUsers) EqualForDigest(other *ProjectEndUsers, digest string) bool {
+	if r == other {
+		return true
+	}
+	if r.Active() != other.Active() {
+		return false
+	}
+	if digest == "" {
+		return true
+	}
+	a, okA := r.entry(digest)
+	b, okB := other.entry(digest)
+	if okA != okB {
+		return false
+	}
+	if !okA {
+		return true
+	}
+	return projectEndUserEntryEqual(a, b)
 }
 
 // CompileProjectEndUserEntry resolves a project end-user record's optional tier
