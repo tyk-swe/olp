@@ -704,6 +704,16 @@ func canFlattenBody(bodySchema map[string]any, usedPropNames map[string]bool) bo
 	if bodySchema["type"] != "object" {
 		return false
 	}
+	for _, key := range []string{"allOf", "oneOf", "anyOf", "enum", "const"} {
+		if _, exists := bodySchema[key]; exists {
+			return false
+		}
+	}
+	if ap, exists := bodySchema["additionalProperties"]; exists {
+		if allow, isBool := ap.(bool); !isBool || allow {
+			return false
+		}
+	}
 	props, ok := bodySchema["properties"].(map[string]any)
 	if !ok || len(props) == 0 {
 		return false
