@@ -46,7 +46,7 @@
   ];
 
   const formatHint =
-    'Supports input, expected_output, variables, and metadata fields. Common JSON record and chat-message shapes are detected automatically.';
+    'Supports input, expected_output, variables, and metadata fields. Common JSON record and chat-message shapes are detected automatically. A .json file also needs one object per line; arrays are not supported.';
 
   function estimateRowCount(text: string, importFormat: ImportFormat): number {
     const cleaned = text.replace(/^\uFEFF/, '');
