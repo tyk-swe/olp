@@ -29,22 +29,31 @@ type openAPITransport struct {
 	endpoint string
 	token    string
 	protocol string
-	binding  *routing.MCPOpenAPIBinding
-	opsByKey map[string]routing.MCPOpenAPIOperation
+	binding  *routing.CompiledMCPOpenAPIBinding
 }
 
 func dialOpenAPI(policy *egress.Policy, endpoint string, credential []byte, opts TransportOptions) (*openAPITransport, error) {
-	if policy == nil || opts.OpenAPI == nil || !opts.OpenAPI.Valid() {
+	if policy == nil {
 		return nil, ErrTransport
+	}
+	binding := opts.CompiledOpenAPI
+	if binding != nil {
+		if binding.OperationCount() == 0 {
+			return nil, ErrTransport
+		}
+	} else {
+		if opts.OpenAPI == nil {
+			return nil, ErrTransport
+		}
+		var err error
+		binding, err = opts.OpenAPI.Compile()
+		if err != nil {
+			return nil, ErrTransport
+		}
 	}
 	u, err := policy.ValidateEndpoint(endpoint)
 	if err != nil || u.RawQuery != "" || u.ForceQuery {
 		return nil, ErrTransport
-	}
-	binding := opts.OpenAPI.Clone()
-	opsByKey := make(map[string]routing.MCPOpenAPIOperation, len(binding.Operations))
-	for _, op := range binding.Operations {
-		opsByKey[op.ToolName] = op
 	}
 	client := policy.Client(opts.Timeout)
 	client.Timeout = opts.Timeout
@@ -56,7 +65,6 @@ func dialOpenAPI(policy *egress.Policy, endpoint string, credential []byte, opts
 		token:    string(credential),
 		protocol: messages.SupportedProtocols()[0],
 		binding:  binding,
-		opsByKey: opsByKey,
 	}, nil
 }
 
@@ -78,19 +86,19 @@ func (c *openAPITransport) ListTools(_ context.Context, cursor string) (ToolList
 	if cursor != "" {
 		return ToolList{}, ErrTransport
 	}
-	tools := make([]ListedTool, len(c.binding.Operations))
-	for i, op := range c.binding.Operations {
-		tools[i] = ListedTool{
-			Name:        op.ToolName,
-			Description: op.Description,
-			InputSchema: slices.Clone(op.InputSchema),
-		}
+	tools := make([]ListedTool, 0, c.binding.OperationCount())
+	for op := range c.binding.Operations() {
+		tools = append(tools, ListedTool{
+			Name:        op.ToolName(),
+			Description: op.Description(),
+			InputSchema: op.InputSchema(),
+		})
 	}
 	return ToolList{Tools: tools}, nil
 }
 
 func (c *openAPITransport) CallTool(ctx context.Context, name string, arguments json.RawMessage) (ToolResult, error) {
-	op, ok := c.opsByKey[name]
+	op, ok := c.binding.LookupOperation(name)
 	if !ok {
 		return ToolResult{}, &RPCError{Code: -32602, Message: "Unknown tool " + name}
 	}
@@ -115,7 +123,7 @@ func (c *openAPITransport) CallTool(ctx context.Context, name string, arguments 
 		return ToolResult{}, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, op.Method, targetURL, bodyReader)
+	req, err := http.NewRequestWithContext(ctx, op.Method(), targetURL, bodyReader)
 	if err != nil {
 		return ToolResult{}, ErrTransport
 	}
@@ -166,37 +174,40 @@ func (c *openAPITransport) CallTool(ctx context.Context, name string, arguments 
 	return result, nil
 }
 
-func (c *openAPITransport) buildRequestTarget(op routing.MCPOpenAPIOperation, args map[string]any) (string, map[string]string, map[string]bool, error) {
-	resolvedPath := op.Path
+func (c *openAPITransport) buildRequestTarget(op routing.CompiledMCPOpenAPIOperation, args map[string]any) (string, map[string]string, map[string]bool, error) {
+	resolvedPath := op.Path()
 	query := url.Values{}
 	headers := map[string]string{}
 	consumed := map[string]bool{}
 
-	for _, p := range op.Parameters {
-		consumed[p.PropertyName] = true
-		val, present := args[p.PropertyName]
+	for p := range op.ParametersSeq() {
+		propName := p.PropertyName()
+		paramName := p.Name()
+		paramIn := p.In()
+		consumed[propName] = true
+		val, present := args[propName]
 		if !present || val == nil {
-			if p.Required {
-				return "", nil, nil, &RPCError{Code: -32602, Message: fmt.Sprintf("Missing required %s parameter %q.", p.In, p.Name)}
+			if p.Required() {
+				return "", nil, nil, &RPCError{Code: -32602, Message: fmt.Sprintf("Missing required %s parameter %q.", paramIn, paramName)}
 			}
 			continue
 		}
-		style, explode := routing.EffectiveOpenAPIParameterStyle(p.In, p.Style, p.Explode)
-		switch p.In {
+		style, explode := p.EffectiveStyle()
+		switch paramIn {
 		case "path":
-			str, err := serializePathParameter(p.Name, style, explode, val)
+			str, err := serializePathParameter(paramName, style, explode, val)
 			if err != nil {
 				return "", nil, nil, err
 			}
-			resolvedPath = strings.ReplaceAll(resolvedPath, "{"+p.Name+"}", str)
+			resolvedPath = strings.ReplaceAll(resolvedPath, "{"+paramName+"}", str)
 		case "query":
-			appendQueryValue(query, p.Name, style, explode, val)
+			appendQueryValue(query, paramName, style, explode, val)
 		case "header":
 			str := serializeHeaderParameter(style, explode, val)
-			if !routing.ValidOpenAPIHeader(p.Name) || !httpguts.ValidHeaderFieldValue(str) {
+			if !routing.ValidOpenAPIHeader(paramName) || !httpguts.ValidHeaderFieldValue(str) {
 				return "", nil, nil, &RPCError{Code: -32602, Message: "Invalid header parameter."}
 			}
-			headers[p.Name] = str
+			headers[paramName] = str
 		}
 	}
 
@@ -217,12 +228,13 @@ func (c *openAPITransport) buildRequestTarget(op routing.MCPOpenAPIOperation, ar
 	return fullURL, headers, consumed, nil
 }
 
-func buildRequestBody(op routing.MCPOpenAPIOperation, args map[string]any, consumed map[string]bool) (io.Reader, string, error) {
-	if op.BodyMediaType == "" {
+func buildRequestBody(op routing.CompiledMCPOpenAPIOperation, args map[string]any, consumed map[string]bool) (io.Reader, string, error) {
+	bodyMediaType := op.BodyMediaType()
+	if bodyMediaType == "" {
 		return nil, "", nil
 	}
 	var payload any
-	if op.BodyIsRoot {
+	if op.BodyIsRoot() {
 		bodyObj := map[string]any{}
 		for k, v := range args {
 			if !consumed[k] {
@@ -230,8 +242,8 @@ func buildRequestBody(op routing.MCPOpenAPIOperation, args map[string]any, consu
 			}
 		}
 		payload = bodyObj
-	} else if op.BodyProperty != "" {
-		val, ok := args[op.BodyProperty]
+	} else if bodyProperty := op.BodyProperty(); bodyProperty != "" {
+		val, ok := args[bodyProperty]
 		if !ok || val == nil {
 			return nil, "", nil
 		}
@@ -240,9 +252,9 @@ func buildRequestBody(op routing.MCPOpenAPIOperation, args map[string]any, consu
 		return nil, "", nil
 	}
 
-	mediaType, _, err := mime.ParseMediaType(op.BodyMediaType)
+	mediaType, _, err := mime.ParseMediaType(bodyMediaType)
 	if err != nil {
-		mediaType = strings.ToLower(strings.TrimSpace(op.BodyMediaType))
+		mediaType = strings.ToLower(strings.TrimSpace(bodyMediaType))
 	}
 	switch mediaType {
 	case "application/x-www-form-urlencoded":
@@ -257,15 +269,15 @@ func buildRequestBody(op routing.MCPOpenAPIOperation, args map[string]any, consu
 				appendQueryValue(form, k, "form", true, obj[k])
 			}
 		}
-		return strings.NewReader(form.Encode()), op.BodyMediaType, nil
+		return strings.NewReader(form.Encode()), bodyMediaType, nil
 	case "text/plain":
-		return strings.NewReader(stringifyScalar(payload)), op.BodyMediaType, nil
+		return strings.NewReader(stringifyScalar(payload)), bodyMediaType, nil
 	default:
 		encoded, err := json.Marshal(payload)
 		if err != nil {
 			return nil, "", &RPCError{Code: -32602, Message: "Failed to encode request body."}
 		}
-		return bytes.NewReader(encoded), op.BodyMediaType, nil
+		return bytes.NewReader(encoded), bodyMediaType, nil
 	}
 }
 

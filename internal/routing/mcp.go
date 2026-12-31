@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"net/http"
 	"net/url"
@@ -280,6 +281,266 @@ func (b *MCPOpenAPIBinding) Valid() bool {
 	return true
 }
 
+// CompiledMCPOpenAPIParameter provides read-only access to a validated OpenAPI
+// parameter definition without exposing mutable pointers.
+type CompiledMCPOpenAPIParameter struct {
+	propertyName string
+	name         string
+	in           string
+	style        string
+	required     bool
+	explodeSet   bool
+	explodeVal   bool
+}
+
+func compileOpenAPIParameter(p MCPOpenAPIParameter) CompiledMCPOpenAPIParameter {
+	compiled := CompiledMCPOpenAPIParameter{
+		propertyName: p.PropertyName,
+		name:         p.Name,
+		in:           p.In,
+		style:        p.Style,
+		required:     p.Required,
+	}
+	if p.Explode != nil {
+		compiled.explodeSet = true
+		compiled.explodeVal = *p.Explode
+	}
+	return compiled
+}
+
+func (p CompiledMCPOpenAPIParameter) PropertyName() string { return p.propertyName }
+func (p CompiledMCPOpenAPIParameter) Name() string         { return p.name }
+func (p CompiledMCPOpenAPIParameter) In() string           { return p.in }
+func (p CompiledMCPOpenAPIParameter) Required() bool       { return p.required }
+func (p CompiledMCPOpenAPIParameter) Style() string        { return p.style }
+func (p CompiledMCPOpenAPIParameter) Explode() (bool, bool) {
+	return p.explodeVal, p.explodeSet
+}
+func (p CompiledMCPOpenAPIParameter) EffectiveStyle() (string, bool) {
+	style := p.style
+	if style == "" {
+		style = DefaultOpenAPIParameterStyle(p.in)
+	}
+	if p.explodeSet {
+		return style, p.explodeVal
+	}
+	return style, DefaultOpenAPIParameterExplode(style)
+}
+
+// CompiledMCPOpenAPIOperation provides read-only access to a validated OpenAPI
+// operation stored inside a CompiledMCPOpenAPIBinding.
+type CompiledMCPOpenAPIOperation struct {
+	op *MCPOpenAPIOperation
+}
+
+func (o CompiledMCPOpenAPIOperation) ToolName() string {
+	if o.op == nil {
+		return ""
+	}
+	return o.op.ToolName
+}
+
+func (o CompiledMCPOpenAPIOperation) OperationID() string {
+	if o.op == nil {
+		return ""
+	}
+	return o.op.OperationID
+}
+
+func (o CompiledMCPOpenAPIOperation) Method() string {
+	if o.op == nil {
+		return ""
+	}
+	return o.op.Method
+}
+
+func (o CompiledMCPOpenAPIOperation) Path() string {
+	if o.op == nil {
+		return ""
+	}
+	return o.op.Path
+}
+
+func (o CompiledMCPOpenAPIOperation) Description() string {
+	if o.op == nil {
+		return ""
+	}
+	return o.op.Description
+}
+
+// InputSchema returns a defensive copy of the operation's input JSON schema.
+func (o CompiledMCPOpenAPIOperation) InputSchema() json.RawMessage {
+	if o.op == nil {
+		return nil
+	}
+	return slices.Clone(o.op.InputSchema)
+}
+
+func (o CompiledMCPOpenAPIOperation) BodyMediaType() string {
+	if o.op == nil {
+		return ""
+	}
+	return o.op.BodyMediaType
+}
+
+func (o CompiledMCPOpenAPIOperation) BodyProperty() string {
+	if o.op == nil {
+		return ""
+	}
+	return o.op.BodyProperty
+}
+
+func (o CompiledMCPOpenAPIOperation) BodyIsRoot() bool {
+	if o.op == nil {
+		return false
+	}
+	return o.op.BodyIsRoot
+}
+
+func (o CompiledMCPOpenAPIOperation) ParameterCount() int {
+	if o.op == nil {
+		return 0
+	}
+	return len(o.op.Parameters)
+}
+
+// Parameters returns a defensive deep copy of the operation's parameters.
+func (o CompiledMCPOpenAPIOperation) Parameters() []MCPOpenAPIParameter {
+	if o.op == nil {
+		return nil
+	}
+	return CloneOpenAPIParameters(o.op.Parameters)
+}
+
+// ParametersSeq iterates over the operation's parameters in read-only form
+// without allocating or exposing mutable pointers.
+func (o CompiledMCPOpenAPIOperation) ParametersSeq() iter.Seq[CompiledMCPOpenAPIParameter] {
+	return func(yield func(CompiledMCPOpenAPIParameter) bool) {
+		if o.op == nil {
+			return
+		}
+		for _, param := range o.op.Parameters {
+			if !yield(compileOpenAPIParameter(param)) {
+				return
+			}
+		}
+	}
+}
+
+// MappingOperation returns a defensive copy of the operation metadata with
+// InputSchema omitted for catalog digest calculation.
+func (o CompiledMCPOpenAPIOperation) MappingOperation() MCPOpenAPIOperation {
+	if o.op == nil {
+		return MCPOpenAPIOperation{}
+	}
+	return MCPOpenAPIOperation{
+		ToolName:      o.op.ToolName,
+		OperationID:   o.op.OperationID,
+		Method:        o.op.Method,
+		Path:          o.op.Path,
+		Description:   o.op.Description,
+		Parameters:    CloneOpenAPIParameters(o.op.Parameters),
+		BodyMediaType: o.op.BodyMediaType,
+		BodyProperty:  o.op.BodyProperty,
+		BodyIsRoot:    o.op.BodyIsRoot,
+	}
+}
+
+// CompiledMCPOpenAPIBinding is an immutable, opaque, pre-validated and
+// pre-indexed handle for an MCPOpenAPIBinding that can be safely shared across
+// pinned toolset entries and concurrent tool calls without deep-cloning.
+type CompiledMCPOpenAPIBinding struct {
+	specURL    string
+	baseURL    string
+	operations []MCPOpenAPIOperation
+	opsByName  map[string]int
+}
+
+// Compile validates and compiles an MCPOpenAPIBinding into an immutable,
+// pre-indexed read-only handle.
+func (b *MCPOpenAPIBinding) Compile() (*CompiledMCPOpenAPIBinding, error) {
+	if !b.Valid() {
+		return nil, errors.New("invalid openapi binding")
+	}
+	return compileMCPOpenAPIBinding(b), nil
+}
+
+func compileMCPOpenAPIBinding(b *MCPOpenAPIBinding) *CompiledMCPOpenAPIBinding {
+	if b == nil {
+		return nil
+	}
+	ops := make([]MCPOpenAPIOperation, len(b.Operations))
+	opsByName := make(map[string]int, len(b.Operations))
+	for i, op := range b.Operations {
+		ops[i] = MCPOpenAPIOperation{
+			ToolName:      op.ToolName,
+			OperationID:   op.OperationID,
+			Method:        op.Method,
+			Path:          op.Path,
+			Description:   op.Description,
+			InputSchema:   slices.Clone(op.InputSchema),
+			Parameters:    CloneOpenAPIParameters(op.Parameters),
+			BodyMediaType: op.BodyMediaType,
+			BodyProperty:  op.BodyProperty,
+			BodyIsRoot:    op.BodyIsRoot,
+		}
+		opsByName[op.ToolName] = i
+	}
+	return &CompiledMCPOpenAPIBinding{
+		specURL:    b.SpecURL,
+		baseURL:    b.BaseURL,
+		operations: ops,
+		opsByName:  opsByName,
+	}
+}
+
+func (b *CompiledMCPOpenAPIBinding) SpecURL() string {
+	if b == nil {
+		return ""
+	}
+	return b.specURL
+}
+
+func (b *CompiledMCPOpenAPIBinding) BaseURL() string {
+	if b == nil {
+		return ""
+	}
+	return b.baseURL
+}
+
+func (b *CompiledMCPOpenAPIBinding) OperationCount() int {
+	if b == nil {
+		return 0
+	}
+	return len(b.operations)
+}
+
+// LookupOperation resolves an operation by tool name in O(1) without allocating.
+func (b *CompiledMCPOpenAPIBinding) LookupOperation(toolName string) (CompiledMCPOpenAPIOperation, bool) {
+	if b == nil {
+		return CompiledMCPOpenAPIOperation{}, false
+	}
+	idx, ok := b.opsByName[toolName]
+	if !ok {
+		return CompiledMCPOpenAPIOperation{}, false
+	}
+	return CompiledMCPOpenAPIOperation{op: &b.operations[idx]}, true
+}
+
+// Operations iterates over all compiled operations in declaration order.
+func (b *CompiledMCPOpenAPIBinding) Operations() iter.Seq[CompiledMCPOpenAPIOperation] {
+	return func(yield func(CompiledMCPOpenAPIOperation) bool) {
+		if b == nil {
+			return
+		}
+		for i := range b.operations {
+			if !yield(CompiledMCPOpenAPIOperation{op: &b.operations[i]}) {
+				return
+			}
+		}
+	}
+}
+
 type MCPServer struct {
 	Delegation           *MCPDelegation     `json:"delegation,omitempty"`
 	Stdio                *MCPStdioBinding   `json:"stdio,omitempty"`
@@ -306,7 +567,7 @@ type MCPToolsetTool struct {
 	Classification       string
 	Delegation           *MCPDelegation
 	Stdio                *MCPStdioBinding
-	OpenAPI              *MCPOpenAPIBinding
+	OpenAPI              *CompiledMCPOpenAPIBinding
 	Transport            MCPTransport
 	OAuth                *MCPOAuth
 	Alias                string
@@ -526,6 +787,7 @@ func (s *Snapshot) compileMCP() {
 		byID[server.ID] = server
 	}
 	compiled := map[string]*jsonschema.Schema{}
+	compiledOpenAPI := map[string]*CompiledMCPOpenAPIBinding{}
 	s.artifacts.mcpTools = map[string]compiledMCPToolset{}
 	for _, revision := range s.AgentPublications {
 		if revision.Kind != "toolset" || revision.Definition.Toolset == nil {
@@ -598,13 +860,22 @@ func (s *Snapshot) compileMCP() {
 			if toolPrice, ok := server.ToolPrices[pin.Name]; ok {
 				price = &toolPrice
 			}
+			var openAPI *CompiledMCPOpenAPIBinding
+			if server.OpenAPI != nil {
+				var ok bool
+				openAPI, ok = compiledOpenAPI[server.ID]
+				if !ok {
+					openAPI = compileMCPOpenAPIBinding(server.OpenAPI)
+					compiledOpenAPI[server.ID] = openAPI
+				}
+			}
 			toolIndex := len(resolution.Tools)
 			resolution.Tools = append(resolution.Tools, MCPToolsetTool{
 				Classification: pin.Classification,
 				Alias:          pin.Alias, Name: pin.Name, Description: catalog.Description,
 				InputSchema: slices.Clone(catalog.InputSchema), ServerID: pin.ServerID,
 				ServerRevisionID: pin.RevisionID, CatalogDigest: pin.CatalogDigest, Endpoint: server.Endpoint, Transport: server.Transport.OrDefault(),
-				Delegation: server.Delegation.Clone(), CredentialID: ptr.Clone(server.CredentialID), UnitPrice: price, OAuth: server.OAuth.Clone(), Stdio: server.Stdio.Clone(), OpenAPI: server.OpenAPI.Clone(),
+				Delegation: server.Delegation.Clone(), CredentialID: ptr.Clone(server.CredentialID), UnitPrice: price, OAuth: server.OAuth.Clone(), Stdio: server.Stdio.Clone(), OpenAPI: openAPI,
 				CallsPerMinute:       effective.CallsPerMinute,
 				MaxConcurrency:       effective.MaxConcurrency,
 				PerKeyCallsPerMinute: effective.PerKeyCallsPerMinute,
@@ -645,7 +916,7 @@ func cloneMCPToolsetTool(tool MCPToolsetTool) MCPToolsetTool {
 		OAuth:                tool.OAuth.Clone(),
 		Delegation:           tool.Delegation.Clone(),
 		Stdio:                tool.Stdio.Clone(),
-		OpenAPI:              tool.OpenAPI.Clone(),
+		OpenAPI:              tool.OpenAPI,
 		CallsPerMinute:       tool.CallsPerMinute,
 		MaxConcurrency:       tool.MaxConcurrency,
 		PerKeyCallsPerMinute: tool.PerKeyCallsPerMinute,

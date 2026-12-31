@@ -723,3 +723,80 @@ func TestListTracesAndRequestSessionsValidation(t *testing.T) {
 		t.Fatalf("StringCursor = %+v, %v", sc, err)
 	}
 }
+
+func TestIncludeJSONLPayloadsAuthorization(t *testing.T) {
+	projectID := "aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+	cases := []struct {
+		name      string
+		principal authz.Principal
+		want      bool
+	}{
+		{
+			name:      "viewer session denied",
+			principal: authz.Principal{Kind: "user", AllProjects: true, Role: authz.RoleViewer},
+			want:      false,
+		},
+		{
+			name:      "project-scoped viewer session denied",
+			principal: authz.Principal{Kind: "user", Role: authz.RoleViewer, Projects: map[string]string{projectID: authz.RoleViewer}},
+			want:      false,
+		},
+		{
+			name:      "usage-only management token denied",
+			principal: (authz.Principal{Kind: "machine", AllProjects: true}).Delegated([]authz.Operation{authz.Usage}, authz.RoleOwner),
+			want:      false,
+		},
+		{
+			name:      "developer session allowed",
+			principal: authz.Principal{Kind: "user", AllProjects: true, Role: authz.RoleDeveloper},
+			want:      true,
+		},
+		{
+			name:      "operator session allowed",
+			principal: authz.Principal{Kind: "user", AllProjects: true, Role: authz.RoleOperator},
+			want:      true,
+		},
+		{
+			name:      "owner session allowed",
+			principal: authz.Principal{Kind: "user", AllProjects: true, Role: authz.RoleOwner},
+			want:      true,
+		},
+		{
+			name:      "usage and read_payloads management token allowed",
+			principal: (authz.Principal{Kind: "machine", AllProjects: true}).Delegated([]authz.Operation{authz.Usage, authz.ReadPayloads}, authz.RoleDeveloper),
+			want:      true,
+		},
+		{
+			name:      "viewer-created token with read_payloads scope denied",
+			principal: (authz.Principal{Kind: "machine", AllProjects: true}).Delegated([]authz.Operation{authz.Usage, authz.ReadPayloads}, authz.RoleViewer),
+			want:      false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := includeJSONLPayloads(tc.principal); got != tc.want {
+				t.Fatalf("includeJSONLPayloads() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPayloadReadAuditItems(t *testing.T) {
+	if got := payloadReadAuditItems(nil); len(got) != 0 {
+		t.Fatalf("payloadReadAuditItems(nil) = %+v, want empty", got)
+	}
+	projectID := "aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+	items := payloadReadAuditItems([]reports.JSONLExportPayloadRef{
+		{RequestID: "req-1", ProjectID: &projectID},
+		{RequestID: "req-2", ProjectID: nil},
+	})
+	if len(items) != 2 {
+		t.Fatalf("len(items) = %d, want 2", len(items))
+	}
+	if items[0].Action != "request.payload.read" || items[0].Resource != "request" || items[0].ID != "req-1" || items[0].Outcome != "success" || items[0].ProjectID == nil || *items[0].ProjectID != projectID {
+		t.Fatalf("items[0] = %+v", items[0])
+	}
+	if items[1].Action != "request.payload.read" || items[1].Resource != "request" || items[1].ID != "req-2" || items[1].Outcome != "success" || items[1].ProjectID != nil {
+		t.Fatalf("items[1] = %+v", items[1])
+	}
+}

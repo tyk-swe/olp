@@ -1342,7 +1342,7 @@
     "/api/v1/requests/export.jsonl": {
       "get": {
         "summary": "Export requests as JSONL",
-        "description": "Download the filtered request history as newline-delimited JSON in eval_record or openai_messages format. At most 10000 records and 32MiB; larger exports answer 422.",
+        "description": "Download the filtered request history as newline-delimited JSON in eval_record or openai_messages format. Retained payload fields require read_payloads in addition to usage and record request.payload.read audit events; callers with usage alone receive metadata-only rows with payload_available set to false. At most 10000 records and 32MiB; larger exports answer 422.",
         "tags": [
           "requests"
         ],

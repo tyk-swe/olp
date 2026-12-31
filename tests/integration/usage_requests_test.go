@@ -5,15 +5,19 @@ package integration_test
 import (
 	"encoding/csv"
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
 	"github.com/tyk-swe/olp/internal/usage/reports"
+	reportsadmin "github.com/tyk-swe/olp/internal/usage/reports/admin"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -265,9 +269,12 @@ func TestSessionTagsAndFeedbackExport(t *testing.T) {
 	}
 
 	filters.FeedbackMin = new(2.0)
-	data, err := reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord)
+	exported, err := reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(exported.PayloadReads) != 1 || exported.PayloadReads[0].RequestID != firstID || exported.PayloadReads[0].ProjectID == nil || *exported.PayloadReads[0].ProjectID != f.projectID {
+		t.Fatalf("PayloadReads = %+v, want [%s/%s]", exported.PayloadReads, firstID, f.projectID)
 	}
 	var row struct {
 		RequestID string `json:"request_id"`
@@ -276,8 +283,12 @@ func TestSessionTagsAndFeedbackExport(t *testing.T) {
 			Entries []reports.FeedbackEntry `json:"entries"`
 		} `json:"feedback"`
 	}
-	if err := json.Unmarshal(data, &row); err != nil || row.RequestID != firstID || row.Output != "redacted refund approved" || len(row.Feedback.Entries) != 1 || row.Feedback.Entries[0].Value != 2.5 {
-		t.Fatalf("filtered export = %q, %v", data, err)
+	if err := json.Unmarshal(exported.Data, &row); err != nil || row.RequestID != firstID || row.Output != "redacted refund approved" || len(row.Feedback.Entries) != 1 || row.Feedback.Entries[0].Value != 2.5 {
+		t.Fatalf("filtered export = %q, %v", exported.Data, err)
+	}
+	metaOnly, err := reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord, false)
+	if err != nil || len(metaOnly.PayloadReads) != 0 || !strings.Contains(string(metaOnly.Data), `"payload_available":false`) || strings.Contains(string(metaOnly.Data), "redacted") {
+		t.Fatalf("metadata-only export = (%s, %+v, %v)", metaOnly.Data, metaOnly.PayloadReads, err)
 	}
 	mustExec(t, pool, `UPDATE olp.request_captured_payloads SET expires_at = now() - interval '1 second' WHERE request_id=$1`, firstID)
 	expiredDetail, err := reports.GetRequest(ctx, pool, firstID)
@@ -294,9 +305,9 @@ func TestSessionTagsAndFeedbackExport(t *testing.T) {
 	if err != nil || len(expiredSearch) != 0 {
 		t.Fatalf("ListRequests search returned expired payload: %+v, %v", expiredSearch, err)
 	}
-	data, err = reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord)
-	if err != nil || !strings.Contains(string(data), `"payload_available":false`) || strings.Contains(string(data), "redacted") {
-		t.Fatalf("expired capture in export: %s, %v", data, err)
+	expiredExport, err := reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord, true)
+	if err != nil || len(expiredExport.PayloadReads) != 0 || !strings.Contains(string(expiredExport.Data), `"payload_available":false`) || strings.Contains(string(expiredExport.Data), "redacted") {
+		t.Fatalf("expired capture in export: %s, %+v, %v", expiredExport.Data, expiredExport.PayloadReads, err)
 	}
 }
 
@@ -360,5 +371,135 @@ func TestRetainedGuardrailAndFeedbackAnalytics(t *testing.T) {
 	empty, err := reports.ReadGuardrailAnalytics(ctx, pool, g, reports.GranularityHour, now)
 	if err != nil || len(empty.Items) != 0 || empty.Summary.DecisionCount != 0 {
 		t.Fatalf("empty scope = %+v, %v", empty, err)
+	}
+}
+
+func TestRequestJSONLExportPayloadGatingAndAudit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+
+	const canary = "PAYLOAD_CANARY_12345"
+	withPayload := f.event(f.attempt(1))
+	withoutPayload := f.event(f.attempt(1))
+	for _, ev := range []*usage.Event{withPayload, withoutPayload} {
+		rec, err := usage.NewAccountingEvent(ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ingest.PersistEvent(ctx, pool, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustExec(t, pool, `INSERT INTO olp.request_captured_payloads (request_id,input,output,tool_calls,byte_size,expires_at)
+		VALUES ($1,$2::jsonb,$3,$4::jsonb,128,now()+interval '5 minutes')`,
+		withPayload.RequestID,
+		`{"messages":[{"role":"user","content":"prompt `+canary+`"}]}`,
+		"assistant "+canary,
+		`[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{}"}}]`,
+	)
+
+	viewerID := uuid.NewString()
+	developerID := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.users (id,email,display_name,role,etag) VALUES ($1::uuid,$1::text||'@example.com','Viewer','viewer',$1::uuid)`, viewerID)
+	mustExec(t, pool, `INSERT INTO olp.users (id,email,display_name,role,etag) VALUES ($1::uuid,$1::text||'@example.com','Developer','developer',$1::uuid)`, developerID)
+
+	baseClient := managementHTTP(t, pool, func(mux *http.ServeMux, s *access.Server, _ managementSecurity) {
+		(&reportsadmin.API{Access: s}).Register(mux)
+	})
+	ownerClient := baseClient.as(t, f.ownerID)
+	developerClient := baseClient.as(t, developerID)
+	viewerClient := baseClient.as(t, viewerID)
+
+	identityClient := identityHTTP(t, pool, f.ownerID)
+	createToken := func(name string, scopes []string) *managementClient {
+		t.Helper()
+		body := string(encoded(t, map[string]any{
+			"name":       name,
+			"scopes":     scopes,
+			"expires_at": time.Now().Add(time.Hour),
+		}))
+		created := expectStatus(t, "create "+name, identityClient.call(t, http.MethodPost, "/api/v1/management-tokens", "", body), http.StatusCreated)
+		var tok struct{ Secret string }
+		if err := json.Unmarshal(created.body, &tok); err != nil || tok.Secret == "" {
+			t.Fatalf("create %s: invalid token response %q: %v", name, created.body, err)
+		}
+		return &managementClient{server: baseClient.server, bearer: tok.Secret}
+	}
+	usageOnlyToken := createToken("usage-only-token", []string{"usage"})
+	payloadToken := createToken("usage-and-payloads-token", []string{"usage", "read_payloads"})
+
+	auditCount := func() int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM olp.audit WHERE action='request.payload.read' AND resource_id=$1 AND project_id=$2`,
+			withPayload.RequestID, f.projectID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	// Callers without read_payloads: 403 on payload read and search, metadata-only 200 on JSONL export with zero audits.
+	for _, tc := range []struct {
+		name   string
+		client *managementClient
+	}{
+		{"viewer session", viewerClient},
+		{"usage-only token", usageOnlyToken},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			expectStatus(t, "payload endpoint", tc.client.call(t, http.MethodGet, "/api/v1/requests/"+withPayload.RequestID+"/payload", "", ""), http.StatusForbidden)
+			expectStatus(t, "search jsonl", tc.client.call(t, http.MethodGet, "/api/v1/requests/export.jsonl?search="+canary, "", ""), http.StatusForbidden)
+			for _, format := range []string{"eval_record", "openai_messages"} {
+				res := expectStatus(t, "export "+format, tc.client.call(t, http.MethodGet, "/api/v1/requests/export.jsonl?has_payload=true&format="+format, "", ""), http.StatusOK)
+				body := string(res.body)
+				if strings.Contains(body, canary) {
+					t.Fatalf("%s format=%s leaked payload canary: %s", tc.name, format, body)
+				}
+				if !strings.Contains(body, withPayload.RequestID) || !strings.Contains(body, `"payload_available":false`) {
+					t.Fatalf("%s format=%s expected metadata row with payload_available:false, got: %s", tc.name, format, body)
+				}
+				if format == "openai_messages" && !strings.Contains(body, `"messages":[]`) {
+					t.Fatalf("%s format=openai_messages expected empty messages, got: %s", tc.name, body)
+				}
+			}
+			if got := auditCount(); got != 0 {
+				t.Fatalf("%s unexpectedly recorded %d request.payload.read audits", tc.name, got)
+			}
+		})
+	}
+
+	// Callers with read_payloads receive retained payloads and record request.payload.read audits.
+	expectedAudits := 0
+	for _, tc := range []struct {
+		name   string
+		client *managementClient
+	}{
+		{"developer session", developerClient},
+		{"owner session", ownerClient},
+		{"usage+read_payloads token", payloadToken},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, format := range []string{"eval_record", "openai_messages"} {
+				res := expectStatus(t, "export "+format, tc.client.call(t, http.MethodGet, "/api/v1/requests/export.jsonl?has_payload=true&format="+format, "", ""), http.StatusOK)
+				body := string(res.body)
+				if !strings.Contains(body, `"payload_available":true`) || !strings.Contains(body, canary) {
+					t.Fatalf("%s format=%s expected retained payload with canary, got: %s", tc.name, format, body)
+				}
+				expectedAudits++
+				if got := auditCount(); got != expectedAudits {
+					t.Fatalf("%s format=%s audit count = %d, want %d", tc.name, format, got, expectedAudits)
+				}
+			}
+			// Exporting only requests without retained payloads must not add a spurious audit row.
+			noPayloadRes := expectStatus(t, "export has_payload=false", tc.client.call(t, http.MethodGet, "/api/v1/requests/export.jsonl?has_payload=false&format=eval_record", "", ""), http.StatusOK)
+			if !strings.Contains(string(noPayloadRes.body), withoutPayload.RequestID) || strings.Contains(string(noPayloadRes.body), canary) {
+				t.Fatalf("%s has_payload=false unexpected body: %s", tc.name, noPayloadRes.body)
+			}
+			if got := auditCount(); got != expectedAudits {
+				t.Fatalf("%s has_payload=false added spurious audit: got %d, want %d", tc.name, got, expectedAudits)
+			}
+		})
 	}
 }

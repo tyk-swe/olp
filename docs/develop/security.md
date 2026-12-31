@@ -367,10 +367,12 @@ lists allow unredacted delivery. Configured redactors fail closed.
 A policy can separately opt in to storing redacted payloads in PostgreSQL
 for up to 30 days. Individual reads through
 `GET /api/v1/requests/{request_id}/payload` require `read_payloads` and record
-`request.payload.read` on success. Full-text search also requires
-`read_payloads` in addition to `usage`. Review both permissions before
-enabling local retention. JSONL exports can include retained content for
-callers with `usage` alone within their project scope.
+`request.payload.read` on success. Full-text search and retained payload fields
+in `GET /api/v1/requests/export.jsonl` also require `read_payloads` in addition
+to `usage`, and exporting retained payloads records `request.payload.read` audit
+events. Callers with `usage` alone receive metadata-only JSONL rows with
+`payload_available` set to `false`. Review `read_payloads` access before
+enabling local retention.
 Capture excludes payloads from Valkey, logs and spans.
 
 Provider authentication may reach cloud metadata endpoints to obtain workload

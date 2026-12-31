@@ -8,7 +8,7 @@
 </script>
 
 <BrandingHead />
-<a class="skip-link" href="#setup-content">Skip to setup</a>
+<a class="skip-link" href="#setup-content">Skip to content</a>
 <div class="setup-shell">
   <main id="setup-content" tabindex="-1">
     <BrandLink />
