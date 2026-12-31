@@ -109,21 +109,19 @@ func (a *codeAttempt) recover(ctx context.Context, response *http.Response, rout
 }
 
 func (a *codeAttempt) refreshed(ctx context.Context, adapter codeadapter.Vendor) bool {
-	refreshCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	refreshCtx, cancel := context.WithTimeout(ctx, refreshWaitTimeout)
 	defer cancel()
-	ticker := time.NewTicker(200 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		auth, err := a.forwarder.authorizer.AuthorizeCode(refreshCtx, a.config, a.permit.Account, code.Dispatch{Adapter: adapter.Adapter, Protocol: a.endpoint.Protocol, ClientPath: a.endpoint.ClientPath})
-		if err == nil && auth.CredentialID == a.auth.CredentialID && auth.GrantGeneration > a.auth.GrantGeneration && adapter.ValidateAuthorization(a.endpoint, auth, a.permit.Pin.Principal) == nil {
-			return true
-		}
-		select {
-		case <-refreshCtx.Done():
-			return false
-		case <-ticker.C:
-		}
+	dispatch := code.Dispatch{Adapter: adapter.Adapter, Protocol: a.endpoint.Protocol, ClientPath: a.endpoint.ClientPath}
+	auth, ok := a.forwarder.refresh.wait(refreshCtx, refreshKey{
+		credentialID:       a.auth.CredentialID,
+		rejectedGeneration: a.auth.GrantGeneration,
+	}, func(pollCtx context.Context) (code.Authorization, error) {
+		return a.forwarder.authorizer.AuthorizeCode(pollCtx, a.config, a.permit.Account, dispatch)
+	})
+	if !ok {
+		return false
 	}
+	return adapter.ValidateAuthorization(a.endpoint, auth, a.permit.Pin.Principal) == nil
 }
 
 func recoveryOrdinal(previous *sessions.Recovery) int {
