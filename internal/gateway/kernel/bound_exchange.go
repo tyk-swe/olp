@@ -10,6 +10,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/transport"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
@@ -104,7 +105,7 @@ func parseUpstreamRejection(resp *http.Response, cfg connectors.Config, x *Run, 
 	failure := &AttemptFailure{Status: status, upstream: redacted}
 	class := state.rejected(status, failure.upstream)
 	failure.class = class
-	if class == classRateLimit || (class == ClassUpstreamServer && status == http.StatusServiceUnavailable) {
+	if class == classRateLimit || (class == ClassUpstreamServer && (status == http.StatusServiceUnavailable || status == fault.StatusOverloaded)) {
 		failure.retryAfter = upstream.RetryAfter(resp.Header.Get("Retry-After"), now())
 	}
 	return class, failure

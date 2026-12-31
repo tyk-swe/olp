@@ -22,6 +22,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
@@ -524,6 +525,18 @@ func TestRouteRetryRulesAndFallbackErrors(t *testing.T) {
 		"an unavailable provider is retried without opting in to its wait": {
 			retry: serverRetry, refusals: [2]int64{1, 0}, refusal: http.StatusServiceUnavailable, retryAfter: "60", deadline: 400,
 			status: http.StatusOK, calls: [2]int64{2, 0}, retries: []int{0, 1},
+		},
+		"an overloaded 529 provider asking for a wait past the deadline is skipped": {
+			retry: serverRetryWithHint, refusals: [2]int64{1, 0}, refusal: fault.StatusOverloaded, retryAfter: "60", deadline: 400,
+			status: http.StatusOK, calls: [2]int64{1, 1}, retries: []int{0, 0},
+		},
+		"an overloaded 529 provider is retried without opting in to its wait": {
+			retry: serverRetry, refusals: [2]int64{1, 0}, refusal: fault.StatusOverloaded, retryAfter: "60", deadline: 400,
+			status: http.StatusOK, calls: [2]int64{2, 0}, retries: []int{0, 1},
+		},
+		"every provider overloaded 529 projects to 503 on openai": {
+			refusals: [2]int64{always, always}, refusal: fault.StatusOverloaded, retryAfter: "15",
+			status: http.StatusServiceUnavailable, code: "upstream_overloaded", calls: [2]int64{1, 1}, retries: []int{0, 0},
 		},
 		"another server error does not set the retry wait": {
 			retry: serverRetryWithHint, refusals: [2]int64{1, 0}, refusal: http.StatusInternalServerError, retryAfter: "60", deadline: 400,

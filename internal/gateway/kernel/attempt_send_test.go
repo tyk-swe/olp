@@ -283,6 +283,17 @@ func TestUnaryExchangeRejectedConnectorParsing(t *testing.T) {
 			wantRetryAfter: 12 * time.Second,
 		},
 		{
+			name:           "anthropic 529 parses Retry-After",
+			cfg:            connectors.Config{Kind: connectors.KindAnthropic},
+			status:         fault.StatusOverloaded,
+			headers:        http.Header{"Retry-After": {"14"}},
+			body:           `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded unary-secret-token"}}`,
+			wantStatus:     fault.StatusOverloaded,
+			wantClass:      ClassUpstreamServer,
+			wantCode:       "",
+			wantRetryAfter: 14 * time.Second,
+		},
+		{
 			name:           "sagemaker 424 unwraps 429 and Retry-After",
 			cfg:            connectors.Config{Kind: connectors.KindSageMaker},
 			status:         http.StatusFailedDependency,
@@ -822,6 +833,36 @@ func TestUpstreamErrorUnifiesAttemptFailureFault(t *testing.T) {
 		fault.WriteSurfaceError(rec, got, "bedrock")
 		if rec.Header().Get("Retry-After") != "12" || rec.Header().Get("X-Amzn-Errortype") != "ServiceUnavailableException" {
 			t.Fatalf("WriteSurfaceError(503) headers = %v", rec.Header())
+		}
+	})
+
+	t.Run("529 overload parses Retry-After and preserves status, code, and RetryAfter across Fault and UpstreamError", func(t *testing.T) {
+		t.Parallel()
+		now := time.Unix(1_700_000_000, 0).UTC()
+		resp := &http.Response{
+			StatusCode: fault.StatusOverloaded,
+			Header:     http.Header{"Retry-After": {"14"}},
+			Body:       io.NopCloser(strings.NewReader(`{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`)),
+		}
+		class, failure := parseUpstreamRejection(resp, connectors.Config{Kind: connectors.KindAnthropic}, &Run{}, &attemptState{classifier: upstream.Classifier{}}, func() time.Time { return now })
+		if class != ClassUpstreamServer || failure.Status != fault.StatusOverloaded || failure.retryAfter != 14*time.Second {
+			t.Fatalf("parseUpstreamRejection(529) = class=%q failure=%+v, want upstream_server status=529 retryAfter=14s", class, failure)
+		}
+
+		direct := failure.Fault()
+		if direct.Status != fault.StatusOverloaded || direct.Code != "upstream_overloaded" || direct.RetryAfter != 14*time.Second {
+			t.Fatalf("Fault(529) = %+v, want 529 upstream_overloaded RetryAfter=14s", direct)
+		}
+
+		got := UpstreamError(failure)
+		if got.Status != fault.StatusOverloaded || got.Code != "upstream_overloaded" || got.RetryAfter != 14*time.Second {
+			t.Fatalf("UpstreamError(529) = %+v, want 529 upstream_overloaded RetryAfter=14s", got)
+		}
+
+		rec := httptest.NewRecorder()
+		fault.WriteSurfaceError(rec, got, "anthropic")
+		if rec.Code != fault.StatusOverloaded || rec.Header().Get("Retry-After") != "14" || !strings.Contains(rec.Body.String(), `"overloaded_error"`) {
+			t.Fatalf("WriteSurfaceError(anthropic) = %d headers=%v body=%s", rec.Code, rec.Header(), rec.Body.String())
 		}
 	})
 

@@ -233,10 +233,11 @@ func (s *Inference) serveUnary(w http.ResponseWriter, r *http.Request, x *Run) (
 			e = &copy
 		}
 		// A cancelled client has no status to receive and nothing to read.
+		surface := x.Identity.clientSurface()
 		if e.Status > 0 {
-			x.WriteSurfaceError(w, e, x.Identity.clientSurface())
+			x.WriteSurfaceError(w, e, surface)
 		}
-		return &Outcome{Err: e, Cancelled: e.Status == 0}, e.Status
+		return &Outcome{Err: e, Cancelled: e.Status == 0}, e.SurfaceStatus(surface)
 	}
 	var e *fault.Error
 	x.Plan.preferences, x.lineage.priority, e = routingControls(r, x.Caller.authority.Policy)
