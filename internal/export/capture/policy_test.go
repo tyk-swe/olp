@@ -88,7 +88,7 @@ func TestSettingsValidateBoundaries(t *testing.T) {
 	}
 }
 
-func TestSettingsMatchesSelectors(t *testing.T) {
+func TestActiveMatchesSelectors(t *testing.T) {
 	t.Parallel()
 	s := Settings{
 		ProjectID: new("proj-a"),
@@ -96,24 +96,35 @@ func TestSettingsMatchesSelectors(t *testing.T) {
 		KeyIDs:    []string{"key-1", "key-2"},
 		EndUsers:  []string{"user-1"},
 	}
-	if !s.matches("proj-a", "route-a", "key-2", "user-1") {
+	p := active{
+		Policy:  Policy{Settings: s},
+		keySet:  selectorSet(s.KeyIDs),
+		userSet: selectorSet(s.EndUsers),
+	}
+	if !p.matches("proj-a", "route-a", "key-2", "user-1") {
 		t.Fatal("exact match rejected")
 	}
-	if s.matches("proj-b", "route-a", "key-1", "user-1") {
+	if p.matches("proj-b", "route-a", "key-1", "user-1") {
 		t.Error("mismatched project accepted")
 	}
-	if s.matches("proj-a", "route-b", "key-1", "user-1") {
+	if p.matches("proj-a", "route-b", "key-1", "user-1") {
 		t.Error("mismatched route accepted")
 	}
-	if s.matches("proj-a", "route-a", "key-3", "user-1") {
+	if p.matches("proj-a", "route-a", "key-3", "user-1") {
 		t.Error("unlisted key accepted")
 	}
-	if s.matches("proj-a", "route-a", "key-1", "user-2") {
+	if p.matches("proj-a", "route-a", "key-1", "user-2") {
 		t.Error("unlisted end user accepted")
 	}
-	wildcard := Settings{ProjectID: new("proj-a")}
+	wildcard := active{
+		Policy: Policy{Settings: Settings{ProjectID: new("proj-a")}},
+	}
 	if !wildcard.matches("proj-a", "any-route", "any-key", "any-user") {
 		t.Error("unrestricted selectors did not match")
+	}
+	unscoped := active{}
+	if !unscoped.matches("any-proj", "any-route", "any-key", "any-user") {
+		t.Error("unscoped wildcard did not match")
 	}
 }
 
