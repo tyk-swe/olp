@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"sync"
-	"sync/atomic"
 
 	"github.com/tyk-swe/olp/internal/agents/runs"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
@@ -17,7 +15,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/mcp"
+	"github.com/tyk-swe/olp/internal/platform/panics"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
+	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
@@ -475,29 +475,50 @@ func (run *Run) executeReadOnlyBatch(ctx context.Context, batch []preparedToolCa
 		}
 		return nil
 	})
-	batchCtx, cancelBatch := context.WithCancel(monitorCtx)
-	defer cancelBatch()
+	// A sibling failure only stops queued calls. Cancelling a dispatched call
+	// would record it as outcome_unknown, which holds budget until reconciled.
+	// Revocation and client cancellation still abort everything via monitorCtx.
+	pendingCtx, stopPending := context.WithCancel(monitorCtx)
+	defer stopPending()
 
 	tools := run.engine.Tools
 	release := run.request.Release
 	runID := run.id
 
 	results := make([]json.RawMessage, len(batch))
+	servers := serverSlots(batch)
+	slots := make(chan struct{}, maxConcurrentReadOnlyTools)
 	errs := make([]error, len(batch))
-	var siblingCancelled atomic.Bool
-
-	slots := make(chan struct{}, min(maxConcurrentReadOnlyTools, len(batch)))
 	var pending sync.WaitGroup
 	for i, item := range batch {
+		server := servers[item.tool.Definition.ServerID]
 		pending.Go(func() {
+			fail := func(err error) {
+				errs[i] = err
+				stopPending()
+			}
+			// The server slot comes first so a saturated server holds no batch slot.
+			select {
+			case server <- struct{}{}:
+				defer func() { <-server }()
+			case <-pendingCtx.Done():
+				errs[i] = monitorCtx.Err()
+				return
+			}
 			select {
 			case slots <- struct{}{}:
 				defer func() { <-slots }()
-			case <-batchCtx.Done():
-				errs[i] = batchCtx.Err()
+			case <-pendingCtx.Done():
+				errs[i] = monitorCtx.Err()
 				return
 			}
-			result, callErr := tools.Call(batchCtx, mcp.WorkflowCall{
+			if pendingCtx.Err() != nil {
+				errs[i] = monitorCtx.Err()
+				return
+			}
+			// Deferred last so a panic stops queued calls before the slots free up.
+			defer panics.Recover(run.engine.Log, "workflow tool call", fail)
+			result, callErr := tools.Call(monitorCtx, mcp.WorkflowCall{
 				Authority: toolAuthority,
 				Release:   release,
 				Tool:      item.tool,
@@ -508,18 +529,13 @@ func (run *Run) executeReadOnlyBatch(ctx context.Context, batch []preparedToolCa
 				Approval:  item.approval,
 			})
 			if callErr != nil {
-				errs[i] = callErr
-				if monitorCtx.Err() == nil {
-					siblingCancelled.Store(true)
-				}
-				cancelBatch()
+				fail(callErr)
 				return
 			}
 			results[i] = result
 		})
 	}
 	pending.Wait()
-	cancelBatch()
 	authorityErr := finish()
 
 	run.ordinal += len(batch)
@@ -527,8 +543,10 @@ func (run *Run) executeReadOnlyBatch(ctx context.Context, batch []preparedToolCa
 	if authorityErr != nil {
 		return nil, authorityErr
 	}
-	if firstErr := firstBatchError(errs, siblingCancelled.Load()); firstErr != nil {
-		return nil, toolError(firstErr)
+	for _, err := range errs {
+		if err != nil {
+			return nil, toolError(err)
+		}
 	}
 	for i, item := range batch {
 		if run.responseMCP {
@@ -544,18 +562,17 @@ func (run *Run) executeReadOnlyBatch(ctx context.Context, batch []preparedToolCa
 	return results, nil
 }
 
-func firstBatchError(errs []error, siblingCancelled bool) error {
-	if siblingCancelled {
-		for _, err := range errs {
-			if err != nil && !errors.Is(err, context.Canceled) {
-				return err
-			}
+// serverSlots bounds each server's in-flight calls by its concurrency limits, so
+// a batch cannot trip the limiter on calls that would succeed one at a time.
+func serverSlots(batch []preparedToolCall) map[string]chan struct{} {
+	slots := make(map[string]chan struct{}, 1)
+	for _, item := range batch {
+		definition := item.tool.Definition
+		effective := routing.EffectiveToolLimits(0, definition.MaxConcurrency, 0, definition.PerKeyMaxConcurrency)
+		limit := int(min(effective.MaxConcurrency, effective.PerKeyMaxConcurrency, maxConcurrentReadOnlyTools))
+		if current, ok := slots[definition.ServerID]; !ok || limit < cap(current) {
+			slots[definition.ServerID] = make(chan struct{}, limit)
 		}
 	}
-	for _, err := range errs {
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	return slots
 }

@@ -424,7 +424,7 @@ func TestMixedReadOnlyAndWriteBarriers(t *testing.T) {
 func TestParallelReadOnlyFailureAndAuthorityRevocation(t *testing.T) {
 	t.Parallel()
 
-	t.Run("tool_error_cancels_siblings_and_returns_lowest_index", func(t *testing.T) {
+	t.Run("tool_error_drains_dispatched_siblings_and_returns_lowest_index", func(t *testing.T) {
 		t.Parallel()
 
 		tools := []Tool{
@@ -442,7 +442,8 @@ func TestParallelReadOnlyFailureAndAuthorityRevocation(t *testing.T) {
 
 		var started atomic.Int32
 		allStarted := make(chan struct{})
-		var siblingCanceled atomic.Int32
+		var siblingCompleted atomic.Int32
+		failed := make(chan struct{})
 
 		h := &parallelHarness{
 			tools: tools,
@@ -453,15 +454,19 @@ func TestParallelReadOnlyFailureAndAuthorityRevocation(t *testing.T) {
 				<-allStarted
 
 				switch call.Tool.Definition.Alias {
-				case "r0", "r2":
-					<-ctx.Done()
-					siblingCanceled.Add(1)
-					return nil, ctx.Err()
 				case "r1":
+					<-failed
 					return nil, &mcp.WorkflowError{Status: 502, Code: "upstream_error", Message: "err-1"}
 				case "r3":
+					defer close(failed)
 					return nil, &mcp.WorkflowError{Status: 502, Code: "upstream_error", Message: "err-3"}
-				default:
+				}
+				<-failed
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(20 * time.Millisecond):
+					siblingCompleted.Add(1)
 					return json.RawMessage(`"ok"`), nil
 				}
 			},
@@ -475,8 +480,8 @@ func TestParallelReadOnlyFailureAndAuthorityRevocation(t *testing.T) {
 		if failure.Code != "upstream_error" || failure.Message != "err-1" {
 			t.Fatalf("got error %+v, want lowest-index tool error err-1", failure)
 		}
-		if siblingCanceled.Load() != 2 {
-			t.Fatalf("expected 2 in-flight siblings to observe cancellation, got %d", siblingCanceled.Load())
+		if siblingCompleted.Load() != 2 {
+			t.Fatalf("expected 2 dispatched siblings to complete, got %d", siblingCompleted.Load())
 		}
 	})
 
@@ -649,6 +654,32 @@ func TestParallelReadOnlyConcurrencyRegressionAndCap(t *testing.T) {
 		}
 		if got := int(peak.Load()); got <= 1 || got > maxConcurrentReadOnlyTools {
 			t.Fatalf("peak concurrency = %d, want in (1, %d]", got, maxConcurrentReadOnlyTools)
+		}
+	})
+	t.Run("server_concurrency_limit_is_respected", func(t *testing.T) {
+		t.Parallel()
+		tools := []Tool{
+			{ToolsetID: "ts-a", Definition: routing.MCPToolsetTool{Alias: "lookup", Classification: "read_only", ServerID: "s", PerKeyMaxConcurrency: 1}},
+		}
+		calls := make([]wire.ToolCall, 4)
+		for i := range calls {
+			calls[i] = wire.ToolCall{ID: fmt.Sprintf("c%d", i), Name: "lookup", Arguments: `{}`}
+		}
+		var current atomic.Int32
+		h := &parallelHarness{
+			tools: tools,
+			callFn: func(_ context.Context, _ mcp.WorkflowCall) (json.RawMessage, error) {
+				defer current.Add(-1)
+				if current.Add(1) > 1 {
+					return nil, &mcp.WorkflowError{Status: 429, Code: "tool_rate_limited", Message: "limited"}
+				}
+				time.Sleep(5 * time.Millisecond)
+				return json.RawMessage(`"ok"`), nil
+			},
+		}
+		run := h.newRun(t, wire.Chat, chatRequest, limits.WorkflowBounds{}, false)
+		if _, failure := run.continueTools(t.Context(), chatCompletionForCalls(calls), 0); failure != nil {
+			t.Fatalf("continueTools failed: %v", failure)
 		}
 	})
 }
