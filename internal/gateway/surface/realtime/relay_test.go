@@ -299,3 +299,104 @@ func TestRealtimeStrictNormalCloseAfterCancelledTurnWithoutUsage(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 }
+
+func TestRealtimeStrictNormalCloseAfterRejectedResponseCreate(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name        string
+		clientFrame string
+		errorFrame  string
+	}{
+		{
+			name:        "named response.create",
+			clientFrame: `{"type":"response.create","event_id":"evt_reject_1"}`,
+			errorFrame:  `{"type":"error","error":{"code":"conversation_already_has_active_response","event_id":"evt_reject_1"}}`,
+		},
+		{
+			name:        "unnamed response.create",
+			clientFrame: `{"type":"response.create"}`,
+			errorFrame:  `{"type":"error","error":{"code":"invalid_request_error"}}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+
+			upstream := newFakeUpstreamPeer()
+			type relayOutcome struct {
+				res relayResult
+				err error
+			}
+			outcomeCh := make(chan relayOutcome, 1)
+			s := surface{kernel: Dependencies{
+				Entry: &kernel.Admission{Now: time.Now},
+				Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+			}}
+			x := newStrictRealtimeRun("")
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				client, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					t.Errorf("accept WebSocket: %v", err)
+					return
+				}
+				defer func() { _ = client.CloseNow() }()
+				res, err := s.relayRealtime(ctx, x, nil, client, upstream, "tok", "key")
+				outcomeCh <- relayOutcome{res: res, err: err}
+			}))
+			defer server.Close()
+
+			client, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = client.CloseNow() }()
+
+			if err := client.Write(ctx, websocket.MessageText, []byte(tc.clientFrame)); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-upstream.writes:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+
+			upstream.reads <- readEvent{
+				kind: websocket.MessageText,
+				data: []byte(tc.errorFrame),
+			}
+			upstream.reads <- readEvent{err: websocket.CloseError{Code: websocket.StatusNormalClosure}}
+
+			if _, _, err := client.Read(ctx); err != nil {
+				t.Fatalf("client read error frame: %v", err)
+			}
+
+			_, _, err = client.Read(ctx)
+			var ce websocket.CloseError
+			if !errors.As(err, &ce) {
+				t.Fatalf("client read err = %v, want CloseError", err)
+			}
+			if ce.Code != websocket.StatusNormalClosure {
+				t.Fatalf("client close code = %d, want %d", ce.Code, websocket.StatusNormalClosure)
+			}
+
+			select {
+			case outcome := <-outcomeCh:
+				if outcome.err != nil {
+					t.Fatalf("relay err = %v, want nil", outcome.err)
+				}
+				if !outcome.res.complete {
+					t.Fatal("relay result complete = false, want true")
+				}
+				if outcome.res.usage != nil {
+					t.Fatalf("relay result usage = %+v, want nil", outcome.res.usage)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		})
+	}
+}

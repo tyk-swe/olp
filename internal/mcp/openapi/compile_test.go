@@ -656,3 +656,230 @@ func TestCompileParameterizedRequestMediaTypes(t *testing.T) {
 		})
 	}
 }
+
+func TestBodyFlatteningRestrictions(t *testing.T) {
+	const specTemplate = `{
+		"openapi": "3.1.0",
+		"info": {"title": "Body Flattening", "version": "1.0.0"},
+		"servers": [{"url": "https://api.example.com"}],
+		"paths": {
+			"/items": {
+				"post": {
+					"operationId": "submit_item",
+					"parameters": %s,
+					"requestBody": {
+						"required": true,
+						"content": {
+							"application/json": {
+								"schema": %s
+							}
+						}
+					},
+					"responses": {"200": {"description": "OK"}}
+				}
+			}
+		}
+	}`
+
+	tests := []struct {
+		name             string
+		paramsJSON       string
+		schemaJSON       string
+		wantBodyIsRoot   bool
+		wantBodyProperty string
+		validArgs        []string
+		invalidArgs      []string
+	}{
+		{
+			name:             "simple object with omitted additionalProperties flattens",
+			paramsJSON:       `[]`,
+			schemaJSON:       `{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}`,
+			wantBodyIsRoot:   true,
+			wantBodyProperty: "",
+			validArgs:        []string{`{"name":"widget"}`},
+			invalidArgs:      []string{`{"name":"widget","extra":"nope"}`, `{}`},
+		},
+		{
+			name:             "simple object with explicit additionalProperties false flattens",
+			paramsJSON:       `[]`,
+			schemaJSON:       `{"type":"object","additionalProperties":false,"required":["name"],"properties":{"name":{"type":"string"}}}`,
+			wantBodyIsRoot:   true,
+			wantBodyProperty: "",
+			validArgs:        []string{`{"name":"widget"}`},
+			invalidArgs:      []string{`{"name":"widget","extra":"nope"}`},
+		},
+		{
+			name:             "additionalProperties true nests under body",
+			paramsJSON:       `[]`,
+			schemaJSON:       `{"type":"object","additionalProperties":true,"required":["name"],"properties":{"name":{"type":"string"}}}`,
+			wantBodyIsRoot:   false,
+			wantBodyProperty: "body",
+			validArgs: []string{
+				`{"body":{"name":"widget"}}`,
+				`{"body":{"name":"widget","custom_key":123,"nested":{"a":true}}}`,
+			},
+			invalidArgs: []string{
+				`{"name":"widget"}`,
+				`{"body":{"name":"widget"},"unknown_param":true}`,
+			},
+		},
+		{
+			name:             "typed additionalProperties nests under body and validates dynamic values",
+			paramsJSON:       `[]`,
+			schemaJSON:       `{"type":"object","additionalProperties":{"type":"string"},"required":["name"],"properties":{"name":{"type":"string"}}}`,
+			wantBodyIsRoot:   false,
+			wantBodyProperty: "body",
+			validArgs: []string{
+				`{"body":{"name":"widget","env":"prod","team":"core"}}`,
+			},
+			invalidArgs: []string{
+				`{"body":{"name":"widget","count":42}}`,
+				`{"body":{"name":"widget"},"typo":"x"}`,
+			},
+		},
+		{
+			name:             "body parameter collision nests under request_body",
+			paramsJSON:       `[{"name":"body","in":"query","schema":{"type":"string"}}]`,
+			schemaJSON:       `{"type":"object","additionalProperties":true,"properties":{"name":{"type":"string"}}}`,
+			wantBodyIsRoot:   false,
+			wantBodyProperty: "request_body",
+			validArgs: []string{
+				`{"body":"qval","request_body":{"name":"widget","extra":1}}`,
+			},
+			invalidArgs: []string{
+				`{"body":"qval"}`,
+				`{"body":"qval","request_body":{"name":"widget"},"extra_root":1}`,
+			},
+		},
+		{
+			name:       "oneOf nests under body and enforces branch rules",
+			paramsJSON: `[]`,
+			schemaJSON: `{
+				"type": "object",
+				"properties": {"kind": {"type": "string"}},
+				"oneOf": [
+					{"required": ["email"], "properties": {"email": {"type": "string"}}},
+					{"required": ["phone"], "properties": {"phone": {"type": "string"}}}
+				]
+			}`,
+			wantBodyIsRoot:   false,
+			wantBodyProperty: "body",
+			validArgs: []string{
+				`{"body":{"kind":"contact","email":"a@example.com"}}`,
+				`{"body":{"kind":"contact","phone":"+15550100"}}`,
+			},
+			invalidArgs: []string{
+				`{"body":{"kind":"contact"}}`,
+				`{"body":{"kind":"contact","email":"a@example.com","phone":"+15550100"}}`,
+			},
+		},
+		{
+			name:       "anyOf nests under body and enforces branch rules",
+			paramsJSON: `[]`,
+			schemaJSON: `{
+				"type": "object",
+				"properties": {"tag": {"type": "string"}},
+				"anyOf": [
+					{"required": ["min"], "properties": {"min": {"type": "integer"}}},
+					{"required": ["max"], "properties": {"max": {"type": "integer"}}}
+				]
+			}`,
+			wantBodyIsRoot:   false,
+			wantBodyProperty: "body",
+			validArgs: []string{
+				`{"body":{"tag":"range","min":1}}`,
+				`{"body":{"tag":"range","min":1,"max":10}}`,
+			},
+			invalidArgs: []string{
+				`{"body":{"tag":"range"}}`,
+				`{"body":{"tag":"range","min":"not-an-int"}}`,
+			},
+		},
+		{
+			name:       "allOf nests under body and enforces all subschemas",
+			paramsJSON: `[]`,
+			schemaJSON: `{
+				"type": "object",
+				"properties": {"id": {"type": "string"}},
+				"allOf": [
+					{"required": ["id"]},
+					{"required": ["region"], "properties": {"region": {"type": "string", "minLength": 2}}}
+				]
+			}`,
+			wantBodyIsRoot:   false,
+			wantBodyProperty: "body",
+			validArgs: []string{
+				`{"body":{"id":"item-1","region":"us"}}`,
+			},
+			invalidArgs: []string{
+				`{"body":{"id":"item-1"}}`,
+				`{"body":{"id":"item-1","region":"u"}}`,
+			},
+		},
+		{
+			name:       "enum nests under body and enforces allowed objects",
+			paramsJSON: `[]`,
+			schemaJSON: `{
+				"type": "object",
+				"properties": {"mode": {"type": "string"}},
+				"enum": [{"mode": "fast"}, {"mode": "safe"}]
+			}`,
+			wantBodyIsRoot:   false,
+			wantBodyProperty: "body",
+			validArgs: []string{
+				`{"body":{"mode":"fast"}}`,
+				`{"body":{"mode":"safe"}}`,
+			},
+			invalidArgs: []string{
+				`{"body":{"mode":"other"}}`,
+			},
+		},
+		{
+			name:       "const nests under body and enforces exact object",
+			paramsJSON: `[]`,
+			schemaJSON: `{
+				"type": "object",
+				"properties": {"version": {"type": "integer"}},
+				"const": {"version": 2}
+			}`,
+			wantBodyIsRoot:   false,
+			wantBodyProperty: "body",
+			validArgs: []string{
+				`{"body":{"version":2}}`,
+			},
+			invalidArgs: []string{
+				`{"body":{"version":1}}`,
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := fmt.Sprintf(specTemplate, tc.paramsJSON, tc.schemaJSON)
+			compiled, err := CompileBytes([]byte(spec), permissivePolicy(), Options{})
+			if err != nil {
+				t.Fatalf("CompileBytes failed: %v", err)
+			}
+			if len(compiled.Binding.Operations) != 1 {
+				t.Fatalf("got %d operations, want 1", len(compiled.Binding.Operations))
+			}
+			op := compiled.Binding.Operations[0]
+			if op.BodyIsRoot != tc.wantBodyIsRoot {
+				t.Fatalf("BodyIsRoot = %v, want %v (schema: %s)", op.BodyIsRoot, tc.wantBodyIsRoot, op.InputSchema)
+			}
+			if op.BodyProperty != tc.wantBodyProperty {
+				t.Fatalf("BodyProperty = %q, want %q (schema: %s)", op.BodyProperty, tc.wantBodyProperty, op.InputSchema)
+			}
+			for _, raw := range tc.validArgs {
+				if err := routing.ValidateToolArguments(op.InputSchema, json.RawMessage(raw)); err != nil {
+					t.Errorf("valid args %s rejected: %v (schema: %s)", raw, err, op.InputSchema)
+				}
+			}
+			for _, raw := range tc.invalidArgs {
+				if err := routing.ValidateToolArguments(op.InputSchema, json.RawMessage(raw)); err == nil {
+					t.Errorf("invalid args %s accepted (schema: %s)", raw, op.InputSchema)
+				}
+			}
+		})
+	}
+}

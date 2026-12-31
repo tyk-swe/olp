@@ -16,14 +16,45 @@ const maxPending = 128
 const maxFrameBytes = 1 << 20
 
 type Tracker struct {
-	requested int
+	pending   []string
 	active    map[string]struct{}
 	anonymous bool
 	unknown   bool
 }
 
 func (s *Tracker) Pending() bool {
-	return s.requested > 0 || len(s.active) > 0 || s.anonymous || s.unknown
+	return len(s.pending) > 0 || len(s.active) > 0 || s.anonymous || s.unknown
+}
+
+func (s *Tracker) removePendingAt(i int) {
+	copy(s.pending[i:], s.pending[i+1:])
+	s.pending[len(s.pending)-1] = ""
+	s.pending = s.pending[:len(s.pending)-1]
+}
+
+func (s *Tracker) popPending() {
+	if len(s.pending) == 0 {
+		return
+	}
+	s.removePendingAt(0)
+}
+
+func (s *Tracker) clearPendingByError(errBody *errorBody) {
+	if errBody != nil && errBody.EventID != "" {
+		for i, id := range s.pending {
+			if id == errBody.EventID {
+				s.removePendingAt(i)
+				return
+			}
+		}
+		return
+	}
+	for i, id := range s.pending {
+		if id == "" {
+			s.removePendingAt(i)
+			return
+		}
+	}
 }
 
 func (s *Tracker) Untrackable() { s.unknown = true }
@@ -70,11 +101,15 @@ func (s *Tracker) ClientFrame(typ websocket.MessageType, data []byte) {
 	// audio buffer never creates one, so a manual turn sends both and the
 	// provider answers once.
 	if eventType == "response.create" {
-		if s.requested == maxPending {
+		eventID, validID := stringField(root, "event_id")
+		if !validID || len(eventID) > 512 || len(s.pending) >= maxPending {
 			s.unknown = true
-		} else {
-			s.requested++
+			return
 		}
+		if eventID != "" {
+			eventID = strings.Clone(eventID)
+		}
+		s.pending = append(s.pending, eventID)
 	}
 }
 
@@ -104,9 +139,7 @@ func (s *Tracker) ProviderFrame(typ websocket.MessageType, data []byte, strict b
 	}
 	switch event.Type {
 	case "response.created":
-		if s.requested > 0 {
-			s.requested--
-		}
+		s.popPending()
 		s.add(id, strict)
 	case "response.done":
 		if s.anonymous && len(s.active) > 0 {
@@ -117,25 +150,27 @@ func (s *Tracker) ProviderFrame(typ websocket.MessageType, data []byte, strict b
 		if id != "" {
 			if _, found := s.active[id]; found {
 				delete(s.active, id)
-			} else if s.requested > 0 {
-				s.requested--
+			} else if len(s.pending) > 0 {
+				s.popPending()
 			} else if len(s.active) > 0 {
 				s.unknown = true
 			}
 		} else if len(s.active) > 0 {
 			s.unknown = true
-		} else if s.requested > 0 {
-			s.requested--
+		} else if len(s.pending) > 0 {
+			s.popPending()
 		}
 		// Some native response fragments do not identify their response.
 		// A terminal response closes that observation, while an unparseable or
 		// unmatched event remains uncertain for the rest of the session.
 		s.anonymous = false
+	case "error":
+		s.clearPendingByError(event.Error)
 	default:
 		if strings.HasPrefix(event.Type, "response.") {
 			if id != "" {
-				if _, found := s.active[id]; !found && s.requested > 0 {
-					s.requested--
+				if _, found := s.active[id]; !found && len(s.pending) > 0 {
+					s.popPending()
 				}
 				s.add(id, strict)
 			} else {
