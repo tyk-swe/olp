@@ -471,46 +471,6 @@ func TestRequestPageQueriesUseSetBasedCTEs(t *testing.T) {
 		}
 	})
 
-	t.Run("ListRequests feedback range filters scan request_feedback once via feedback_agg", func(t *testing.T) {
-		rec := &recordingQueryer{}
-		minScore, maxScore := 1.0, 5.0
-		if _, _, err := ListRequests(t.Context(), rec, RequestFilters{
-			Projects:    AllProjects(),
-			FeedbackMin: &minScore,
-			FeedbackMax: &maxScore,
-		}, nil, 50); err != nil {
-			t.Fatalf("ListRequests: %v", err)
-		}
-		sql := rec.queries[0]
-		if !strings.Contains(sql, "WITH feedback_agg AS (") || !strings.Contains(sql, "matched_requests AS MATERIALIZED") {
-			t.Errorf("expected feedback_agg + matched_requests CTEs:\n%s", sql)
-		}
-		if got := strings.Count(sql, "olp.request_feedback"); got != 1 {
-			t.Errorf("expected 1 reference to olp.request_feedback, got %d:\n%s", got, sql)
-		}
-		if strings.Contains(sql, "LEFT JOIN LATERAL") || strings.Contains(sql, "feedback_totals") {
-			t.Errorf("unexpected lateral or duplicate feedback_totals CTE:\n%s", sql)
-		}
-	})
-
-	t.Run("ListRequests has_feedback=false scans request_feedback once via feedback_agg", func(t *testing.T) {
-		rec := &recordingQueryer{}
-		no := false
-		if _, _, err := ListRequests(t.Context(), rec, RequestFilters{
-			Projects:    AllProjects(),
-			HasFeedback: &no,
-		}, nil, 50); err != nil {
-			t.Fatalf("ListRequests: %v", err)
-		}
-		sql := rec.queries[0]
-		if got := strings.Count(sql, "olp.request_feedback"); got != 1 {
-			t.Errorf("expected 1 reference to olp.request_feedback, got %d:\n%s", got, sql)
-		}
-		if !strings.Contains(sql, "AND fb.request_id IS NULL") {
-			t.Errorf("expected anti-join predicate on feedback_agg:\n%s", sql)
-		}
-	})
-
 	t.Run("ReadRequestExport computes container_sessions via set-based CTE without lateral join", func(t *testing.T) {
 		rec := &recordingQueryer{}
 		if _, err := ReadRequestExport(t.Context(), rec, RequestFilters{Projects: AllProjects()}); err != nil {

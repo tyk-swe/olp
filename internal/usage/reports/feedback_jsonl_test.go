@@ -488,22 +488,4 @@ func TestReadRequestJSONLExportQueryStructureByFormat(t *testing.T) {
 			t.Errorf("openai_messages SQL referenced olp.request_feedback %d times, want 1:\n%s", got, sql)
 		}
 	})
-
-	t.Run("feedback-filtered eval_record scans request_feedback once", func(t *testing.T) {
-		rec := &recordingQueryer{}
-		minScore := 0.5
-		if _, err := ReadRequestJSONLExport(t.Context(), rec, RequestFilters{
-			Projects:    AllProjects(),
-			FeedbackMin: &minScore,
-		}, JSONLFormatEvalRecord, true); err != nil {
-			t.Fatalf("ReadRequestJSONLExport feedback-filtered: %v", err)
-		}
-		sql := rec.queries[0]
-		if got := strings.Count(sql, "olp.request_feedback"); got != 1 {
-			t.Errorf("feedback-filtered eval_record referenced olp.request_feedback %d times, want 1:\n%s", got, sql)
-		}
-		if !strings.Contains(sql, "WITH feedback_agg AS (") || !strings.Contains(sql, "jsonb_agg(jsonb_build_object(") {
-			t.Errorf("expected single feedback_agg with jsonb_agg:\n%s", sql)
-		}
-	})
 }

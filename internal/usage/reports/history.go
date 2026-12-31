@@ -297,64 +297,14 @@ type requestPageQueryOptions struct {
 	includeCapturedPayload   bool
 }
 
-func (f RequestFilters) hasFeedbackFilter() bool {
-	return f.HasFeedback != nil || f.FeedbackMin != nil || f.FeedbackMax != nil
-}
-
 // buildRequestPageQuery builds a single page-scoped CTE statement for request
 // listing and CSV/JSONL exports. Matched requests are filtered, ordered, and
 // limited first so usage, feedback, and attempt-model aggregations run once per
 // matched set rather than via per-row lateral or correlated subqueries.
 func buildRequestPageQuery(f RequestFilters, opts requestPageQueryOptions) filterQuery {
 	var query filterQuery
-	hasFeedbackFilter := f.hasFeedbackFilter()
-	excludeFeedback := f.HasFeedback != nil && !*f.HasFeedback
-
-	if hasFeedbackFilter {
-		query.push("WITH feedback_agg AS (SELECT rf.request_id, rf.request_started_at")
-		if !excludeFeedback {
-			query.push(", COUNT(*)::bigint AS feedback_count, " + requestFeedbackScoreExpr + " AS feedback_score")
-			if opts.includeFeedbackEntries {
-				query.push(", " + requestFeedbackEntriesAggExpr + " AS feedback_entries")
-			}
-		}
-		query.push(" FROM olp.request_feedback rf WHERE true")
-		if f.RequestID != nil {
-			query.push(" AND rf.request_id = " + query.bind(*f.RequestID) + "::uuid")
-		}
-		if f.StartedAfter != nil {
-			query.pushBind(" AND rf.request_started_at >= ", *f.StartedAfter)
-		}
-		if f.StartedBefore != nil {
-			query.pushBind(" AND rf.request_started_at < ", *f.StartedBefore)
-		}
-		query.push(" GROUP BY rf.request_id, rf.request_started_at), matched_requests AS MATERIALIZED (SELECT " + matchedRequestSelectColumns)
-		if excludeFeedback {
-			query.push(", 0::bigint AS feedback_count, NULL::double precision AS feedback_score")
-			if opts.includeFeedbackEntries {
-				query.push(", '[]'::jsonb AS feedback_entries")
-			}
-			query.push(" FROM olp.requests r LEFT JOIN feedback_agg fb ON fb.request_id = r.id AND fb.request_started_at = r.started_at WHERE true")
-			f.pushWithoutFeedback(&query)
-			query.push(" AND fb.request_id IS NULL")
-		} else {
-			query.push(", fb.feedback_count, fb.feedback_score")
-			if opts.includeFeedbackEntries {
-				query.push(", COALESCE(fb.feedback_entries, '[]'::jsonb) AS feedback_entries")
-			}
-			query.push(" FROM olp.requests r JOIN feedback_agg fb ON fb.request_id = r.id AND fb.request_started_at = r.started_at WHERE true")
-			f.pushWithoutFeedback(&query)
-			if f.FeedbackMin != nil {
-				query.pushBind(" AND fb.feedback_score >= ", *f.FeedbackMin)
-			}
-			if f.FeedbackMax != nil {
-				query.pushBind(" AND fb.feedback_score <= ", *f.FeedbackMax)
-			}
-		}
-	} else {
-		query.push("WITH matched_requests AS MATERIALIZED (SELECT " + matchedRequestSelectColumns + " FROM olp.requests r WHERE true")
-		f.pushWithoutFeedback(&query)
-	}
+	query.push("WITH matched_requests AS MATERIALIZED (SELECT " + matchedRequestSelectColumns + " FROM olp.requests r WHERE true")
+	f.push(&query)
 
 	if opts.cursor != nil {
 		query.push(" AND (r.started_at, r.id) < (" + query.bind(opts.cursor.At) + ", " + query.bind(opts.cursor.ID) + ")")
@@ -392,20 +342,18 @@ func buildRequestPageQuery(f RequestFilters, opts requestPageQueryOptions) filte
     )`)
 	}
 
-	if !hasFeedbackFilter {
-		query.push(`, feedback_totals AS MATERIALIZED (
+	query.push(`, feedback_totals AS MATERIALIZED (
       SELECT rf.request_id, rf.request_started_at,
              COUNT(*)::bigint AS feedback_count,
              ` + requestFeedbackScoreExpr + ` AS feedback_score`)
-		if opts.includeFeedbackEntries {
-			query.push(`, ` + requestFeedbackEntriesAggExpr + ` AS feedback_entries`)
-		}
-		query.push(`
+	if opts.includeFeedbackEntries {
+		query.push(`, ` + requestFeedbackEntriesAggExpr + ` AS feedback_entries`)
+	}
+	query.push(`
         FROM olp.request_feedback rf
         JOIN matched_requests m ON rf.request_id = m.id AND rf.request_started_at = m.started_at
        GROUP BY rf.request_id, rf.request_started_at
     )`)
-	}
 
 	if opts.includeAttemptModel {
 		query.push(`, attempt_models AS MATERIALIZED (
@@ -417,12 +365,7 @@ func buildRequestPageQuery(f RequestFilters, opts requestPageQueryOptions) filte
     )`)
 	}
 
-	query.push(" SELECT " + requestPageSelectColumns)
-	if hasFeedbackFilter {
-		query.push(", r.feedback_count, r.feedback_score")
-	} else {
-		query.push(", COALESCE(fb.feedback_count, 0), fb.feedback_score")
-	}
+	query.push(" SELECT " + requestPageSelectColumns + ", COALESCE(fb.feedback_count, 0), fb.feedback_score")
 	if opts.includeContainerSessions {
 		query.push(", u.container_sessions")
 	}
@@ -430,21 +373,15 @@ func buildRequestPageQuery(f RequestFilters, opts requestPageQueryOptions) filte
 		query.push(", am.upstream_model")
 	}
 	if opts.includeFeedbackEntries {
-		if hasFeedbackFilter {
-			query.push(", r.feedback_entries")
-		} else {
-			query.push(", COALESCE(fb.feedback_entries, '[]'::jsonb)")
-		}
+		query.push(", COALESCE(fb.feedback_entries, '[]'::jsonb)")
 	}
 	if opts.includeCapturedPayload {
 		query.push(", (SELECT k.project_id::text FROM olp.api_keys k WHERE k.id = r.api_key_id)" +
 			", (cp.request_id IS NOT NULL), cp.input, cp.output, cp.tool_calls")
 	}
 
-	query.push(" FROM matched_requests r LEFT JOIN usage_totals u ON u.request_id = r.id AND u.request_started_at = r.started_at")
-	if !hasFeedbackFilter {
-		query.push(" LEFT JOIN feedback_totals fb ON fb.request_id = r.id AND fb.request_started_at = r.started_at")
-	}
+	query.push(" FROM matched_requests r LEFT JOIN usage_totals u ON u.request_id = r.id AND u.request_started_at = r.started_at" +
+		" LEFT JOIN feedback_totals fb ON fb.request_id = r.id AND fb.request_started_at = r.started_at")
 	if opts.includeAttemptModel {
 		query.push(" LEFT JOIN attempt_models am ON am.request_id = r.id AND am.request_started_at = r.started_at")
 	}
@@ -528,26 +465,6 @@ func ListRequests(ctx context.Context, q database.Queryer, f RequestFilters, cur
 // push appends the explorer's filters. Provider and model are attempt
 // properties, so they are matched against retained attempts, not expiring usage facts.
 func (f RequestFilters) push(q *filterQuery) {
-	f.pushWithoutFeedback(q)
-	if f.HasFeedback != nil {
-		if *f.HasFeedback {
-			q.push(" AND EXISTS (SELECT 1 FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)")
-		} else {
-			q.push(" AND NOT EXISTS (SELECT 1 FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)")
-		}
-	}
-	if f.FeedbackMin != nil || f.FeedbackMax != nil {
-		scoreExpr := "(SELECT CASE WHEN SUM(filter_fb.weight) > 0 THEN SUM(filter_fb.value * filter_fb.weight) / SUM(filter_fb.weight) ELSE AVG(filter_fb.value) END FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)"
-		if f.FeedbackMin != nil {
-			q.pushBind(" AND "+scoreExpr+" >= ", *f.FeedbackMin)
-		}
-		if f.FeedbackMax != nil {
-			q.pushBind(" AND "+scoreExpr+" <= ", *f.FeedbackMax)
-		}
-	}
-}
-
-func (f RequestFilters) pushWithoutFeedback(q *filterQuery) {
 	if !f.Projects.all {
 		q.push(" AND r.api_key_id IN (SELECT id FROM olp.api_keys WHERE project_id = ANY(" + q.bind(f.Projects.ids) + "::uuid[]))")
 	}
@@ -612,6 +529,22 @@ func (f RequestFilters) pushWithoutFeedback(q *filterQuery) {
 	}
 	if f.StartedBefore != nil {
 		q.pushBind(" AND r.started_at < ", *f.StartedBefore)
+	}
+	if f.HasFeedback != nil {
+		if *f.HasFeedback {
+			q.push(" AND EXISTS (SELECT 1 FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)")
+		} else {
+			q.push(" AND NOT EXISTS (SELECT 1 FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)")
+		}
+	}
+	if f.FeedbackMin != nil || f.FeedbackMax != nil {
+		scoreExpr := "(SELECT CASE WHEN SUM(filter_fb.weight) > 0 THEN SUM(filter_fb.value * filter_fb.weight) / SUM(filter_fb.weight) ELSE AVG(filter_fb.value) END FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)"
+		if f.FeedbackMin != nil {
+			q.pushBind(" AND "+scoreExpr+" >= ", *f.FeedbackMin)
+		}
+		if f.FeedbackMax != nil {
+			q.pushBind(" AND "+scoreExpr+" <= ", *f.FeedbackMax)
+		}
 	}
 	if f.Search != nil {
 		q.push(" AND EXISTS (SELECT 1 FROM olp.request_captured_payloads filter_cp WHERE filter_cp.request_id = r.id AND filter_cp.expires_at > now() AND filter_cp.search_vector @@ websearch_to_tsquery('english', " + q.bind(*f.Search) + "))")
