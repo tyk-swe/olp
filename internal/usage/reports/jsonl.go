@@ -67,43 +67,18 @@ type JSONLExportResult struct {
 	PayloadReads []JSONLExportPayloadRef
 }
 
-const requestJSONLExportBaseSelect = `SELECT ` + requestListSelectColumns + `,
- u.container_sessions,
- (SELECT a.upstream_model FROM olp.attempts a WHERE a.request_id = r.id AND a.request_started_at = r.started_at ORDER BY a.committed DESC, a.ordinal DESC LIMIT 1),
- COALESCE((SELECT jsonb_agg(jsonb_build_object(
-    'id', fb_e.id::text,
-    'request_id', fb_e.request_id::text,
-    'trace_id', encode(fb_e.trace_id, 'hex'),
-    'value', fb_e.value,
-    'weight', fb_e.weight,
-    'source', fb_e.source,
-    'metadata', fb_e.metadata,
-    'created_by', fb_e.created_by::text,
-    'created_at', fb_e.created_at
-  ) ORDER BY fb_e.created_at DESC, fb_e.id DESC)
-  FROM olp.request_feedback fb_e
-  WHERE fb_e.request_id = r.id AND fb_e.request_started_at = r.started_at), '[]'::jsonb)`
-
-const requestJSONLExportMetadataColumns = requestJSONLExportBaseSelect + requestContainerUsageJoin
-
-const requestJSONLExportPayloadColumns = requestJSONLExportBaseSelect + `,
- (SELECT k.project_id::text FROM olp.api_keys k WHERE k.id = r.api_key_id),
- (cp.request_id IS NOT NULL), cp.input, cp.output, cp.tool_calls` + requestContainerUsageJoin + `
- LEFT JOIN olp.request_captured_payloads cp ON cp.request_id = r.id AND cp.expires_at > now()`
-
 // ReadRequestJSONLExport encodes each request as it is read so the byte limit
 // applies before retaining thousands of potentially large payloads in memory.
 // When includePayloads is false, locally retained payloads are not joined or
 // emitted and every row reports payload_available as false.
 func ReadRequestJSONLExport(ctx context.Context, q database.Queryer, filters RequestFilters, format JSONLFormat, includePayloads bool) (JSONLExportResult, error) {
-	var query filterQuery
-	if includePayloads {
-		query.push(requestJSONLExportPayloadColumns + " WHERE true")
-	} else {
-		query.push(requestJSONLExportMetadataColumns + " WHERE true")
-	}
-	filters.push(&query)
-	query.push(" ORDER BY r.started_at DESC, r.id DESC LIMIT 10001")
+	includeFeedbackEntries := format != JSONLFormatOpenAIMessages
+	query := buildRequestPageQuery(filters, requestPageQueryOptions{
+		limit:                  10001,
+		includeAttemptModel:    true,
+		includeFeedbackEntries: includeFeedbackEntries,
+		includeCapturedPayload: includePayloads,
+	})
 	rows, err := q.Query(ctx, query.sql(), query.args...)
 	if err != nil {
 		return JSONLExportResult{}, err
@@ -117,7 +92,10 @@ func ReadRequestJSONLExport(ctx context.Context, q database.Queryer, filters Req
 		var projectID *string
 		var inputRaw []byte
 		var toolCallsRaw []byte
-		targets := append(item.RequestExportRow.scanTargets(), &item.Model, &feedbackRaw)
+		targets := append(item.RequestListItem.scanTargets(), &item.Model)
+		if includeFeedbackEntries {
+			targets = append(targets, &feedbackRaw)
+		}
 		if includePayloads {
 			targets = append(targets, &projectID, &item.PayloadAvailable, &inputRaw, &item.Output, &toolCallsRaw)
 		}
@@ -125,18 +103,20 @@ func ReadRequestJSONLExport(ctx context.Context, q database.Queryer, filters Req
 			return JSONLExportResult{}, err
 		}
 		item.normalize()
-		if len(feedbackRaw) > 0 {
-			if err := json.Unmarshal(feedbackRaw, &item.FeedbackEntries); err != nil {
-				return JSONLExportResult{}, err
-			}
-			for i := range item.FeedbackEntries {
-				item.FeedbackEntries[i].CreatedAt = item.FeedbackEntries[i].CreatedAt.UTC()
-				if len(item.FeedbackEntries[i].Metadata) == 0 {
-					item.FeedbackEntries[i].Metadata = json.RawMessage(`{}`)
+		if includeFeedbackEntries {
+			if len(feedbackRaw) > 0 {
+				if err := json.Unmarshal(feedbackRaw, &item.FeedbackEntries); err != nil {
+					return JSONLExportResult{}, err
 				}
+				for i := range item.FeedbackEntries {
+					item.FeedbackEntries[i].CreatedAt = item.FeedbackEntries[i].CreatedAt.UTC()
+					if len(item.FeedbackEntries[i].Metadata) == 0 {
+						item.FeedbackEntries[i].Metadata = json.RawMessage(`{}`)
+					}
+				}
+			} else {
+				item.FeedbackEntries = []FeedbackEntry{}
 			}
-		} else {
-			item.FeedbackEntries = []FeedbackEntry{}
 		}
 		if includePayloads {
 			if len(inputRaw) > 0 {

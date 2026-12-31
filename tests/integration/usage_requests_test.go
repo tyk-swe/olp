@@ -503,3 +503,224 @@ func TestRequestJSONLExportPayloadGatingAndAudit(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestPageCTEsZeroFactsMultiAttemptAndFeedbackFilters(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+
+	// Verify migration 0030 created the composite index on olp.attempts.
+	var indexDef string
+	if err := pool.QueryRow(ctx, `SELECT indexdef FROM pg_indexes WHERE schemaname = 'olp' AND tablename = 'attempts' AND indexname = 'attempts_request_committed_ordinal_idx'`).Scan(&indexDef); err != nil {
+		t.Fatalf("missing attempts_request_committed_ordinal_idx: %v", err)
+	}
+	if !strings.Contains(indexDef, "(request_id, request_started_at, committed DESC, ordinal DESC)") {
+		t.Fatalf("unexpected attempts_request_committed_ordinal_idx definition: %s", indexDef)
+	}
+
+	baseTime := f.observedAt.UTC().Truncate(time.Second)
+
+	// Request 1 (oldest): zero usage facts, no feedback.
+	zeroFactsID := "11111111-1111-7111-8111-111111111101"
+	zeroFactsAt := baseTime.Add(-30 * time.Second)
+	mustExec(t, pool, `INSERT INTO olp.requests (id, runtime_generation_id, api_key_id, route_slug, operation, surface, started_at, status_code, attempt_count, attribution, origin)
+		VALUES ($1::uuid, $2::uuid, $3::uuid, 'cte-route', 'generation', 'openai', $4, 503, 0, '{"session":"sess-zero"}'::jsonb, 'caller')`,
+		zeroFactsID, f.generationID, f.keyID, zeroFactsAt)
+
+	// Request 2 (middle): multiple attempts with failover (ordinal 1 uncommitted, ordinal 2 committed)
+	// and container sessions across both attempts, plus weighted feedback (4*1 + (-2)*0.5) / 1.5 = 2.0.
+	multiAt := baseTime.Add(-20 * time.Second)
+	att1 := f.attempt(1)
+	att1.UpstreamModel = "gpt-4o-mini-fallback"
+	att1.Committed = false
+	att1.StartedAt, att1.CompletedAt = multiAt, multiAt
+	att1.Usage.ContainerSessions = map[string]int64{"1g": 2}
+	att2 := f.attempt(2)
+	att2.UpstreamModel = "gpt-4o-committed"
+	att2.Committed = true
+	att2.StartedAt, att2.CompletedAt = multiAt, multiAt
+	att2.Usage.ContainerSessions = map[string]int64{"1g": 1, "2g": 3}
+	multiEv := f.event(att1, att2)
+	multiEv.RouteSlug = "cte-route"
+	multiEv.RequestStartedAt, multiEv.RequestCompletedAt, multiEv.ObservedAt = multiAt, multiAt, multiAt
+	multiEv.Attribution = map[string]string{"session": "sess-multi"}
+	multiRec, err := usage.NewAccountingEvent(multiEv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ingest.PersistEvent(ctx, pool, multiRec); err != nil {
+		t.Fatal(err)
+	}
+	multiTarget, err := reports.LookupRequestByID(ctx, pool, multiEv.RequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fb := range []reports.ValidatedFeedback{
+		{Value: 4, Weight: 1, Source: "eval", Metadata: json.RawMessage(`{"step":"first"}`)},
+		{Value: -2, Weight: 0.5, Source: "human", Metadata: json.RawMessage(`{"step":"second"}`)},
+	} {
+		if _, err := reports.InsertFeedback(ctx, pool, multiTarget, fb, &f.ownerID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Request 3 (newest): two uncommitted attempts (ordinal 1 vs ordinal 2 -> DISTINCT ON picks ordinal 2)
+	// and negative feedback (-5.0).
+	uncommittedAt := baseTime.Add(-10 * time.Second)
+	uAtt1 := f.attempt(1)
+	uAtt1.UpstreamModel = "model-ord-1"
+	uAtt1.Committed = false
+	uAtt1.StartedAt, uAtt1.CompletedAt = uncommittedAt, uncommittedAt
+	uAtt2 := f.attempt(2)
+	uAtt2.UpstreamModel = "model-ord-2"
+	uAtt2.Committed = false
+	uAtt2.StartedAt, uAtt2.CompletedAt = uncommittedAt, uncommittedAt
+	uncommittedEv := f.event(uAtt1, uAtt2)
+	uncommittedEv.RouteSlug = "cte-route"
+	uncommittedEv.RequestStartedAt, uncommittedEv.RequestCompletedAt, uncommittedEv.ObservedAt = uncommittedAt, uncommittedAt, uncommittedAt
+	uncommittedRec, err := usage.NewAccountingEvent(uncommittedEv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ingest.PersistEvent(ctx, pool, uncommittedRec); err != nil {
+		t.Fatal(err)
+	}
+	uncommittedTarget, err := reports.LookupRequestByID(ctx, pool, uncommittedEv.RequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reports.InsertFeedback(ctx, pool, uncommittedTarget, reports.ValidatedFeedback{
+		Value: -5, Weight: 1, Source: "eval", Metadata: json.RawMessage(`{}`),
+	}, &f.ownerID); err != nil {
+		t.Fatal(err)
+	}
+
+	baseFilters := reports.RequestFilters{
+		Projects: reports.OnlyProjects(f.projectID),
+		Route:    new("cte-route"),
+	}
+
+	// 1. Keyset pagination preserves newest-first ordering and NULL usage semantics for zero-fact rows.
+	page1, next, err := reports.ListRequests(ctx, pool, baseFilters, nil, 2)
+	if err != nil {
+		t.Fatalf("ListRequests page 1: %v", err)
+	}
+	if len(page1) != 2 || next == nil {
+		t.Fatalf("page 1 = len %d next=%v, want len 2 with cursor", len(page1), next)
+	}
+	if page1[0].ID != uncommittedEv.RequestID || page1[1].ID != multiEv.RequestID {
+		t.Fatalf("page 1 order = [%s, %s], want [%s, %s]", page1[0].ID, page1[1].ID, uncommittedEv.RequestID, multiEv.RequestID)
+	}
+	if page1[1].FeedbackCount != 2 || page1[1].FeedbackScore == nil || *page1[1].FeedbackScore != 2.0 {
+		t.Fatalf("weighted feedback on multi-attempt row = count:%d score:%v, want 2, 2.0", page1[1].FeedbackCount, page1[1].FeedbackScore)
+	}
+	curAt, curID, err := usage.DecodeCursor(*next)
+	if err != nil {
+		t.Fatalf("DecodeCursor: %v", err)
+	}
+	cur := usage.Cursor{At: curAt, ID: curID}
+	page2, next2, err := reports.ListRequests(ctx, pool, baseFilters, &cur, 2)
+	if err != nil {
+		t.Fatalf("ListRequests page 2: %v", err)
+	}
+	if len(page2) != 1 || next2 != nil || page2[0].ID != zeroFactsID {
+		t.Fatalf("page 2 = %+v next=%v, want single zero-facts row %s", page2, next2, zeroFactsID)
+	}
+	if page2[0].InputTokens != nil || page2[0].OutputTokens != nil || page2[0].EstimatedCost != nil || page2[0].Charge != nil || page2[0].Currency != nil || page2[0].Unpriced != nil || page2[0].UsageComplete != nil {
+		t.Fatalf("zero-fact request reported non-nil usage: %+v", page2[0])
+	}
+	if page2[0].FeedbackCount != 0 || page2[0].FeedbackScore != nil {
+		t.Fatalf("unrated request reported feedback: count=%d score=%v", page2[0].FeedbackCount, page2[0].FeedbackScore)
+	}
+
+	// 2. Feedback filters: has_feedback=false, has_feedback=true, and feedback_min/max range.
+	noFB := baseFilters
+	noFB.HasFeedback = new(false)
+	unratedRows, _, err := reports.ListRequests(ctx, pool, noFB, nil, 10)
+	if err != nil || len(unratedRows) != 1 || unratedRows[0].ID != zeroFactsID || unratedRows[0].FeedbackCount != 0 || unratedRows[0].FeedbackScore != nil {
+		t.Fatalf("has_feedback=false = (%+v, %v), want [%s]", unratedRows, err, zeroFactsID)
+	}
+
+	hasFB := baseFilters
+	hasFB.HasFeedback = new(true)
+	ratedRows, _, err := reports.ListRequests(ctx, pool, hasFB, nil, 10)
+	if err != nil || len(ratedRows) != 2 || ratedRows[0].ID != uncommittedEv.RequestID || ratedRows[1].ID != multiEv.RequestID {
+		t.Fatalf("has_feedback=true = (%+v, %v)", ratedRows, err)
+	}
+
+	rangeFB := baseFilters
+	rangeFB.FeedbackMin = new(1.5)
+	rangeFB.FeedbackMax = new(3.0)
+	rangeRows, _, err := reports.ListRequests(ctx, pool, rangeFB, nil, 10)
+	if err != nil || len(rangeRows) != 1 || rangeRows[0].ID != multiEv.RequestID || rangeRows[0].FeedbackCount != 2 || rangeRows[0].FeedbackScore == nil || *rangeRows[0].FeedbackScore != 2.0 {
+		t.Fatalf("feedback range [1.5, 3.0] = (%+v, %v), want [%s]", rangeRows, err, multiEv.RequestID)
+	}
+
+	// 3. CSV export sums container_sessions across multiple attempts and preserves NULL for zero-fact rows.
+	exportRows, err := reports.ReadRequestExport(ctx, pool, baseFilters)
+	if err != nil || len(exportRows) != 3 {
+		t.Fatalf("ReadRequestExport = (len %d, %v), want 3", len(exportRows), err)
+	}
+	if exportRows[1].ID != multiEv.RequestID || exportRows[1].ContainerSessions["1g"] != 3 || exportRows[1].ContainerSessions["2g"] != 3 {
+		t.Fatalf("multi-attempt container_sessions = %+v, want 1g:3, 2g:3", exportRows[1].ContainerSessions)
+	}
+	if exportRows[2].ID != zeroFactsID || exportRows[2].ContainerSessions != nil || exportRows[2].InputTokens != nil {
+		t.Fatalf("zero-fact export row = %+v, want nil usage and container_sessions", exportRows[2])
+	}
+
+	// 4. JSONL exports: eval_record and openai_messages pick committed/highest-ordinal upstream_model and respect feedback filters.
+	evalExport, err := reports.ReadRequestJSONLExport(ctx, pool, baseFilters, reports.JSONLFormatEvalRecord, true)
+	if err != nil {
+		t.Fatalf("ReadRequestJSONLExport eval_record: %v", err)
+	}
+	evalLines := strings.Split(strings.TrimSpace(string(evalExport.Data)), "\n")
+	if len(evalLines) != 3 {
+		t.Fatalf("eval_record lines = %d, want 3", len(evalLines))
+	}
+	var eval0, eval1, eval2 struct {
+		RequestID   string  `json:"request_id"`
+		Model       *string `json:"model"`
+		InputTokens *int64  `json:"input_tokens"`
+		Feedback    struct {
+			Count           int64                   `json:"count"`
+			WeightedAverage *float64                `json:"weighted_average"`
+			Entries         []reports.FeedbackEntry `json:"entries"`
+		} `json:"feedback"`
+	}
+	for i, dst := range []any{&eval0, &eval1, &eval2} {
+		if err := json.Unmarshal([]byte(evalLines[i]), dst); err != nil {
+			t.Fatalf("unmarshal eval line %d: %v", i, err)
+		}
+	}
+	if eval0.RequestID != uncommittedEv.RequestID || eval0.Model == nil || *eval0.Model != "model-ord-2" || len(eval0.Feedback.Entries) != 1 {
+		t.Fatalf("eval0 = %+v, want model-ord-2 with 1 feedback entry", eval0)
+	}
+	if eval1.RequestID != multiEv.RequestID || eval1.Model == nil || *eval1.Model != "gpt-4o-committed" || eval1.Feedback.Count != 2 || eval1.Feedback.WeightedAverage == nil || *eval1.Feedback.WeightedAverage != 2.0 || len(eval1.Feedback.Entries) != 2 {
+		t.Fatalf("eval1 = %+v, want gpt-4o-committed with 2 feedback entries avg 2.0", eval1)
+	}
+	if eval2.RequestID != zeroFactsID || eval2.Model != nil || eval2.InputTokens != nil || eval2.Feedback.Count != 0 || len(eval2.Feedback.Entries) != 0 {
+		t.Fatalf("eval2 = %+v, want nil model/tokens and empty feedback", eval2)
+	}
+
+	msgExport, err := reports.ReadRequestJSONLExport(ctx, pool, rangeFB, reports.JSONLFormatOpenAIMessages, true)
+	if err != nil {
+		t.Fatalf("ReadRequestJSONLExport openai_messages: %v", err)
+	}
+	msgLines := strings.Split(strings.TrimSpace(string(msgExport.Data)), "\n")
+	if len(msgLines) != 1 {
+		t.Fatalf("openai_messages filtered lines = %d, want 1", len(msgLines))
+	}
+	var msg0 struct {
+		RequestID     string   `json:"request_id"`
+		Model         *string  `json:"model"`
+		FeedbackCount int64    `json:"feedback_count"`
+		FeedbackScore *float64 `json:"feedback_score"`
+	}
+	if err := json.Unmarshal([]byte(msgLines[0]), &msg0); err != nil {
+		t.Fatalf("unmarshal msg0: %v", err)
+	}
+	if msg0.RequestID != multiEv.RequestID || msg0.Model == nil || *msg0.Model != "gpt-4o-committed" || msg0.FeedbackCount != 2 || msg0.FeedbackScore == nil || *msg0.FeedbackScore != 2.0 {
+		t.Fatalf("msg0 = %+v", msg0)
+	}
+}

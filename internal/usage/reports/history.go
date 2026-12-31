@@ -249,19 +249,211 @@ const requestContainerUsageJoin = `
     ) u ON true` + requestFeedbackAggregateJoin
 
 // requestListProjection omits r.attribution, r.guardrail_decisions, and the
-// nested container_sessions lateral aggregation for list views.
+// nested container_sessions lateral aggregation for trace request views.
 const requestListProjection = requestListSelectColumns + requestListUsageJoin
-
-// requestExportProjection omits r.guardrail_decisions and adds
-// u.container_sessions for CSV export.
-const requestExportProjection = requestListSelectColumns + `, u.container_sessions` + requestContainerUsageJoin
 
 // requestDetailProjection loads full attribution, guardrail_decisions, and
 // container_sessions for single-request detail inspection.
 const requestDetailProjection = requestListSelectColumns + `, r.attribution, r.guardrail_decisions, u.container_sessions` + requestContainerUsageJoin
 
 const requestListColumns = "SELECT " + requestListProjection
-const requestExportColumns = "SELECT " + requestExportProjection
+
+const matchedRequestSelectColumns = `r.id, r.trace_id, NULLIF(r.attribution->>'session', '') AS session_id, r.runtime_generation_id, r.api_key_id,
+        r.route_slug, r.operation, r.surface, r.started_at, r.completed_at,
+        r.status_code, r.error_class, r.total_latency_ms, r.first_byte_ms,
+        r.attempt_count, r.end_user_digest, r.origin, r.parent_request_id,
+        r.budget_boundary, r.payload_captured, r.evaluator_guardrail_id, r.cache_result`
+
+const requestPageSelectColumns = `r.id::text, encode(r.trace_id, 'hex'), r.session_id, r.runtime_generation_id::text, r.api_key_id::text,
+        r.route_slug, r.operation, r.surface, r.started_at, r.completed_at,
+        r.status_code::int, r.error_class, r.total_latency_ms::bigint, r.first_byte_ms::bigint,
+        r.attempt_count::int, u.input_tokens, u.output_tokens, u.cached_input_tokens,
+        u.cache_write_input_tokens, u.cache_write_5m_input_tokens, u.cache_write_1h_input_tokens,
+        u.audio_input_tokens, u.cached_audio_input_tokens, u.audio_output_tokens,
+        u.image_input_tokens, u.cached_image_input_tokens, u.image_output_tokens,
+        u.estimated_cost, u.charge, u.currency, u.unpriced, u.usage_complete, r.end_user_digest,
+        r.origin, r.parent_request_id::text, r.budget_boundary, r.payload_captured, r.evaluator_guardrail_id::text, r.cache_result, u.training_tokens, u.storage_byte_seconds, u.cache_token_seconds`
+
+const requestFeedbackScoreExpr = `CASE WHEN SUM(rf.weight) > 0 THEN SUM(rf.value * rf.weight) / SUM(rf.weight) ELSE AVG(rf.value) END`
+
+const requestFeedbackEntriesAggExpr = `jsonb_agg(jsonb_build_object(
+        'id', rf.id::text,
+        'request_id', rf.request_id::text,
+        'trace_id', encode(rf.trace_id, 'hex'),
+        'value', rf.value,
+        'weight', rf.weight,
+        'source', rf.source,
+        'metadata', rf.metadata,
+        'created_by', rf.created_by::text,
+        'created_at', rf.created_at
+      ) ORDER BY rf.created_at DESC, rf.id DESC)`
+
+type requestPageQueryOptions struct {
+	cursor                   *usage.Cursor
+	limit                    int64
+	includeContainerSessions bool
+	includeAttemptModel      bool
+	includeFeedbackEntries   bool
+	includeCapturedPayload   bool
+}
+
+func (f RequestFilters) hasFeedbackFilter() bool {
+	return f.HasFeedback != nil || f.FeedbackMin != nil || f.FeedbackMax != nil
+}
+
+// buildRequestPageQuery builds a single page-scoped CTE statement for request
+// listing and CSV/JSONL exports. Matched requests are filtered, ordered, and
+// limited first so usage, feedback, and attempt-model aggregations run once per
+// matched set rather than via per-row lateral or correlated subqueries.
+func buildRequestPageQuery(f RequestFilters, opts requestPageQueryOptions) filterQuery {
+	var query filterQuery
+	hasFeedbackFilter := f.hasFeedbackFilter()
+	excludeFeedback := f.HasFeedback != nil && !*f.HasFeedback
+
+	if hasFeedbackFilter {
+		query.push("WITH feedback_agg AS (SELECT rf.request_id, rf.request_started_at")
+		if !excludeFeedback {
+			query.push(", COUNT(*)::bigint AS feedback_count, " + requestFeedbackScoreExpr + " AS feedback_score")
+			if opts.includeFeedbackEntries {
+				query.push(", " + requestFeedbackEntriesAggExpr + " AS feedback_entries")
+			}
+		}
+		query.push(" FROM olp.request_feedback rf WHERE true")
+		if f.RequestID != nil {
+			query.push(" AND rf.request_id = " + query.bind(*f.RequestID) + "::uuid")
+		}
+		if f.StartedAfter != nil {
+			query.pushBind(" AND rf.request_started_at >= ", *f.StartedAfter)
+		}
+		if f.StartedBefore != nil {
+			query.pushBind(" AND rf.request_started_at < ", *f.StartedBefore)
+		}
+		query.push(" GROUP BY rf.request_id, rf.request_started_at), matched_requests AS MATERIALIZED (SELECT " + matchedRequestSelectColumns)
+		if excludeFeedback {
+			query.push(", 0::bigint AS feedback_count, NULL::double precision AS feedback_score")
+			if opts.includeFeedbackEntries {
+				query.push(", '[]'::jsonb AS feedback_entries")
+			}
+			query.push(" FROM olp.requests r LEFT JOIN feedback_agg fb ON fb.request_id = r.id AND fb.request_started_at = r.started_at WHERE true")
+			f.pushWithoutFeedback(&query)
+			query.push(" AND fb.request_id IS NULL")
+		} else {
+			query.push(", fb.feedback_count, fb.feedback_score")
+			if opts.includeFeedbackEntries {
+				query.push(", COALESCE(fb.feedback_entries, '[]'::jsonb) AS feedback_entries")
+			}
+			query.push(" FROM olp.requests r JOIN feedback_agg fb ON fb.request_id = r.id AND fb.request_started_at = r.started_at WHERE true")
+			f.pushWithoutFeedback(&query)
+			if f.FeedbackMin != nil {
+				query.pushBind(" AND fb.feedback_score >= ", *f.FeedbackMin)
+			}
+			if f.FeedbackMax != nil {
+				query.pushBind(" AND fb.feedback_score <= ", *f.FeedbackMax)
+			}
+		}
+	} else {
+		query.push("WITH matched_requests AS MATERIALIZED (SELECT " + matchedRequestSelectColumns + " FROM olp.requests r WHERE true")
+		f.pushWithoutFeedback(&query)
+	}
+
+	if opts.cursor != nil {
+		query.push(" AND (r.started_at, r.id) < (" + query.bind(opts.cursor.At) + ", " + query.bind(opts.cursor.ID) + ")")
+	}
+	query.push(" ORDER BY r.started_at DESC, r.id DESC LIMIT " + query.bind(opts.limit) + ")")
+
+	if opts.includeContainerSessions {
+		query.push(`, usage_totals AS MATERIALIZED (
+      SELECT totals.*, cs.container_sessions
+        FROM (
+          SELECT f.request_id, f.request_started_at, ` + requestUsageTotalsSelect + `
+            FROM olp.attempt_usage_facts f
+            JOIN matched_requests m ON f.request_id = m.id AND f.request_started_at = m.started_at
+           GROUP BY f.request_id, f.request_started_at
+        ) totals
+        LEFT JOIN (
+          SELECT request_id, request_started_at, jsonb_object_agg(tier, quantity) AS container_sessions
+            FROM (
+              SELECT f.request_id, f.request_started_at, e.key AS tier, SUM(e.value::bigint) AS quantity
+                FROM olp.attempt_usage_facts f
+                JOIN matched_requests m ON f.request_id = m.id AND f.request_started_at = m.started_at,
+                     jsonb_each_text(f.container_sessions) AS e
+               WHERE f.container_sessions IS NOT NULL AND f.container_sessions <> '{}'::jsonb
+               GROUP BY f.request_id, f.request_started_at, e.key
+            ) counts
+           GROUP BY request_id, request_started_at
+        ) cs ON cs.request_id = totals.request_id AND cs.request_started_at = totals.request_started_at
+    )`)
+	} else {
+		query.push(`, usage_totals AS MATERIALIZED (
+      SELECT f.request_id, f.request_started_at, ` + requestUsageTotalsSelect + `
+        FROM olp.attempt_usage_facts f
+        JOIN matched_requests m ON f.request_id = m.id AND f.request_started_at = m.started_at
+       GROUP BY f.request_id, f.request_started_at
+    )`)
+	}
+
+	if !hasFeedbackFilter {
+		query.push(`, feedback_totals AS MATERIALIZED (
+      SELECT rf.request_id, rf.request_started_at,
+             COUNT(*)::bigint AS feedback_count,
+             ` + requestFeedbackScoreExpr + ` AS feedback_score`)
+		if opts.includeFeedbackEntries {
+			query.push(`, ` + requestFeedbackEntriesAggExpr + ` AS feedback_entries`)
+		}
+		query.push(`
+        FROM olp.request_feedback rf
+        JOIN matched_requests m ON rf.request_id = m.id AND rf.request_started_at = m.started_at
+       GROUP BY rf.request_id, rf.request_started_at
+    )`)
+	}
+
+	if opts.includeAttemptModel {
+		query.push(`, attempt_models AS MATERIALIZED (
+      SELECT DISTINCT ON (a.request_id, a.request_started_at)
+             a.request_id, a.request_started_at, a.upstream_model
+        FROM olp.attempts a
+        JOIN matched_requests m ON a.request_id = m.id AND a.request_started_at = m.started_at
+       ORDER BY a.request_id, a.request_started_at, a.committed DESC, a.ordinal DESC
+    )`)
+	}
+
+	query.push(" SELECT " + requestPageSelectColumns)
+	if hasFeedbackFilter {
+		query.push(", r.feedback_count, r.feedback_score")
+	} else {
+		query.push(", COALESCE(fb.feedback_count, 0), fb.feedback_score")
+	}
+	if opts.includeContainerSessions {
+		query.push(", u.container_sessions")
+	}
+	if opts.includeAttemptModel {
+		query.push(", am.upstream_model")
+	}
+	if opts.includeFeedbackEntries {
+		if hasFeedbackFilter {
+			query.push(", r.feedback_entries")
+		} else {
+			query.push(", COALESCE(fb.feedback_entries, '[]'::jsonb)")
+		}
+	}
+	if opts.includeCapturedPayload {
+		query.push(", (SELECT k.project_id::text FROM olp.api_keys k WHERE k.id = r.api_key_id)" +
+			", (cp.request_id IS NOT NULL), cp.input, cp.output, cp.tool_calls")
+	}
+
+	query.push(" FROM matched_requests r LEFT JOIN usage_totals u ON u.request_id = r.id AND u.request_started_at = r.started_at")
+	if !hasFeedbackFilter {
+		query.push(" LEFT JOIN feedback_totals fb ON fb.request_id = r.id AND fb.request_started_at = r.started_at")
+	}
+	if opts.includeAttemptModel {
+		query.push(" LEFT JOIN attempt_models am ON am.request_id = r.id AND am.request_started_at = r.started_at")
+	}
+	if opts.includeCapturedPayload {
+		query.push(" LEFT JOIN olp.request_captured_payloads cp ON cp.request_id = r.id AND cp.expires_at > now()")
+	}
+	query.push(" ORDER BY r.started_at DESC, r.id DESC")
+	return query
+}
 
 func (s *RequestListItem) scanTargets() []any {
 	return []any{&s.ID, &s.TraceID, &s.SessionID, &s.RuntimeGenerationID, &s.APIKeyID, &s.Route, &s.Operation, &s.Surface,
@@ -302,13 +494,10 @@ func ListRequests(ctx context.Context, q database.Queryer, f RequestFilters, cur
 	if limit > 200 {
 		limit = 200
 	}
-	var query filterQuery
-	query.push(requestListColumns + " WHERE true")
-	f.push(&query)
-	if cursor != nil {
-		query.push(" AND (r.started_at, r.id) < (" + query.bind(cursor.At) + ", " + query.bind(cursor.ID) + ")")
-	}
-	query.push(" ORDER BY r.started_at DESC, r.id DESC LIMIT " + query.bind(int64(limit)+1))
+	query := buildRequestPageQuery(f, requestPageQueryOptions{
+		cursor: cursor,
+		limit:  int64(limit) + 1,
+	})
 	rows, err := q.Query(ctx, query.sql(), query.args...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list requests: %w", err)
@@ -339,6 +528,26 @@ func ListRequests(ctx context.Context, q database.Queryer, f RequestFilters, cur
 // push appends the explorer's filters. Provider and model are attempt
 // properties, so they are matched against retained attempts, not expiring usage facts.
 func (f RequestFilters) push(q *filterQuery) {
+	f.pushWithoutFeedback(q)
+	if f.HasFeedback != nil {
+		if *f.HasFeedback {
+			q.push(" AND EXISTS (SELECT 1 FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)")
+		} else {
+			q.push(" AND NOT EXISTS (SELECT 1 FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)")
+		}
+	}
+	if f.FeedbackMin != nil || f.FeedbackMax != nil {
+		scoreExpr := "(SELECT CASE WHEN SUM(filter_fb.weight) > 0 THEN SUM(filter_fb.value * filter_fb.weight) / SUM(filter_fb.weight) ELSE AVG(filter_fb.value) END FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)"
+		if f.FeedbackMin != nil {
+			q.pushBind(" AND "+scoreExpr+" >= ", *f.FeedbackMin)
+		}
+		if f.FeedbackMax != nil {
+			q.pushBind(" AND "+scoreExpr+" <= ", *f.FeedbackMax)
+		}
+	}
+}
+
+func (f RequestFilters) pushWithoutFeedback(q *filterQuery) {
 	if !f.Projects.all {
 		q.push(" AND r.api_key_id IN (SELECT id FROM olp.api_keys WHERE project_id = ANY(" + q.bind(f.Projects.ids) + "::uuid[]))")
 	}
@@ -404,22 +613,6 @@ func (f RequestFilters) push(q *filterQuery) {
 	if f.StartedBefore != nil {
 		q.pushBind(" AND r.started_at < ", *f.StartedBefore)
 	}
-	if f.HasFeedback != nil {
-		if *f.HasFeedback {
-			q.push(" AND EXISTS (SELECT 1 FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)")
-		} else {
-			q.push(" AND NOT EXISTS (SELECT 1 FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)")
-		}
-	}
-	if f.FeedbackMin != nil || f.FeedbackMax != nil {
-		scoreExpr := "(SELECT CASE WHEN SUM(filter_fb.weight) > 0 THEN SUM(filter_fb.value * filter_fb.weight) / SUM(filter_fb.weight) ELSE AVG(filter_fb.value) END FROM olp.request_feedback filter_fb WHERE filter_fb.request_id = r.id AND filter_fb.request_started_at = r.started_at)"
-		if f.FeedbackMin != nil {
-			q.pushBind(" AND "+scoreExpr+" >= ", *f.FeedbackMin)
-		}
-		if f.FeedbackMax != nil {
-			q.pushBind(" AND "+scoreExpr+" <= ", *f.FeedbackMax)
-		}
-	}
 	if f.Search != nil {
 		q.push(" AND EXISTS (SELECT 1 FROM olp.request_captured_payloads filter_cp WHERE filter_cp.request_id = r.id AND filter_cp.expires_at > now() AND filter_cp.search_vector @@ websearch_to_tsquery('english', " + q.bind(*f.Search) + "))")
 	} else if f.HasPayload != nil {
@@ -432,10 +625,10 @@ func (f RequestFilters) push(q *filterQuery) {
 }
 
 func ReadRequestExport(ctx context.Context, q database.Queryer, filters RequestFilters) ([]RequestExportRow, error) {
-	var query filterQuery
-	query.push(requestExportColumns + " WHERE true")
-	filters.push(&query)
-	query.push(" ORDER BY r.started_at DESC,r.id DESC LIMIT 10001")
+	query := buildRequestPageQuery(filters, requestPageQueryOptions{
+		limit:                    10001,
+		includeContainerSessions: true,
+	})
 	rows, err := q.Query(ctx, query.sql(), query.args...)
 	if err != nil {
 		return nil, err

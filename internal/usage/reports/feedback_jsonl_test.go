@@ -347,10 +347,10 @@ func (q *fakeJSONLQueryer) QueryRow(context.Context, string, ...any) pgx.Row {
 	return nil
 }
 
-func makeFakeJSONLBaseRow(id string, started time.Time) []any {
-	var row RequestExportRow
-	// Match RequestExportRow.scanTargets() + &item.Model + &feedbackRaw.
-	n := len(row.scanTargets()) + 2
+func makeFakeJSONLBaseRow(format JSONLFormat, id string, started time.Time) []any {
+	var row RequestListItem
+	// Match RequestListItem.scanTargets() + &item.Model; eval_record appends &feedbackRaw.
+	n := len(row.scanTargets()) + 1
 	vals := make([]any, n)
 	vals[0] = id           // ID
 	vals[5] = "chat-route" // Route
@@ -359,8 +359,10 @@ func makeFakeJSONLBaseRow(id string, started time.Time) []any {
 	vals[8] = started      // StartedAt
 	vals[10] = int32(200)  // StatusCode
 	vals[14] = int32(1)    // AttemptCount
-	vals[n-2] = "gpt-4o"   // Model
-	vals[n-1] = []byte("[]")
+	vals[n-1] = "gpt-4o"   // Model
+	if format == JSONLFormatEvalRecord {
+		vals = append(vals, []byte("[]"))
+	}
 	return vals
 }
 
@@ -373,7 +375,7 @@ func TestReadRequestJSONLExportGatingAndPayloadReads(t *testing.T) {
 		t.Parallel()
 		for _, format := range []JSONLFormat{JSONLFormatEvalRecord, JSONLFormatOpenAIMessages} {
 			q := &fakeJSONLQueryer{
-				rows: [][]any{makeFakeJSONLBaseRow("req-1", started)},
+				rows: [][]any{makeFakeJSONLBaseRow(format, "req-1", started)},
 			}
 			res, err := ReadRequestJSONLExport(t.Context(), q, RequestFilters{Projects: AllProjects()}, format, false)
 			if err != nil {
@@ -393,21 +395,21 @@ func TestReadRequestJSONLExportGatingAndPayloadReads(t *testing.T) {
 
 	t.Run("includePayloads=true joins payloads and records only rows with available payloads", func(t *testing.T) {
 		t.Parallel()
-		rowWithPayload := append(makeFakeJSONLBaseRow("req-with-payload", started),
-			projectID,
-			true,
-			[]byte(`{"messages":[{"role":"user","content":"PAYLOAD_CANARY_12345"}]}`),
-			"assistant canary reply",
-			[]byte(`[]`),
-		)
-		rowWithoutPayload := append(makeFakeJSONLBaseRow("req-without-payload", started),
-			projectID,
-			false,
-			nil,
-			nil,
-			nil,
-		)
 		for _, format := range []JSONLFormat{JSONLFormatEvalRecord, JSONLFormatOpenAIMessages} {
+			rowWithPayload := append(makeFakeJSONLBaseRow(format, "req-with-payload", started),
+				projectID,
+				true,
+				[]byte(`{"messages":[{"role":"user","content":"PAYLOAD_CANARY_12345"}]}`),
+				"assistant canary reply",
+				[]byte(`[]`),
+			)
+			rowWithoutPayload := append(makeFakeJSONLBaseRow(format, "req-without-payload", started),
+				projectID,
+				false,
+				nil,
+				nil,
+				nil,
+			)
 			q := &fakeJSONLQueryer{
 				rows: [][]any{rowWithPayload, rowWithoutPayload},
 			}
@@ -424,6 +426,84 @@ func TestReadRequestJSONLExportGatingAndPayloadReads(t *testing.T) {
 			if len(res.PayloadReads) != 1 || res.PayloadReads[0].RequestID != "req-with-payload" || res.PayloadReads[0].ProjectID == nil || *res.PayloadReads[0].ProjectID != projectID {
 				t.Fatalf("format=%s PayloadReads = %+v, want [req-with-payload/%s]", format, res.PayloadReads, projectID)
 			}
+		}
+	})
+}
+
+func TestReadRequestJSONLExportQueryStructureByFormat(t *testing.T) {
+	t.Parallel()
+
+	t.Run("eval_record uses set-based CTEs, omits container_sessions, aggregates feedback once", func(t *testing.T) {
+		rec := &recordingQueryer{}
+		if _, err := ReadRequestJSONLExport(t.Context(), rec, RequestFilters{Projects: AllProjects()}, JSONLFormatEvalRecord, true); err != nil {
+			t.Fatalf("ReadRequestJSONLExport eval_record: %v", err)
+		}
+		sql := rec.queries[0]
+		for _, required := range []string{
+			"WITH matched_requests AS MATERIALIZED",
+			"usage_totals AS MATERIALIZED",
+			"feedback_totals AS MATERIALIZED",
+			"attempt_models AS MATERIALIZED",
+			"SELECT DISTINCT ON (a.request_id, a.request_started_at)",
+			"ORDER BY a.request_id, a.request_started_at, a.committed DESC, a.ordinal DESC",
+			"jsonb_agg(jsonb_build_object(",
+		} {
+			if !strings.Contains(sql, required) {
+				t.Errorf("eval_record SQL missing %q:\n%s", required, sql)
+			}
+		}
+		for _, forbidden := range []string{"LEFT JOIN LATERAL", "container_sessions", "jsonb_array_elements"} {
+			if strings.Contains(sql, forbidden) {
+				t.Errorf("eval_record SQL unexpectedly contains %q:\n%s", forbidden, sql)
+			}
+		}
+		if got := strings.Count(sql, "olp.request_feedback"); got != 1 {
+			t.Errorf("eval_record SQL referenced olp.request_feedback %d times, want 1:\n%s", got, sql)
+		}
+	})
+
+	t.Run("openai_messages skips feedback entry aggregation and container_sessions", func(t *testing.T) {
+		rec := &recordingQueryer{}
+		if _, err := ReadRequestJSONLExport(t.Context(), rec, RequestFilters{Projects: AllProjects()}, JSONLFormatOpenAIMessages, true); err != nil {
+			t.Fatalf("ReadRequestJSONLExport openai_messages: %v", err)
+		}
+		sql := rec.queries[0]
+		for _, required := range []string{
+			"WITH matched_requests AS MATERIALIZED",
+			"usage_totals AS MATERIALIZED",
+			"feedback_totals AS MATERIALIZED",
+			"attempt_models AS MATERIALIZED",
+			"SELECT DISTINCT ON (a.request_id, a.request_started_at)",
+		} {
+			if !strings.Contains(sql, required) {
+				t.Errorf("openai_messages SQL missing %q:\n%s", required, sql)
+			}
+		}
+		for _, forbidden := range []string{"LEFT JOIN LATERAL", "container_sessions", "jsonb_agg(", "feedback_entries"} {
+			if strings.Contains(sql, forbidden) {
+				t.Errorf("openai_messages SQL unexpectedly contains %q:\n%s", forbidden, sql)
+			}
+		}
+		if got := strings.Count(sql, "olp.request_feedback"); got != 1 {
+			t.Errorf("openai_messages SQL referenced olp.request_feedback %d times, want 1:\n%s", got, sql)
+		}
+	})
+
+	t.Run("feedback-filtered eval_record scans request_feedback once", func(t *testing.T) {
+		rec := &recordingQueryer{}
+		minScore := 0.5
+		if _, err := ReadRequestJSONLExport(t.Context(), rec, RequestFilters{
+			Projects:    AllProjects(),
+			FeedbackMin: &minScore,
+		}, JSONLFormatEvalRecord, true); err != nil {
+			t.Fatalf("ReadRequestJSONLExport feedback-filtered: %v", err)
+		}
+		sql := rec.queries[0]
+		if got := strings.Count(sql, "olp.request_feedback"); got != 1 {
+			t.Errorf("feedback-filtered eval_record referenced olp.request_feedback %d times, want 1:\n%s", got, sql)
+		}
+		if !strings.Contains(sql, "WITH feedback_agg AS (") || !strings.Contains(sql, "jsonb_agg(jsonb_build_object(") {
+			t.Errorf("expected single feedback_agg with jsonb_agg:\n%s", sql)
 		}
 	})
 }
