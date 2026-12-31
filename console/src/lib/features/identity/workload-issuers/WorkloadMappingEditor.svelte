@@ -409,7 +409,7 @@
                   {#each CLAIM_PRESETS as preset (preset)}
                     <button
                       type="button"
-                      class="claim-preset-chip"
+                      class="control-chip claim-preset-chip"
                       data-claim-preset={preset}
                       {disabled}
                       onclick={() => void insertClaimPreset(card.id, preset)}
@@ -613,37 +613,7 @@
   }
 
   .claim-preset-chip {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.25rem 0.625rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    background: var(--surface-subtle);
-    color: var(--foreground-muted);
     font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    line-height: 1.35;
-    cursor: pointer;
-    transition:
-      background-color var(--duration-press) var(--ease-out),
-      border-color var(--duration-press) var(--ease-out),
-      color var(--duration-press) var(--ease-out);
-  }
-
-  .claim-preset-chip:hover:not(:disabled) {
-    border-color: var(--border-strong);
-    background: var(--surface-hover);
-    color: var(--foreground);
-  }
-
-  .claim-preset-chip:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
-  }
-
-  .claim-preset-chip:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
   }
 
   .match-rows {
