@@ -11,7 +11,7 @@
   import { useMutationIntent, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { stateLabel, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { providerModelQueries, type Capability, type ProviderModel } from '../models/models';
+  import { providerModelQueries, type Capability } from '../models/models';
   import { applyModelChange } from '../models/providerModelActions';
   import { refreshProviderChange } from '../providerChanges';
 
@@ -25,8 +25,10 @@
   const intent = useMutationIntent();
   const capture = usePrincipalLifetime(() => onClose());
 
+  // The snapshot carries the ETag the save is conditioned on, so always revalidate a cached one on open.
   const snapshotQuery = createQuery(() => ({
     ...providerModelQueries.snapshot(entry.provider_id),
+    staleTime: 0,
     notifyOnChangeProps: 'all'
   }));
   const optionsQuery = createQuery(() => ({
@@ -34,8 +36,6 @@
     notifyOnChangeProps: 'all'
   }));
 
-  let initializedFor = $state<string | null>(null);
-  let syncedModel = $state.raw<ProviderModel | null>(null);
   let reloading = $state(false);
   let baseline = $state.raw<string[]>([]);
   let selected = $state<string[]>([]);
@@ -57,8 +57,11 @@
         ])
       )
     );
-    return { provider: snapshotQuery.data.provider, model: resolvedModel, options };
+    return { key: entryKey, provider: snapshotQuery.data.provider, model: resolvedModel, options };
   });
+  // What the current selection is based on; it stays put while there are unsaved edits.
+  let synced = $state.raw<typeof snapshot>();
+  const form = $derived(snapshot && synced);
 
   const loading = $derived(snapshotQuery.isPending || optionsQuery.isPending || reloading);
   const loadError = $derived(
@@ -73,24 +76,16 @@
   const error = $derived(action.error || loadError);
 
   const dirty = $derived(
-    Boolean(snapshot) &&
-      initializedFor === entryKey &&
+    form?.key === entryKey &&
       (selected.length !== baseline.length || [...selected].sort().some((id, index) => id !== baseline[index]))
   );
 
-  function syncSelection(model: ProviderModel, targetKey: string) {
-    const keys = model.capabilities.map(key);
+  $effect(() => {
+    if (!snapshot || synced === snapshot || (synced?.key === entryKey && dirty)) return;
+    synced = snapshot;
+    const keys = snapshot.model.capabilities.map(key);
     baseline = [...keys].sort();
     selected = keys;
-    initializedFor = targetKey;
-    syncedModel = model;
-  }
-
-  $effect(() => {
-    if (!snapshot) return;
-    if (initializedFor !== entryKey || (!dirty && syncedModel !== snapshot.model)) {
-      syncSelection(snapshot.model, entryKey);
-    }
   });
 
   async function reload() {
@@ -98,24 +93,18 @@
     action.reset();
     reloading = true;
     const current = capture();
-    const targetKey = entryKey;
     try {
-      const [snapshotResult, optionsResult] = await Promise.all([snapshotQuery.refetch(), optionsQuery.refetch()]);
-      if (!current()) return;
-      if (snapshotResult.data && optionsResult.data) {
-        const model = snapshotResult.data.items.find((item) => item.id === entry.model.id);
-        if (model) {
-          syncSelection(model, targetKey);
-        }
-      }
+      const results = await Promise.all([snapshotQuery.refetch(), optionsQuery.refetch()]);
+      // Reload discards unsaved edits once fresh data has arrived.
+      if (current() && results.every((result) => result.isSuccess)) synced = undefined;
     } finally {
       if (current()) reloading = false;
     }
   }
 
   function save() {
-    if (!snapshot) return;
-    const { provider, model, options } = snapshot;
+    if (!form) return;
+    const { provider, model, options } = form;
     const capabilities = options.filter((item) => selected.includes(key(item)));
     const current = capture();
     void action.run(
@@ -145,17 +134,17 @@
 >
   <div class="stack">
     <FormErrorSummary message={error} />
-    {#if snapshot}
+    {#if form}
       <p>
         Choose the operations, client surfaces and modes this model supports. The provider profile is checked on save.
         Existing certifications are retained for unchanged selections.
       </p>
-      {#if snapshot.provider.pending_activation || snapshot.provider.state !== 'active'}
+      {#if form.provider.pending_activation || form.provider.state !== 'active'}
         <p>These changes will stay in the provider draft until you activate it.</p>
       {/if}
       <fieldset disabled={action.busy || reloading} class="stack">
         <legend>{selected.length} of 64 capabilities selected</legend>
-        {#each snapshot.options as option (key(option))}
+        {#each form.options as option (key(option))}
           <CheckField
             checked={selected.includes(key(option))}
             disabled={selected.length >= 64 && !selected.includes(key(option))}
@@ -174,7 +163,7 @@
       {#if error}<Button disabled={action.busy || reloading} busy={reloading} onclick={reload}>Reload</Button>{/if}
       <Button
         variant="primary"
-        disabled={!snapshot || !selected.length || action.busy || reloading || action.conflict}
+        disabled={!form || !selected.length || action.busy || reloading || action.conflict}
         busy={action.key === 'save'}
         onclick={save}
       >

@@ -1,3 +1,4 @@
+import { notifyManager } from '@tanstack/svelte-query';
 import { flushSync, getAllContexts, mount, unmount } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { providerKeys, type ProviderModelInventory } from '#lib/domain/providers/api.js';
@@ -277,6 +278,66 @@ describe('CapabilityEditor', () => {
     } finally {
       await unmount(second);
     }
+  });
+
+  it('saves unsaved edits against the ETag they were based on, not a newer background snapshot', async () => {
+    const fresh = Promise.withResolvers<void>();
+    const ifMatch = vi.fn();
+
+    serve(
+      async (request) => {
+        const path = new URL(request.url).pathname;
+        if (request.method === 'GET' && path === '/api/v1/providers/prov-1/models') {
+          await fresh.promise;
+          return json({
+            provider: { ...providerDetail, etag: '"etag-2"' },
+            items: [{ ...modelRecord, capabilities: [capabilityChoices[1]!] }],
+            next_cursor: null
+          });
+        }
+        if (request.method === 'PATCH') {
+          ifMatch(request.headers.get('If-Match'));
+          return problem(412, 'Changed elsewhere');
+        }
+        return json({ items: [] });
+      },
+      ['read', 'configure']
+    );
+
+    const { target, client } = mountWithState(
+      CapabilityEditor,
+      { entry: inventoryEntry, onClose: vi.fn() },
+      {
+        attach: true,
+        configureClient: (client) => {
+          client.setQueryData(providerKeys.snapshot('prov-1'), {
+            provider: providerDetail,
+            items: [{ ...modelRecord, capabilities: capabilityChoices }]
+          });
+          client.setQueryData(providerKeys.kindCapabilities('openai'), capabilityChoices);
+        }
+      }
+    );
+
+    const inputs = await eventually(() => {
+      const found = [...target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+      expect(found.filter((input) => input.checked)).toHaveLength(2);
+      return found;
+    });
+    inputs[1]!.checked = false;
+    inputs[1]!.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+
+    fresh.resolve();
+    await eventually(() => expect(client.isFetching()).toBe(0));
+    // Observers are notified in scheduled batches; queue behind the one carrying the fresh snapshot.
+    const notified = Promise.withResolvers<void>();
+    notifyManager.schedule(() => notified.resolve());
+    await notified.promise;
+    flushSync();
+
+    findButton(target, 'Save capabilities')!.click();
+    await eventually(() => expect(ifMatch).toHaveBeenCalledWith('"etag-1"'));
   });
 
   it('resyncs clean selections when a background refetch replaces stale cached snapshot data', async () => {
