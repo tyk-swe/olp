@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+  import FilterStatus from '#lib/components/FilterStatus.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
@@ -39,6 +42,9 @@
   import { formatRevisionLabel } from './revisionFormat.js';
 
   type GraderDraft = EvalGraderConfig & { schemaText?: string };
+  type PendingDeleteItem = { item: EvalDatasetItem; index: number; origin: HTMLButtonElement };
+
+  const ITEMS_PER_PAGE = 25;
 
   let {
     publication,
@@ -80,12 +86,16 @@
   let newDatasetName = $state('');
   let newDatasetDesc = $state('');
 
-  // New item form
+  // New item form & test case browsing
   let showNewItem = $state(false);
   let showImportDialog = $state(false);
   let newItemInput = $state('');
   let newItemVariables = $state('{}');
   let newItemExpected = $state('');
+  let itemFilterQuery = $state('');
+  let itemPage = $state(0);
+  let pendingDelete = $state<PendingDeleteItem | null>(null);
+  let pendingDeleteConfirmed = false;
 
   // Run launcher config
   let primaryRevisionId = $state('');
@@ -98,7 +108,22 @@
   ]);
 
   const datasets = $derived(datasetsQuery.data?.items ?? []);
+  const selectedDataset = $derived(datasets.find((ds) => ds.id === selectedDatasetId) ?? null);
   const datasetItems = $derived(selectedDatasetId ? (datasetItemsQuery.data?.items ?? []) : []);
+  const normalizedItemFilter = $derived(itemFilterQuery.trim().toLowerCase());
+  const filteredDatasetItems = $derived(
+    normalizedItemFilter
+      ? datasetItems.filter(
+          (item) =>
+            (item.input ?? '').toLowerCase().includes(normalizedItemFilter) ||
+            (item.expected_output ?? '').toLowerCase().includes(normalizedItemFilter)
+        )
+      : datasetItems
+  );
+  const totalItemPages = $derived(Math.max(1, Math.ceil(filteredDatasetItems.length / ITEMS_PER_PAGE)));
+  const safeItemPage = $derived(Math.min(itemPage, totalItemPages - 1));
+  const pageStart = $derived(safeItemPage * ITEMS_PER_PAGE);
+  const pagedDatasetItems = $derived(filteredDatasetItems.slice(pageStart, pageStart + ITEMS_PER_PAGE));
   const runs = $derived(runsQuery.data?.items ?? []);
   const inspectedRun = $derived(inspectedRunId ? (inspectedRunQuery.data ?? null) : null);
   const compareRun = $derived(compareRunId ? (compareRunQuery.data ?? null) : null);
@@ -229,6 +254,19 @@
     void publication.project_id;
     void selectedDatasetId;
     datasetExport.reset();
+    itemFilterQuery = '';
+    itemPage = 0;
+  });
+
+  $effect(() => {
+    void normalizedItemFilter;
+    itemPage = 0;
+  });
+
+  $effect(() => {
+    if (itemPage >= totalItemPages) {
+      itemPage = Math.max(0, totalItemPages - 1);
+    }
   });
 
   function handleExportDatasetJsonl() {
@@ -257,6 +295,28 @@
         ? { items: prev.items.map((ds) => (ds.id === datasetId ? { ...ds, item_count: result.item_count } : ds)) }
         : prev
     );
+  }
+
+  function formatDeletePreview(input: string): string {
+    const collapsed = input.replace(/\s+/g, ' ').trim();
+    if (collapsed.length <= 120) return collapsed;
+    return `${collapsed.slice(0, 119)}…`;
+  }
+
+  function requestDeleteItem(item: EvalDatasetItem, idx: number, origin: HTMLButtonElement) {
+    if (!selectedDatasetId || busyAction) return;
+    pendingDeleteConfirmed = false;
+    pendingDelete = { item, index: idx, origin };
+  }
+
+  async function handleDeleteDialogClose() {
+    const target = pendingDelete;
+    const confirmed = pendingDeleteConfirmed;
+    pendingDelete = null;
+    pendingDeleteConfirmed = false;
+    if (!confirmed || !target) return;
+    await tick();
+    await handleDeleteItem(target.item.id, target.index, target.origin);
   }
 
   async function handleDeleteItem(itemId: string, idx: number, origin: HTMLButtonElement) {
@@ -620,6 +680,7 @@
       <BulkImportDatasetDialog
         datasetId={selectedDatasetId}
         datasetName={datasetLabel(selectedDatasetId)}
+        itemCount={selectedDataset?.item_count ?? 0}
         onImported={handleBulkImported}
         onClose={() => (showImportDialog = false)}
       />
@@ -650,30 +711,98 @@
     {:else if selectedDatasetId && datasetItems.length > 0}
       <details>
         <summary>{datasetItems.length} test case{datasetItems.length === 1 ? '' : 's'} in selected dataset</summary>
-        <div class="items-list" bind:this={itemsContainer}>
-          {#each datasetItems as item, idx (item.id)}
-            <div class="item-row">
-              <div class="item-body">
-                <div><strong>Input:</strong> {item.input || '—'}</div>
-                <div><strong>Vars:</strong> <code>{JSON.stringify(item.variables ?? {})}</code></div>
-                <div><strong>Expected:</strong> {item.expected_output || '—'}</div>
-              </div>
-              {#if canManage}
-                <Button
-                  variant="quiet"
-                  data-item-delete
-                  srContext={`test case ${idx + 1}`}
-                  busy={busyAction === `delete-item:${item.id}`}
-                  disabled={!!busyAction}
-                  onclick={(event) => void handleDeleteItem(item.id, idx, event.currentTarget)}
-                >
-                  Delete
-                </Button>
-              {/if}
-            </div>
-          {/each}
+        <div class="items-toolbar">
+          <div class="grow">
+            <InputField
+              inline
+              full
+              type="search"
+              label="Filter test cases"
+              placeholder="Filter by input or expected output…"
+              bind:value={itemFilterQuery}
+            />
+          </div>
+          <FilterStatus
+            count={filteredDatasetItems.length}
+            filtering={Boolean(normalizedItemFilter)}
+            itemLabel={['test case', 'test cases']}
+            paginated={totalItemPages > 1}
+            emptyMessage={`No test cases match "${itemFilterQuery.trim()}".`}
+            filterKey={normalizedItemFilter}
+          />
         </div>
+        {#if filteredDatasetItems.length === 0}
+          <p class="section-help items-empty">No test cases match "{itemFilterQuery.trim()}".</p>
+        {:else}
+          <div class="items-list" bind:this={itemsContainer}>
+            {#each pagedDatasetItems as item, idx (item.id)}
+              <div class="item-row">
+                <div class="item-body">
+                  <div><strong>Input:</strong> {item.input || '—'}</div>
+                  <div><strong>Vars:</strong> <code>{JSON.stringify(item.variables ?? {})}</code></div>
+                  <div><strong>Expected:</strong> {item.expected_output || '—'}</div>
+                </div>
+                {#if canManage}
+                  <Button
+                    variant="quiet"
+                    data-item-delete
+                    srContext={`test case ${pageStart + idx + 1}`}
+                    busy={busyAction === `delete-item:${item.id}`}
+                    disabled={!!busyAction}
+                    onclick={(event) => requestDeleteItem(item, idx, event.currentTarget)}
+                  >
+                    Delete
+                  </Button>
+                {/if}
+              </div>
+            {/each}
+          </div>
+          <nav class="items-pagination" aria-label="Test case pages">
+            <span class="items-range" aria-live="polite" aria-atomic="true">
+              Showing {pageStart + 1}–{pageStart + pagedDatasetItems.length} of {filteredDatasetItems.length}
+              {#if normalizedItemFilter}
+                (filtered from {datasetItems.length})
+              {/if}
+            </span>
+            {#if totalItemPages > 1}
+              <div class="items-pagination-actions">
+                <Button
+                  small
+                  variant="quiet"
+                  disabled={safeItemPage === 0}
+                  onclick={() => (itemPage = Math.max(0, safeItemPage - 1))}
+                >
+                  Previous
+                </Button>
+                <span class="items-range">Page {safeItemPage + 1} of {totalItemPages}</span>
+                <Button
+                  small
+                  variant="quiet"
+                  disabled={safeItemPage >= totalItemPages - 1}
+                  onclick={() => (itemPage = Math.min(totalItemPages - 1, safeItemPage + 1))}
+                >
+                  Next
+                </Button>
+              </div>
+            {/if}
+          </nav>
+        {/if}
       </details>
+    {/if}
+
+    {#if pendingDelete}
+      <ConfirmDialog
+        title="Delete test case?"
+        body={pendingDelete.item.input.trim()
+          ? `Delete test case "${formatDeletePreview(pendingDelete.item.input)}"? This action cannot be undone.`
+          : 'Delete this test case? This action cannot be undone.'}
+        confirmLabel="Delete test case"
+        danger={true}
+        onSettle={(confirmed) => {
+          pendingDeleteConfirmed = confirmed;
+        }}
+        onClose={() => void handleDeleteDialogClose()}
+      />
     {/if}
   </div>
 
@@ -1035,6 +1164,34 @@
     align-items: center;
     gap: var(--space-tight);
     flex-wrap: wrap;
+  }
+  .items-toolbar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-tight);
+    margin-top: var(--space-tight);
+    flex-wrap: wrap;
+  }
+  .items-empty {
+    margin-top: var(--space-tight);
+  }
+  .items-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-tight);
+    flex-wrap: wrap;
+    margin-top: var(--space-tight);
+  }
+  .items-pagination-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-tight);
+  }
+  .items-range {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
   }
   .items-list,
   .results-list {
