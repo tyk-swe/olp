@@ -119,7 +119,6 @@
         })
       : ''
   );
-  const hasPublishedRevision = $derived(Boolean(current && (current.revision_id || revisionList.length > 0)));
   const renderTarget = $derived.by((): { revisionId?: string; label?: 'production' | 'staging' } => {
     if (draft.revisionID) return { revisionId: draft.revisionID };
     if (current?.labels?.production?.length) return { label: 'production' };
@@ -128,18 +127,25 @@
     if (revisionList[0]?.id) return { revisionId: revisionList[0].id };
     return {};
   });
-  const activePromptSchema = $derived(
-    inspected && inspected.id === draft.revisionID
-      ? inspected.definition.prompt?.variable_schema
-      : (draftPrompt?.variable_schema ?? current?.draft.prompt?.variable_schema)
+  // Placeholders must match the rendered revision, not the editable draft.
+  const renderRevisionID = $derived(
+    renderTarget.revisionId ??
+      revisionList.find((item) => renderTarget.label && item.labels.includes(renderTarget.label))?.id ??
+      ''
   );
+  const renderRevisionQuery = createQuery(() => ({
+    queryKey: publicationKeys.revision(kind, current?.id ?? '', renderRevisionID),
+    queryFn: ({ signal }) => getRevision(kind, current!.id, renderRevisionID, signal),
+    enabled: kind === 'prompts' && Boolean(current && renderRevisionID),
+    notifyOnChangeProps: 'all'
+  }));
   const renderCurlSnippet = $derived(
-    kind === 'prompts' && current && hasPublishedRevision
+    kind === 'prompts' && current && renderRevisionQuery.data
       ? buildPromptRenderCurl({
           publicationId: current.id,
           ...renderTarget,
           format: 'canonical',
-          variableSchema: activePromptSchema,
+          variableSchema: renderRevisionQuery.data.definition.prompt?.variable_schema,
           origin:
             typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
               ? window.location.origin

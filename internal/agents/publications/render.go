@@ -52,7 +52,8 @@ func renderWith(r *http.Request, q database.Queryer, p authz.Principal, renderLi
 	}
 
 	var req renderRequest
-	if r.Body != nil && r.Body != http.NoBody {
+	// The body is optional; the server wraps even an empty one in a reader.
+	if r.ContentLength != 0 {
 		if err := httpkit.DecodeUnique(r, &req); err != nil {
 			return httpkit.Reply{}, err
 		}
@@ -85,7 +86,12 @@ func renderWith(r *http.Request, q database.Queryer, p authz.Principal, renderLi
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
-		target, found := routing.SelectWeightedPromptTarget(d.ID, req.Label, labels[req.Label], []byte(req.AffinityKey))
+		// Without a key, spread calls by weight as the gateway does by request ID.
+		affinity := req.AffinityKey
+		if affinity == "" {
+			affinity = ids.New()
+		}
+		target, found := routing.SelectWeightedPromptTarget(d.ID, req.Label, labels[req.Label], []byte(affinity))
 		if !found {
 			return httpkit.Reply{}, problem.Fail(http.StatusNotFound, "not_found", "The requested prompt label has no assigned revision.")
 		}

@@ -286,31 +286,33 @@ func SelectWeightedPromptTarget(publicationID, label string, targets []agent.Pro
 	if len(targets) == 0 {
 		return agent.PromptLabelTarget{}, false
 	}
-	if len(targets) == 1 {
-		return targets[0], true
-	}
-	pubUUID := parseOrHashUUID(publicationID)
-	best := targets[0]
-	bestScore := Score(pubUUID, parseOrHashUUID(best.RevisionID), int64(best.Weight), "prompt_label", label, "", affinity)
-	for _, candidate := range targets[1:] {
-		score := Score(pubUUID, parseOrHashUUID(candidate.RevisionID), int64(candidate.Weight), "prompt_label", label, "", affinity)
-		if score > bestScore || (score == bestScore && candidate.RevisionID < best.RevisionID) {
-			best = candidate
-			bestScore = score
-		}
-	}
-	return best, true
+	best := rendezvousPrompt(publicationID, label, len(targets), func(i int) (string, int) {
+		return targets[i].RevisionID, targets[i].Weight
+	}, affinity)
+	return targets[best], true
 }
 
 func pickWeightedPromptTarget(publicationID, label string, targets []weightedPromptTarget, affinity []byte) weightedPromptTarget {
-	labelTargets := make([]agent.PromptLabelTarget, len(targets))
-	byID := make(map[string]weightedPromptTarget, len(targets))
-	for i, target := range targets {
-		labelTargets[i] = agent.PromptLabelTarget{RevisionID: target.revisionID, Weight: target.weight}
-		byID[target.revisionID] = target
+	return targets[rendezvousPrompt(publicationID, label, len(targets), func(i int) (string, int) {
+		return targets[i].revisionID, targets[i].weight
+	}, affinity)]
+}
+
+// rendezvousPrompt returns the index of the winning target among n > 0.
+func rendezvousPrompt(publicationID, label string, n int, target func(int) (string, int), affinity []byte) int {
+	if n == 1 {
+		return 0
 	}
-	chosen, _ := SelectWeightedPromptTarget(publicationID, label, labelTargets, affinity)
-	return byID[chosen.RevisionID]
+	pubUUID := parseOrHashUUID(publicationID)
+	best, bestID, bestScore := 0, "", float64(0)
+	for i := range n {
+		revisionID, weight := target(i)
+		score := Score(pubUUID, parseOrHashUUID(revisionID), int64(weight), "prompt_label", label, "", affinity)
+		if i == 0 || score > bestScore || (score == bestScore && revisionID < bestID) {
+			best, bestID, bestScore = i, revisionID, score
+		}
+	}
+	return best
 }
 
 func parseOrHashUUID(raw string) uuid.UUID {

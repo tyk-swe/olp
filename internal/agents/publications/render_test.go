@@ -361,6 +361,18 @@ func TestRenderPromptWeightedLabelMatchesGatewaySelection(t *testing.T) {
 	if seen[revA] == 0 || seen[revB] == 0 {
 		t.Fatalf("expected both weighted revisions to be selected across affinity keys, got %v", seen)
 	}
+
+	unkeyed := map[string]int{}
+	for range 64 {
+		reply, err := renderWith(newRenderRequest(t, pubID, `{"label":"production","variables":{"name":"Ada"}}`), q, viewer, prompts.MaxTemplateBytes)
+		if err != nil {
+			t.Fatalf("renderWith without affinity_key failed: %v", err)
+		}
+		unkeyed[reply.Body.(renderResponse).RevisionID]++
+	}
+	if unkeyed[revA] == 0 || unkeyed[revB] == 0 {
+		t.Fatalf("expected calls without affinity_key to follow the split, got %v", unkeyed)
+	}
 }
 
 func TestRenderPromptErrorCases(t *testing.T) {
@@ -412,6 +424,16 @@ func TestRenderPromptErrorCases(t *testing.T) {
 	t.Run("both revision and label returns 400", func(t *testing.T) {
 		_, err := renderWith(newRenderRequest(t, pubID, fmt.Sprintf(`{"revision":%q,"label":"production"}`, revID)), q, viewer, prompts.MaxTemplateBytes)
 		assertProblemStatus(t, err, http.StatusBadRequest)
+	})
+
+	t.Run("empty body is accepted and validated as no variables", func(t *testing.T) {
+		req := newRenderRequest(t, pubID, "")
+		req.Body = http.MaxBytesReader(nil, req.Body, 1<<20) // as the management guard does
+		_, err := renderWith(req, q, viewer, prompts.MaxTemplateBytes)
+		var prob *problem.Problem
+		if !errors.As(err, &prob) || prob.Code != "invalid_prompt" {
+			t.Fatalf("expected invalid_prompt for the missing variable, got %v", err)
+		}
 	})
 
 	t.Run("unknown format returns 400", func(t *testing.T) {

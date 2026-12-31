@@ -240,9 +240,8 @@ it('shows Copy Render cURL for published prompts and copies a render command wit
     { attach: true }
   );
 
-  const copyBtn = findButton(target, 'Copy Render cURL');
-  expect(copyBtn).toBeTruthy();
-  copyBtn?.click();
+  await eventually(() => expect(findButton(target, 'Copy Render cURL')).toBeTruthy());
+  findButton(target, 'Copy Render cURL')?.click();
 
   await eventually(() => expect(writeText).toHaveBeenCalledTimes(1));
   const copied = writeText.mock.calls[0][0] as string;
@@ -250,7 +249,8 @@ it('shows Copy Render cURL for published prompts and copies a render command wit
   expect(copied).toContain('"revision": "rev-20000000"');
   expect(copied).toContain('"format": "canonical"');
   expect(copied).toContain('"name": "<name>"');
-  expect(copied).toContain('"team": "<team>"');
+  // The draft also declares `team`; the published revision does not.
+  expect(copied).not.toContain('"team"');
 });
 
 it('hides Copy Render cURL when a prompt has no published revision', async () => {
