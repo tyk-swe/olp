@@ -33,6 +33,18 @@
     if (delivery.format !== 'stripe') return;
     delivery = { ...delivery, customers: [...delivery.customers, { project: '', customer: '' }] };
   }
+
+  function removeMappingLabel(row: { project: string; customer: string }, index: number): string {
+    const projectId = row.project.trim();
+    const membership = projectId ? memberships.find((item) => item.id === projectId) : undefined;
+    const projectLabel = (membership?.name ?? membership?.id ?? projectId).trim() || projectId;
+    const customerId = row.customer.trim();
+
+    if (projectLabel && customerId) return `Remove mapping for ${projectLabel} (${customerId})`;
+    if (projectLabel) return `Remove mapping for ${projectLabel}`;
+    if (customerId) return `Remove mapping for ${customerId}`;
+    return `Remove mapping ${index + 1}`;
+  }
 </script>
 
 {#if delivery.format === 'stripe'}
@@ -54,7 +66,7 @@
           icon
           variant="quiet"
           data-remove-customer
-          aria-label="Remove mapping"
+          aria-label={removeMappingLabel(row, i)}
           disabled={delivery.customers.length <= 1}
           onclick={(event) => removeCustomer(i, event.currentTarget)}
         >
