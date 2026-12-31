@@ -1067,12 +1067,6 @@ func newFakeAdmitValkey(db *fakeAdmitDB, delay time.Duration) *fakeAdmitValkey {
 	}
 }
 
-func (v *fakeAdmitValkey) flush() {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	v.entries = map[string]fakeValkeyEntry{}
-}
-
 func (v *fakeAdmitValkey) Do(ctx context.Context, args ...string) (any, error) {
 	v.rtts.Add(1)
 	if flag := pgHoldFlag(ctx); flag != nil && flag.Load() {
@@ -1370,7 +1364,7 @@ func TestAdmitOpensColdOwnersOutsideReadSnapshot(t *testing.T) {
 	}
 }
 
-func TestAdmitRetriesCachedOwnerAfterValkeyRestart(t *testing.T) {
+func TestAdmitReinstallsOverRolledBackValkeyDespiteCachedVersion(t *testing.T) {
 	t.Parallel()
 	db := newFakeAdmitDB(4)
 	db.seedOwner(testID, true, 0, 0)
@@ -1378,32 +1372,32 @@ func TestAdmitRetriesCachedOwnerAfterValkeyRestart(t *testing.T) {
 	syncer := newTestAdmitSyncer(t, db, valkey)
 
 	owners := []limits.Owner{{ID: testID, Kind: limits.OwnerKey, Basis: limits.BasisCost}}
-	boundaries := makeBoundaries(owners, "10.00")
+	boundaries := makeBoundaries(owners, "1.00")
 
-	// First admission populates versionCache for testID at version 1.
 	d1 := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50a01"
-	db.prepare(d1, testID, owners, 1.0, 1.0, time.Minute)
+	db.prepare(d1, testID, owners, 0.60, 0.60, time.Minute)
 	if err := syncer.Admit(t.Context(), d1, testID, boundaries); err != nil {
 		t.Fatalf("first Admit failed: %v", err)
 	}
+	valkey.mu.Lock()
+	rolledBack := maps.Clone(valkey.entries)
+	valkey.mu.Unlock()
 
-	// Prepare a second debit (version 2), pre-cache version 2 as if another request installed it,
-	// and then flush Valkey to simulate a Valkey restart.
+	// This process has recorded version 2, but Valkey fell back to the state
+	// that predates the second debit's exposure.
 	d2 := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50a02"
-	db.prepare(d2, testID, owners, 1.0, 1.0, time.Minute)
+	db.prepare(d2, testID, owners, 0.60, 0.60, time.Minute)
 	syncer.versions.record(testID, 2)
-	valkey.flush()
+	valkey.mu.Lock()
+	valkey.entries = rolledBack
+	valkey.mu.Unlock()
 
-	rttsBefore := valkey.rtts.Load()
-	if err := syncer.Admit(t.Context(), d2, testID, boundaries); err != nil {
-		t.Fatalf("Admit after Valkey restart failed: %v", err)
+	err := syncer.Admit(t.Context(), d2, testID, boundaries)
+	if _, ok := errors.AsType[*limits.ExceededError](err); !ok {
+		t.Fatalf("Admit error = %v, want ExceededError", err)
 	}
-	// Expect: 1 RTT VerifyCost (ErrDurableMissing) + 1 RTT force InstallSnapshot + 1 RTT retry VerifyCost = 3 RTTs.
-	if got := valkey.rtts.Load() - rttsBefore; got != 3 {
-		t.Fatalf("Valkey RTTs on cached-owner restart recovery = %d, want 3", got)
-	}
-	if got := db.stateOf(d2); got != Ready {
-		t.Fatalf("debit state = %q, want %q", got, Ready)
+	if got := db.stateOf(d2); got != Prepared {
+		t.Fatalf("debit state = %q, want %q", got, Prepared)
 	}
 }
 

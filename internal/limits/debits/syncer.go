@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -340,11 +341,6 @@ func uniqueOwners(owners []string) []string {
 
 const markReadySQL = `UPDATE olp.execution_debits SET state='ready' WHERE id=$1 AND claim_id=$2 AND state='prepared' AND prepared_until>clock_timestamp()`
 
-type admitBoundary struct {
-	owner  limits.Owner
-	budget limits.CostBudget
-}
-
 type ownerWindowSpend struct {
 	accrued   string
 	unpriced  int64
@@ -583,7 +579,7 @@ func (y *Syncer) installOwnerProjections(ctx context.Context, ownerIDs []string,
 }
 
 func (y *Syncer) Admit(ctx context.Context, id, claim string, boundaries []limits.Boundary) error {
-	var budgeted []admitBoundary
+	var budgets []limits.CostBudget
 	var budgetedIDs []string
 	var projections map[string]ownerProjection
 	var missingIDs []string
@@ -622,10 +618,7 @@ func (y *Syncer) Admit(ctx context.Context, id, claim string, boundaries []limit
 				return ErrConflict
 			}
 			ownerKinds[b.Owner.ID] = kind
-			budgeted = append(budgeted, admitBoundary{
-				owner:  limits.Owner{ID: b.Owner.ID, Kind: kind, Basis: b.Owner.Basis},
-				budget: budget,
-			})
+			budgets = append(budgets, budget)
 			budgetedIDs = append(budgetedIDs, b.Owner.ID)
 		}
 		if len(budgetedIDs) == 0 {
@@ -639,6 +632,9 @@ func (y *Syncer) Admit(ctx context.Context, id, claim string, boundaries []limit
 
 	// Cold-owner initialization outside the read-only snapshot transaction.
 	if len(missingIDs) > 0 {
+		// Without the advisory locks, a shared order keeps concurrent
+		// initializers from deadlocking on each other's window rows.
+		slices.Sort(missingIDs)
 		if err := y.runAdmitWriteTx(ctx, func(tx pgx.Tx) error {
 			for _, ownerID := range missingIDs {
 				if err := y.openFreshOwnerTx(ctx, tx, ownerKinds[ownerID], ownerID); err != nil {
@@ -665,54 +661,19 @@ func (y *Syncer) Admit(ctx context.Context, id, claim string, boundaries []limit
 	}
 
 	// Phase 2: Pipelined Valkey InstallSnapshot and VerifyCost with zero PostgreSQL locks or connections held.
-	if len(budgeted) > 0 {
-		toInstall := make([]string, 0, len(budgeted))
-		cached := make(map[string]bool, len(budgeted))
-		for _, b := range budgeted {
-			proj := projections[b.owner.ID]
-			if y.versions.current(b.owner.ID, proj.version) {
-				cached[b.owner.ID] = true
-				continue
-			}
-			toInstall = append(toInstall, b.owner.ID)
-		}
-		if err := y.installOwnerProjections(ctx, toInstall, projections); err != nil {
+	// Every owner is installed: the version cache cannot tell whether Valkey still
+	// holds what it recorded after a restart or failover, and accrued spend moves
+	// without a version bump. A newer projection in Valkey rejects ours as stale.
+	if err := y.installOwnerProjections(ctx, budgetedIDs, projections); err != nil {
+		return err
+	}
+	verifyCalls := make([]scripts.Call, len(budgets))
+	for i, budget := range budgets {
+		verifyCalls[i] = y.scripts.VerifyCostCall(scripts.BudgetCaps(budget))
+	}
+	for _, err := range y.scripts.RunCalls(ctx, verifyCalls) {
+		if err != nil {
 			return err
-		}
-
-		verifyCalls := make([]scripts.Call, len(budgeted))
-		for i, b := range budgeted {
-			verifyCalls[i] = y.scripts.VerifyCostCall(scripts.BudgetCaps(b.budget))
-		}
-		verifyErrs := y.scripts.RunCalls(ctx, verifyCalls)
-
-		var retryOwners []string
-		var retryBoundaries []admitBoundary
-		for i, err := range verifyErrs {
-			if err == nil {
-				continue
-			}
-			ownerID := budgeted[i].owner.ID
-			if cached[ownerID] && (errors.Is(err, scripts.ErrDurableMissing) || errors.Is(err, limits.ErrUninitializedCost)) {
-				retryOwners = append(retryOwners, ownerID)
-				retryBoundaries = append(retryBoundaries, budgeted[i])
-				continue
-			}
-			return err
-		}
-		if len(retryOwners) > 0 {
-			if err := y.installOwnerProjections(ctx, retryOwners, projections); err != nil {
-				return err
-			}
-			retryCalls := make([]scripts.Call, len(retryBoundaries))
-			for i, b := range retryBoundaries {
-				retryCalls[i] = y.scripts.VerifyCostCall(scripts.BudgetCaps(b.budget))
-			}
-			for _, err := range y.scripts.RunCalls(ctx, retryCalls) {
-				if err != nil {
-					return err
-				}
-			}
 		}
 	}
 
