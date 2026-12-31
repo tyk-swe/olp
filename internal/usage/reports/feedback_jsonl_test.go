@@ -1,11 +1,15 @@
 package reports
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func TestCreateFeedbackInputValidate(t *testing.T) {
@@ -277,4 +281,149 @@ func encodeJSONLRows(items []RequestJSONLRow, format JSONLFormat) ([]byte, error
 		}
 	}
 	return buffer.Bytes(), nil
+}
+
+type fakeJSONLRows struct {
+	pgx.Rows
+	rows   [][]any
+	index  int
+	closed bool
+}
+
+func (r *fakeJSONLRows) Close()     { r.closed = true }
+func (r *fakeJSONLRows) Err() error { return nil }
+func (r *fakeJSONLRows) Next() bool {
+	if r.index >= len(r.rows) {
+		return false
+	}
+	r.index++
+	return true
+}
+
+func (r *fakeJSONLRows) Scan(dest ...any) error {
+	row := r.rows[r.index-1]
+	if len(dest) != len(row) {
+		return errors.New("scan column count mismatch")
+	}
+	for i, val := range row {
+		if val == nil {
+			continue
+		}
+		switch target := dest[i].(type) {
+		case *string:
+			*target = val.(string)
+		case **string:
+			s := val.(string)
+			*target = &s
+		case *time.Time:
+			*target = val.(time.Time)
+		case *int32:
+			*target = val.(int32)
+		case **int32:
+			v := val.(int32)
+			*target = &v
+		case *int64:
+			*target = val.(int64)
+		case *bool:
+			*target = val.(bool)
+		case *[]byte:
+			*target = val.([]byte)
+		}
+	}
+	return nil
+}
+
+type fakeJSONLQueryer struct {
+	lastSQL string
+	rows    [][]any
+}
+
+func (q *fakeJSONLQueryer) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
+	q.lastSQL = sql
+	return &fakeJSONLRows{rows: q.rows}, nil
+}
+
+func (q *fakeJSONLQueryer) QueryRow(context.Context, string, ...any) pgx.Row {
+	return nil
+}
+
+func makeFakeJSONLBaseRow(id string, started time.Time) []any {
+	var row RequestExportRow
+	// Match RequestExportRow.scanTargets() + &item.Model + &feedbackRaw.
+	n := len(row.scanTargets()) + 2
+	vals := make([]any, n)
+	vals[0] = id           // ID
+	vals[5] = "chat-route" // Route
+	vals[6] = "generation" // Operation
+	vals[7] = "openai"     // Surface
+	vals[8] = started      // StartedAt
+	vals[10] = int32(200)  // StatusCode
+	vals[14] = int32(1)    // AttemptCount
+	vals[n-2] = "gpt-4o"   // Model
+	vals[n-1] = []byte("[]")
+	return vals
+}
+
+func TestReadRequestJSONLExportGatingAndPayloadReads(t *testing.T) {
+	t.Parallel()
+	started := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	projectID := "aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+
+	t.Run("includePayloads=false omits payload join and emits metadata only", func(t *testing.T) {
+		t.Parallel()
+		for _, format := range []JSONLFormat{JSONLFormatEvalRecord, JSONLFormatOpenAIMessages} {
+			q := &fakeJSONLQueryer{
+				rows: [][]any{makeFakeJSONLBaseRow("req-1", started)},
+			}
+			res, err := ReadRequestJSONLExport(t.Context(), q, RequestFilters{Projects: AllProjects()}, format, false)
+			if err != nil {
+				t.Fatalf("format=%s ReadRequestJSONLExport: %v", format, err)
+			}
+			if strings.Contains(q.lastSQL, "olp.request_captured_payloads") {
+				t.Fatalf("format=%s unexpectedly joined request_captured_payloads when includePayloads=false: %s", format, q.lastSQL)
+			}
+			if len(res.PayloadReads) != 0 {
+				t.Fatalf("format=%s PayloadReads = %+v, want empty", format, res.PayloadReads)
+			}
+			if !strings.Contains(string(res.Data), `"payload_available":false`) {
+				t.Fatalf("format=%s output = %s, want payload_available:false", format, res.Data)
+			}
+		}
+	})
+
+	t.Run("includePayloads=true joins payloads and records only rows with available payloads", func(t *testing.T) {
+		t.Parallel()
+		rowWithPayload := append(makeFakeJSONLBaseRow("req-with-payload", started),
+			projectID,
+			true,
+			[]byte(`{"messages":[{"role":"user","content":"PAYLOAD_CANARY_12345"}]}`),
+			"assistant canary reply",
+			[]byte(`[]`),
+		)
+		rowWithoutPayload := append(makeFakeJSONLBaseRow("req-without-payload", started),
+			projectID,
+			false,
+			nil,
+			nil,
+			nil,
+		)
+		for _, format := range []JSONLFormat{JSONLFormatEvalRecord, JSONLFormatOpenAIMessages} {
+			q := &fakeJSONLQueryer{
+				rows: [][]any{rowWithPayload, rowWithoutPayload},
+			}
+			res, err := ReadRequestJSONLExport(t.Context(), q, RequestFilters{Projects: AllProjects()}, format, true)
+			if err != nil {
+				t.Fatalf("format=%s ReadRequestJSONLExport: %v", format, err)
+			}
+			if !strings.Contains(q.lastSQL, "LEFT JOIN olp.request_captured_payloads cp") {
+				t.Fatalf("format=%s expected request_captured_payloads join: %s", format, q.lastSQL)
+			}
+			if !strings.Contains(string(res.Data), "PAYLOAD_CANARY_12345") {
+				t.Fatalf("format=%s missing payload canary in output: %s", format, res.Data)
+			}
+			if len(res.PayloadReads) != 1 || res.PayloadReads[0].RequestID != "req-with-payload" || res.PayloadReads[0].ProjectID == nil || *res.PayloadReads[0].ProjectID != projectID {
+				t.Fatalf("format=%s PayloadReads = %+v, want [req-with-payload/%s]", format, res.PayloadReads, projectID)
+			}
+		}
+	})
 }
