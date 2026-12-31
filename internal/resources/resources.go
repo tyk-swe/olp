@@ -579,7 +579,8 @@ func (s *Store) Update(ctx context.Context, localID, state string, metadata json
 		SET state=COALESCE($2,state), metadata=metadata||COALESCE($3,'{}'::jsonb),
 			expires_at=COALESCE($4,expires_at), updated_at=now()
 		WHERE id=$1 AND state<>$5 AND (expires_at IS NULL OR expires_at>now())
- AND kind NOT IN ('continuation','strict_file','strict_batch') AND (kind<>'strict_response' OR ($3::jsonb IS NULL AND $4::timestamptz IS NULL))`,
+ AND kind NOT IN ('continuation','strict_file','strict_batch') AND (kind<>'strict_response' OR ($3::jsonb IS NULL AND $4::timestamptz IS NULL))
+ AND (kind<>'gemini_upload' OR state<>'cancelled')`,
 		id, nilIfEmpty(state), nilIfEmpty(string(metadata)), expiresAt, StateDeleted)
 	if err != nil {
 		return fmt.Errorf("provider resource update: %w", err)

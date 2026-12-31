@@ -471,6 +471,10 @@ func (u upload) advance(ctx context.Context, resp *kernel.PinnedResponse, offset
 	commitCtx, stop := refs.CommitContext(ctx)
 	err := u.store.Update(commitCtx, u.session.ID, "active", metadata, nil)
 	stop()
+	if errors.Is(err, resources.ErrNotFound) {
+		u.kernel.Entry.Refuse(u.x, u.w, fault.ServerError(http.StatusConflict, "resource_transition", "The Gemini upload session is no longer active."))
+		return
+	}
 	if err != nil {
 		u.fail()
 		u.kernel.Entry.Refuse(u.x, u.w, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The Gemini upload offset could not be stored."))
@@ -511,6 +515,9 @@ func (u upload) bind(ctx context.Context, resp *kernel.PinnedResponse, offset in
 		UpstreamID: file.upstreamID, State: file.state, Metadata: withManifest(file.metadata, manifest), ExpiresAt: file.expires,
 	})
 	stop()
+	if errors.Is(storeErr, resources.ErrTransition) || errors.Is(storeErr, resources.ErrNotFound) {
+		return nil, fault.ServerError(http.StatusConflict, "resource_transition", "The Gemini upload session is no longer active.")
+	}
 	if storeErr != nil {
 		u.fail()
 		return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The finalized Gemini file could not be stored.")
