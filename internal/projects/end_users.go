@@ -110,12 +110,61 @@ func normalizeEndUserUpsert(digest string, template *string, custom *authority.A
 	}, nil
 }
 
+func (rec *projectEndUserRecord) unmarshalLimits(rawLimits []byte) error {
+	if len(rawLimits) == 0 {
+		return nil
+	}
+	return json.Unmarshal(rawLimits, &rec.Limits)
+}
+
+func (rec *projectEndUserRecord) hydrateLimits(rawLimits []byte, templates authority.LimitTemplates) error {
+	if err := rec.unmarshalLimits(rawLimits); err != nil {
+		return err
+	}
+	rec.EffectiveLimits = compileEffectiveLimits(templates, rec.LimitTemplate, rec.Limits, rec.Blocked)
+	return nil
+}
+
+func (rec projectEndUserRecord) canonical() projectEndUserCanonical {
+	return projectEndUserCanonical{
+		EndUserDigest: rec.EndUserDigest,
+		LimitTemplate: rec.LimitTemplate,
+		Limits:        rec.Limits,
+		Blocked:       rec.Blocked,
+	}
+}
+
 func endUserDigestParam(r *http.Request) (string, error) {
 	digest := r.PathValue("end_user_digest")
 	if !attribution.ValidEndUserDigest(digest) {
 		return "", problem.Fail(http.StatusBadRequest, "invalid_identifier", "Use a 64-character lowercase SHA-256 hex digest.")
 	}
 	return digest, nil
+}
+
+func projectEndUserParams(r *http.Request) (string, string, error) {
+	projectID, err := httpkit.IDParam(r, "project_id")
+	if err != nil {
+		return "", "", err
+	}
+	digest, err := endUserDigestParam(r)
+	if err != nil {
+		return "", "", err
+	}
+	return projectID, digest, nil
+}
+
+func loadProjectTemplatesForChange(ctx context.Context, projectID string) func(pgx.Tx, authz.Principal) (authority.LimitTemplates, error) {
+	return func(tx pgx.Tx, p authz.Principal) (authority.LimitTemplates, error) {
+		if err := p.Project(&projectID, authz.Change); err != nil {
+			return nil, err
+		}
+		var templates authority.LimitTemplates
+		if err := tx.QueryRow(ctx, "SELECT COALESCE(limit_templates,'{}'::jsonb) FROM olp.projects WHERE id=$1 FOR SHARE", projectID).Scan(&templates); err != nil {
+			return nil, err
+		}
+		return templates, nil
+	}
 }
 
 func compileEffectiveLimits(templates authority.LimitTemplates, template *string, custom authority.AdmissionLimits, blocked bool) authority.AdmissionLimits {
@@ -213,12 +262,9 @@ func (s *Server) listProjectEndUsers(r *http.Request, principal authz.Principal)
 		if err = rows.Scan(&rec.EndUserDigest, &rec.LimitTemplate, &rawLimits, &rec.Blocked, &rec.ETag, &rec.CreatedAt, &rec.UpdatedAt); err != nil {
 			return httpkit.Reply{}, err
 		}
-		if len(rawLimits) > 0 {
-			if err = json.Unmarshal(rawLimits, &rec.Limits); err != nil {
-				return httpkit.Reply{}, err
-			}
+		if err = rec.hydrateLimits(rawLimits, templates); err != nil {
+			return httpkit.Reply{}, err
 		}
-		rec.EffectiveLimits = compileEffectiveLimits(templates, rec.LimitTemplate, rec.Limits, rec.Blocked)
 		items = append(items, rec)
 	}
 	if err = rows.Err(); err != nil {
@@ -228,11 +274,7 @@ func (s *Server) listProjectEndUsers(r *http.Request, principal authz.Principal)
 }
 
 func (s *Server) getProjectEndUser(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
-	projectID, err := httpkit.IDParam(r, "project_id")
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	digest, err := endUserDigestParam(r)
+	projectID, digest, err := projectEndUserParams(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -249,12 +291,9 @@ func (s *Server) getProjectEndUser(r *http.Request, principal authz.Principal) (
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if len(rawLimits) > 0 {
-		if err = json.Unmarshal(rawLimits, &rec.Limits); err != nil {
-			return httpkit.Reply{}, err
-		}
+	if err = rec.hydrateLimits(rawLimits, templates); err != nil {
+		return httpkit.Reply{}, err
 	}
-	rec.EffectiveLimits = compileEffectiveLimits(templates, rec.LimitTemplate, rec.Limits, rec.Blocked)
 	return httpkit.Detail(rec, rec.ETag), nil
 }
 
@@ -279,11 +318,7 @@ func (s *Server) upsertProjectEndUser(r *http.Request, _ authz.Principal) (httpk
 }
 
 func (s *Server) putProjectEndUser(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	projectID, err := httpkit.IDParam(r, "project_id")
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	digest, err := endUserDigestParam(r)
+	projectID, digest, err := projectEndUserParams(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -299,16 +334,7 @@ func (s *Server) putProjectEndUser(r *http.Request, _ authz.Principal) (httpkit.
 }
 
 func (s *Server) applyProjectEndUserUpsert(r *http.Request, projectID string, canonical projectEndUserCanonical) (httpkit.Reply, error) {
-	return access.Mutate(s.access, r, access.Row("projects", projectID).Authority(), canonical, func(tx pgx.Tx, p authz.Principal) (authority.LimitTemplates, error) {
-		if err := p.Project(&projectID, authz.Change); err != nil {
-			return nil, err
-		}
-		var templates authority.LimitTemplates
-		if err := tx.QueryRow(r.Context(), "SELECT COALESCE(limit_templates,'{}'::jsonb) FROM olp.projects WHERE id=$1 FOR SHARE", projectID).Scan(&templates); err != nil {
-			return nil, err
-		}
-		return templates, nil
-	}, func(tx pgx.Tx, _ authz.Principal, templates authority.LimitTemplates) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.access, r, access.Row("projects", projectID).Authority(), canonical, loadProjectTemplatesForChange(r.Context(), projectID), func(tx pgx.Tx, _ authz.Principal, templates authority.LimitTemplates) (httpkit.Reply, access.Event, error) {
 		if canonical.LimitTemplate != nil {
 			if _, err := templates.Resolve(canonical.LimitTemplate, authority.AdmissionLimits{}); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
@@ -341,12 +367,7 @@ func (s *Server) applyProjectEndUserUpsert(r *http.Request, projectID string, ca
 			status = http.StatusCreated
 			location = "/api/v1/projects/" + projectID + "/end-users/" + canonical.EndUserDigest
 		} else {
-			before = projectEndUserCanonical{
-				EndUserDigest: existing.EndUserDigest,
-				LimitTemplate: existing.LimitTemplate,
-				Limits:        existing.Limits,
-				Blocked:       existing.Blocked,
-			}
+			before = existing.canonical()
 		}
 		reply := httpkit.Reply{Status: status, Location: location, ETag: rec.ETag, Body: rec}
 		event := access.Event{
@@ -362,11 +383,7 @@ func (s *Server) applyProjectEndUserUpsert(r *http.Request, projectID string, ca
 }
 
 func (s *Server) deleteProjectEndUser(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	projectID, err := httpkit.IDParam(r, "project_id")
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	digest, err := endUserDigestParam(r)
+	projectID, digest, err := projectEndUserParams(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -395,12 +412,7 @@ func (s *Server) deleteProjectEndUser(r *http.Request, _ authz.Principal) (httpk
 		if _, err := release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		before := projectEndUserCanonical{
-			EndUserDigest: existing.EndUserDigest,
-			LimitTemplate: existing.LimitTemplate,
-			Limits:        existing.Limits,
-			Blocked:       existing.Blocked,
-		}
+		before := existing.canonical()
 		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{
 			Action:   "project.end_user.delete",
 			Resource: "project_end_user",
@@ -424,16 +436,7 @@ func (s *Server) bulkUpsertProjectEndUsers(r *http.Request, _ authz.Principal) (
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.access, r, access.Row("projects", projectID).Authority(), canonicalItems, func(tx pgx.Tx, p authz.Principal) (authority.LimitTemplates, error) {
-		if err := p.Project(&projectID, authz.Change); err != nil {
-			return nil, err
-		}
-		var templates authority.LimitTemplates
-		if err := tx.QueryRow(r.Context(), "SELECT COALESCE(limit_templates,'{}'::jsonb) FROM olp.projects WHERE id=$1 FOR SHARE", projectID).Scan(&templates); err != nil {
-			return nil, err
-		}
-		return templates, nil
-	}, func(tx pgx.Tx, _ authz.Principal, templates authority.LimitTemplates) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.access, r, access.Row("projects", projectID).Authority(), canonicalItems, loadProjectTemplatesForChange(r.Context(), projectID), func(tx pgx.Tx, _ authz.Principal, templates authority.LimitTemplates) (httpkit.Reply, access.Event, error) {
 		for _, item := range canonicalItems {
 			if item.LimitTemplate != nil {
 				if _, err := templates.Resolve(item.LimitTemplate, authority.AdmissionLimits{}); err != nil {
@@ -499,10 +502,8 @@ func loadLockedProjectEndUser(ctx context.Context, tx pgx.Tx, projectID, digest 
 	if err != nil {
 		return projectEndUserRecord{}, false, err
 	}
-	if len(rawLimits) > 0 {
-		if err = json.Unmarshal(rawLimits, &rec.Limits); err != nil {
-			return projectEndUserRecord{}, false, err
-		}
+	if err = rec.unmarshalLimits(rawLimits); err != nil {
+		return projectEndUserRecord{}, false, err
 	}
 	return rec, true, nil
 }
@@ -532,12 +533,9 @@ func writeProjectEndUser(ctx context.Context, tx pgx.Tx, projectID string, canon
 	if err != nil {
 		return projectEndUserRecord{}, err
 	}
-	if len(rawLimits) > 0 {
-		if err = json.Unmarshal(rawLimits, &rec.Limits); err != nil {
-			return projectEndUserRecord{}, err
-		}
+	if err = rec.hydrateLimits(rawLimits, templates); err != nil {
+		return projectEndUserRecord{}, err
 	}
-	rec.EffectiveLimits = compileEffectiveLimits(templates, rec.LimitTemplate, rec.Limits, rec.Blocked)
 	return rec, nil
 }
 

@@ -468,9 +468,9 @@
     width: 100%;
     min-width: 0;
     padding: 0.15rem 0.375rem;
-    border: 1px solid transparent;
+    border: 1px solid var(--border-field);
     border-radius: var(--radius-field);
-    background: transparent;
+    background: var(--field);
     color: var(--foreground);
     font-size: var(--text-body-sm);
     font-weight: 600;
@@ -479,10 +479,14 @@
     white-space: nowrap;
   }
 
-  .lane-route-input:hover,
-  .lane-route-input:focus {
-    border-color: var(--border);
-    background: var(--field);
+  .lane-route-input:hover:where(:not(:disabled)) {
+    border-color: var(--border-selected);
+  }
+
+  .lane-route-input:focus-visible {
+    border-color: var(--focus);
+    outline: 2px solid var(--focus);
+    outline-offset: -1px;
   }
 
   .lane-subrow :global(.lane-model) {

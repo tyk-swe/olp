@@ -25,6 +25,26 @@ const modelTagInputSvelte = readFileSync(
   new URL('../lib/features/code-mode/ModelTagInput.svelte', import.meta.url),
   'utf8'
 );
+const bulkRoutePublishPanelSvelte = readFileSync(
+  new URL('../lib/features/routes/BulkRoutePublishPanel.svelte', import.meta.url),
+  'utf8'
+);
+const playgroundPageSvelte = readFileSync(
+  new URL('../lib/features/playground/PlaygroundPage.svelte', import.meta.url),
+  'utf8'
+);
+const playgroundCompareViewSvelte = readFileSync(
+  new URL('../lib/features/playground/PlaygroundCompareView.svelte', import.meta.url),
+  'utf8'
+);
+const batchJobDetailSvelte = readFileSync(
+  new URL('../lib/features/batches/BatchJobDetail.svelte', import.meta.url),
+  'utf8'
+);
+const workloadMappingEditorSvelte = readFileSync(
+  new URL('../lib/features/identity/workload-issuers/WorkloadMappingEditor.svelte', import.meta.url),
+  'utf8'
+);
 
 function parseRootTokens(css: string): Map<string, string> {
   const rootMatch = css.match(/:root\s*\{([\s\S]*?)\}/);
@@ -101,20 +121,28 @@ describe('semantic border token contrast', () => {
       const borderField = color('--border-field');
       const surface = color('--surface');
       const canvas = color('--canvas');
+      const field = color('--field');
       const surfaceSubtle = color('--surface-subtle');
 
       expect(contrastRatio(borderField, surface)).toBeGreaterThanOrEqual(3.5);
       expect(contrastRatio(borderField, canvas)).toBeGreaterThanOrEqual(3.5);
+      expect(contrastRatio(borderField, field)).toBeGreaterThanOrEqual(3.5);
       expect(contrastRatio(borderField, surfaceSubtle)).toBeGreaterThanOrEqual(3);
     });
 
-    it(`meets WCAG 2.2 SC 1.4.11 contrast for selected segment borders in ${theme} mode`, () => {
+    it(`meets WCAG 2.2 SC 1.4.11 contrast for selected segment and active control borders in ${theme} mode`, () => {
       const borderSelected = color('--border-selected');
+      const surface = color('--surface');
+      const field = color('--field');
       const surfaceSubtle = color('--surface-subtle');
       const surfaceSelected = color('--surface-selected');
+      const surfaceHover = color('--surface-hover');
 
+      expect(contrastRatio(borderSelected, surface)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(borderSelected, field)).toBeGreaterThanOrEqual(3);
       expect(contrastRatio(borderSelected, surfaceSubtle)).toBeGreaterThanOrEqual(3);
       expect(contrastRatio(borderSelected, surfaceSelected)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(borderSelected, surfaceHover)).toBeGreaterThanOrEqual(3);
     });
 
     it(`meets WCAG 2.2 SC 1.4.11 contrast for toggle switch track and knob in ${theme} mode`, () => {
@@ -136,6 +164,7 @@ describe('semantic border token contrast', () => {
       for (const surfaceToken of [
         '--canvas',
         '--surface',
+        '--field',
         '--surface-subtle',
         '--surface-selected',
         '--surface-raised',
@@ -173,9 +202,66 @@ describe('semantic border token contrast', () => {
     expect(modelTagInputSvelte).toMatch(/\.suggestion\s*\{[^}]*border:\s*1px solid var\(--border-field\)/);
   });
 
+  it('uses semantic control border tokens and shared utilities across route slug, playground, batch tab, and workload chip controls', () => {
+    expect(bulkRoutePublishPanelSvelte).toMatch(
+      /\.slug-input\s*\{[^}]*border:\s*1px solid var\(--border-field\);[^}]*background:\s*var\(--field\);/s
+    );
+    expect(bulkRoutePublishPanelSvelte).toMatch(
+      /\.slug-input:focus-visible\s*\{[^}]*border-color:\s*var\(--focus\);[^}]*outline:\s*2px solid var\(--focus\);/s
+    );
+
+    expect(playgroundPageSvelte).toMatch(
+      /\.surface-select-inline\s*\{[^}]*border:\s*1px solid var\(--border-field\);[^}]*background:\s*var\(--surface\);/s
+    );
+    expect(playgroundPageSvelte).toMatch(
+      /\.surface-select-inline:focus-within\s*\{[^}]*border-color:\s*var\(--focus\);[^}]*outline:\s*2px solid var\(--focus\);/s
+    );
+
+    expect(playgroundCompareViewSvelte).toMatch(
+      /\.lane-route-input\s*\{[^}]*border:\s*1px solid var\(--border-field\);[^}]*background:\s*var\(--field\);/s
+    );
+    expect(playgroundCompareViewSvelte).toMatch(
+      /\.lane-route-input:hover:where\(:not\(:disabled\)\)\s*\{[^}]*border-color:\s*var\(--border-selected\);/s
+    );
+    expect(playgroundCompareViewSvelte).toMatch(
+      /\.lane-route-input:focus-visible\s*\{[^}]*border-color:\s*var\(--focus\);[^}]*outline:\s*2px solid var\(--focus\);/s
+    );
+
+    expect(controlsCss).toMatch(/\.tab-bar\s*\{[^}]*border-bottom:\s*1px solid var\(--border-hairline\);/s);
+    expect(controlsCss).toMatch(
+      /\.tab-btn\[aria-selected='true'\]\s*\{[^}]*border-color:\s*var\(--border-selected\);[^}]*background:\s*var\(--surface-selected\);/s
+    );
+    expect(controlsCss).toMatch(/\.tab-btn:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus\);/s);
+    expect(batchJobDetailSvelte).toContain('class="tab-bar"');
+    expect(batchJobDetailSvelte).toContain('class="tab-btn"');
+    const batchStyleBlock = batchJobDetailSvelte.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+    expect(batchStyleBlock).not.toMatch(/\.tab-bar\b|\.tab-btn\b/);
+
+    expect(controlsCss).toMatch(
+      /\.control-chip\s*\{[^}]*border:\s*1px solid var\(--border-field\);[^}]*background:\s*var\(--surface-subtle\);/s
+    );
+    expect(controlsCss).toMatch(
+      /\.control-chip:hover:not\(:disabled,\s*\[aria-disabled='true'\]\)\s*\{[^}]*border-color:\s*var\(--border-selected\);/s
+    );
+    expect(controlsCss).toMatch(/\.control-chip:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus\);/s);
+    expect(workloadMappingEditorSvelte).toContain('class="control-chip claim-preset-chip"');
+    const workloadStyleBlock = workloadMappingEditorSvelte.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+    expect(workloadStyleBlock).not.toMatch(/\.claim-preset-chip\s*\{[^}]*border:/s);
+    expect(workloadStyleBlock).not.toMatch(/\.claim-preset-chip:hover/);
+  });
+
   it('preserves forced-colors and focus-visible overrides', () => {
     expect(baseCss).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*--border-selected:\s*Highlight;/);
     expect(controlsCss).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*border-color:\s*ButtonText;/);
+    expect(controlsCss).toMatch(
+      /@media \(forced-colors: active\)\s*\{[\s\S]*\.tab-btn\[aria-selected='true'\]\s*\{[^}]*border:\s*2px solid Highlight;/
+    );
+    expect(controlsCss).toMatch(
+      /@media \(forced-colors: active\)\s*\{[\s\S]*\.control-chip\s*\{[^}]*border-color:\s*ButtonText;/
+    );
+    expect(playgroundPageSvelte).toMatch(
+      /@media \(forced-colors: active\)\s*\{[\s\S]*\.surface-select-inline\s*\{[^}]*border-color:\s*ButtonText;[\s\S]*\.surface-select-inline:focus-within\s*\{[^}]*border-color:\s*Highlight;[^}]*outline:\s*2px solid Highlight;/
+    );
     expect(segmentedSvelte).toMatch(/input:focus-visible \+ \.segment\s*\{[^}]*outline:\s*2px solid var\(--focus\)/);
     expect(segmentedSvelte).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*border:\s*2px solid Highlight;/);
     expect(switchSvelte).toMatch(

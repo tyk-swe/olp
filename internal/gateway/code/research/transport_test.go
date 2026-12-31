@@ -7,9 +7,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
+	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
 func TestResearchRPCFiltering(t *testing.T) {
@@ -147,4 +151,172 @@ func TestResearchAdmissionBeforeDispatch(t *testing.T) {
 	if _, err := h.admitResearchRequest(httptest.NewRecorder(), r); requestpolicy.Refusal(err).Code != "code_research_origin_denied" {
 		t.Fatal(err)
 	}
+}
+
+type researchAuthFixture struct {
+	auth authority.Authority
+	key  *secrets.AuthKey
+}
+
+func (f researchAuthFixture) Authenticate(string) (*authority.Authority, error) {
+	return &f.auth, nil
+}
+
+func (f researchAuthFixture) EndUserDigest(projectID *string, identifier string) string {
+	return secrets.DigestEndUser(f.key, projectID, identifier)
+}
+
+type researchAuthorityLedger struct {
+	Ledger
+	digests []string
+	fn      func(digest string) (authority.Authority, code.Account, error)
+}
+
+func (l *researchAuthorityLedger) AuthorizeResearch(_ context.Context, _ code.Route, _, _, endUserDigest string) (authority.Authority, code.Account, error) {
+	l.digests = append(l.digests, endUserDigest)
+	return l.fn(endUserDigest)
+}
+
+func TestResearchAuthorityEndUserEnforcement(t *testing.T) {
+	t.Parallel()
+
+	authKey := secrets.NewAuthKey([]byte("0123456789abcdef0123456789abcdef"), "inst-1")
+	projectID := "11111111-2222-3333-4444-555555555555"
+	headerSource := "header"
+	aliceDigest := secrets.DigestEndUser(authKey, &projectID, "alice")
+	blockedDigest := secrets.DigestEndUser(authKey, &projectID, "mallory")
+
+	route := code.Route{
+		ID:        "route-1",
+		ProjectID: projectID,
+		Tools:     &code.ResearchTools{AccountID: "acct-1", Services: []string{"search"}},
+	}
+	account := code.Account{ID: "acct-1", ProjectID: projectID}
+
+	templates := authority.LimitTemplates{
+		"pro": {RequestsPerMinute: new(int64(90))},
+	}
+	proTier := "pro"
+	aliceEntry, err := authority.CompileProjectEndUserEntry(templates, &proTier, authority.AdmissionLimits{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blockedEntry, err := authority.CompileProjectEndUserEntry(templates, &proTier, authority.AdmissionLimits{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gate := ingress.NewGate(researchAuthFixture{key: authKey}, nil, nil, 0, time.Now)
+
+	t.Run("passes EndUserDigest and preserves scoped limits", func(t *testing.T) {
+		ledger := &researchAuthorityLedger{
+			fn: func(digest string) (authority.Authority, code.Account, error) {
+				return authority.Authority{
+					ID:              "key-1",
+					ProjectID:       &projectID,
+					Policy:          authority.KeyPolicy{EndUserSource: &headerSource},
+					ProjectEndUsers: authority.NewScopedProjectEndUsers(true, digest, &aliceEntry),
+				}, account, nil
+			},
+		}
+		h := New(Dependencies{Ledger: ledger, Gate: gate})
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.Header.Set("X-OLP-End-User", "alice")
+		verified := authority.Authority{
+			ID:        "key-1",
+			ProjectID: &projectID,
+			Policy:    authority.KeyPolicy{EndUserSource: &headerSource},
+		}.WithRequestContext(nil, aliceDigest)
+
+		got, _, err := h.researchAuthority(req, route, "search", verified)
+		if err != nil {
+			t.Fatalf("researchAuthority failed: %v", err)
+		}
+		if len(ledger.digests) != 1 || ledger.digests[0] != aliceDigest {
+			t.Fatalf("AuthorizeResearch digests = %v, want [%s]", ledger.digests, aliceDigest)
+		}
+		gotLimits := got.LimitsFor("code")
+		if rpm := gotLimits.Policy(authority.ProjectUser).RequestsPerMinute; rpm == nil || *rpm != 90 {
+			t.Fatalf("ProjectUser rpm = %v, want 90", rpm)
+		}
+	})
+
+	t.Run("rejects blocked end user", func(t *testing.T) {
+		ledger := &researchAuthorityLedger{
+			fn: func(digest string) (authority.Authority, code.Account, error) {
+				return authority.Authority{
+					ID:              "key-1",
+					ProjectID:       &projectID,
+					Policy:          authority.KeyPolicy{EndUserSource: &headerSource},
+					ProjectEndUsers: authority.NewScopedProjectEndUsers(true, digest, &blockedEntry),
+				}, account, nil
+			},
+		}
+		h := New(Dependencies{Ledger: ledger, Gate: gate})
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.Header.Set("X-OLP-End-User", "mallory")
+		verified := authority.Authority{
+			ID:        "key-1",
+			ProjectID: &projectID,
+			Policy:    authority.KeyPolicy{EndUserSource: &headerSource},
+		}.WithRequestContext(nil, blockedDigest)
+
+		_, _, err := h.researchAuthority(req, route, "search", verified)
+		refusal := requestpolicy.Refusal(err)
+		if refusal == nil || refusal.Status != 403 || refusal.Code != "code_permission_denied" {
+			t.Fatalf("blocked research user: got %v, want 403 code_permission_denied", err)
+		}
+	})
+
+	t.Run("rejects EndUserSource==nil when scoped registry is active", func(t *testing.T) {
+		ledger := &researchAuthorityLedger{
+			fn: func(string) (authority.Authority, code.Account, error) {
+				return authority.Authority{
+					ID:              "key-1",
+					ProjectID:       &projectID,
+					ProjectEndUsers: authority.NewScopedProjectEndUsers(true, "", nil),
+				}, account, nil
+			},
+		}
+		h := New(Dependencies{Ledger: ledger, Gate: gate})
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		verified := authority.Authority{ID: "key-1", ProjectID: &projectID}
+
+		_, _, err := h.researchAuthority(req, route, "search", verified)
+		refusal := requestpolicy.Refusal(err)
+		if refusal == nil || refusal.Status != 400 || refusal.Code != "code_permission_denied" {
+			t.Fatalf("EndUserSource==nil with active registry: got %v, want 400 code_permission_denied", err)
+		}
+	})
+
+	t.Run("re-fetches scoped entry when IdentifyEndUser resolves new digest", func(t *testing.T) {
+		ledger := &researchAuthorityLedger{
+			fn: func(digest string) (authority.Authority, code.Account, error) {
+				var entry *authority.ProjectEndUserEntry
+				if digest == blockedDigest {
+					entry = &blockedEntry
+				}
+				return authority.Authority{
+					ID:              "key-1",
+					ProjectID:       &projectID,
+					Policy:          authority.KeyPolicy{EndUserSource: &headerSource},
+					ProjectEndUsers: authority.NewScopedProjectEndUsers(true, digest, entry),
+				}, account, nil
+			},
+		}
+		h := New(Dependencies{Ledger: ledger, Gate: gate})
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.Header.Set("X-OLP-End-User", "mallory")
+		// Cached authority had empty digest (e.g. EndUserSource was newly configured).
+		verified := authority.Authority{ID: "key-1", ProjectID: &projectID}
+
+		_, _, err := h.researchAuthority(req, route, "search", verified)
+		refusal := requestpolicy.Refusal(err)
+		if refusal == nil || refusal.Status != 403 || refusal.Code != "code_permission_denied" {
+			t.Fatalf("newly resolved blocked digest: got %v, want 403 code_permission_denied", err)
+		}
+		if len(ledger.digests) != 2 || ledger.digests[0] != "" || ledger.digests[1] != blockedDigest {
+			t.Fatalf("AuthorizeResearch digests = %v, want [\"\" %s]", ledger.digests, blockedDigest)
+		}
+	})
 }

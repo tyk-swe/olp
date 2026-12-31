@@ -1,10 +1,11 @@
+import { queryOptions } from '@tanstack/svelte-query';
 import { requestNative } from '#lib/management/transport.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { type CursorPage, pageResult, serializeIfMatch, unwrap, ifMatch } from '#lib/management/http.js';
 import { COLLECTION_PAGE_SIZE, PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
-import type { Provider } from '#lib/domain/providers/api.js';
+import { providerKeys, type Provider } from '#lib/domain/providers/api.js';
 
 type Schemas = components['schemas'];
 
@@ -74,13 +75,29 @@ export async function declareProviderModels(provider: Provider, modelNames: stri
 
 export type Capability = Schemas['CapabilityInput'];
 
-export async function modelCapabilityOptions(kind: Schemas['ProviderKind']) {
+export async function modelCapabilityOptions(kind: Schemas['ProviderKind'], signal?: AbortSignal) {
   return unwrap(
     await apiClient.GET('/api/v1/provider-kinds/{provider_kind}/capabilities', {
-      params: { path: { provider_kind: kind } }
+      params: { path: { provider_kind: kind } },
+      signal
     })
   ).capabilities;
 }
+
+export const providerModelQueries = {
+  snapshot: (providerId: string) =>
+    queryOptions({
+      queryKey: providerKeys.snapshot(providerId),
+      queryFn: ({ signal }) => listProviderModelSnapshot(providerId, signal)
+    }),
+  capabilityOptions: (kind: Schemas['ProviderKind']) =>
+    queryOptions({
+      queryKey: providerKeys.kindCapabilities(kind),
+      staleTime: Infinity,
+      gcTime: Infinity,
+      queryFn: ({ signal }) => modelCapabilityOptions(kind, signal)
+    })
+};
 
 export async function setProviderModel(
   provider: Provider,

@@ -21919,6 +21919,75 @@
         }
       }
     },
+    "/api/v1/prompts/{publication_id}/render": {
+      "post": {
+        "operationId": "render_prompt",
+        "x-olp-read-only": true,
+        "tags": [
+          "agents"
+        ],
+        "summary": "render published prompt",
+        "description": "Render a published prompt revision or label with runtime variables and default parameters without triggering upstream model inference.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PublicationIdPath"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptRenderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rendered prompt messages, parameters, and revision provenance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptRenderResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid render parameters or variables"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Prompt, label, or revision not found"
+          },
+          "409": {
+            "description": "Prompt publication is retired"
+          },
+          "413": {
+            "description": "Rendered prompt exceeds size limit"
+          }
+        }
+      }
+    },
     "/api/v1/prompts/{publication_id}/revisions": {
       "get": {
         "operationId": "list_prompt_revisions",
@@ -26217,7 +26286,7 @@
     "/api/v1/requests/export.jsonl": {
       "get": {
         "summary": "Export requests as JSONL",
-        "description": "Download the filtered request history as newline-delimited JSON in eval_record or openai_messages format. At most 10000 records and 32MiB; larger exports answer 422.",
+        "description": "Download the filtered request history as newline-delimited JSON in eval_record or openai_messages format. Retained payload fields require read_payloads in addition to usage and record request.payload.read audit events; callers with usage alone receive metadata-only rows with payload_available set to false. At most 10000 records and 32MiB; larger exports answer 422.",
         "tags": [
           "requests"
         ],
@@ -64083,6 +64152,103 @@
           "start",
           "end",
           "items"
+        ]
+      },
+      "PromptRenderRequest": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Specific immutable revision ID to render. Mutually exclusive with label."
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "production",
+              "staging"
+            ],
+            "description": "Prompt label to resolve. Mutually exclusive with revision."
+          },
+          "affinity_key": {
+            "type": "string",
+            "description": "Optional sticky routing key for deterministic weighted label splits."
+          },
+          "variables": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Runtime variable values matching the prompt's variable_schema."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "canonical",
+              "openai",
+              "anthropic"
+            ],
+            "default": "canonical",
+            "description": "Output wire format for messages and default parameters."
+          }
+        }
+      },
+      "PromptRenderResponse": {
+        "type": "object",
+        "properties": {
+          "publication_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "production",
+              "staging"
+            ]
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "canonical",
+              "openai",
+              "anthropic"
+            ]
+          },
+          "system": {
+            "type": "string"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromptMessage"
+            }
+          },
+          "default_parameters": {
+            "$ref": "#/components/schemas/PromptDefaultParameters"
+          },
+          "temperature": {
+            "type": "number"
+          },
+          "top_p": {
+            "type": "number"
+          },
+          "max_tokens": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "publication_id",
+          "revision_id",
+          "digest",
+          "format",
+          "messages"
         ]
       },
       "PromptRevisionMetrics": {

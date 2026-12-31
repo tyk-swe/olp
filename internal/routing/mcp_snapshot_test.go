@@ -424,3 +424,219 @@ func TestMCPOpenAPIBindingStyleValidationAndClone(t *testing.T) {
 		t.Fatal("MCPOpenAPIBinding.Clone shared Explode pointer")
 	}
 }
+
+func openAPIBenchmarkSnapshot(toolCount int) (Snapshot, string) {
+	digest := strings.Repeat("a", 64)
+	padding := strings.Repeat("x", 4<<10)
+	schema := json.RawMessage(fmt.Sprintf(`{"type":"object","description":%q,"properties":{"id":{"type":"string"},"tag":{"type":"string"}},"required":["id"],"additionalProperties":false}`, padding))
+	explodeFalse := false
+
+	serverTools := make([]MCPTool, toolCount)
+	ops := make([]MCPOpenAPIOperation, toolCount)
+	pins := make([]agent.Tool, toolCount)
+	for i := range toolCount {
+		name := fmt.Sprintf("op_%03d", i)
+		alias := ids.ToolAlias(mcpServerID, name)
+		serverTools[i] = MCPTool{Name: name, Description: "OpenAPI benchmark tool", InputSchema: schema}
+		ops[i] = MCPOpenAPIOperation{
+			ToolName:    name,
+			OperationID: name,
+			Method:      "GET",
+			Path:        fmt.Sprintf("/v1/items/{id}/%03d", i),
+			Description: "OpenAPI benchmark tool",
+			InputSchema: schema,
+			Parameters: []MCPOpenAPIParameter{
+				{PropertyName: "id", Name: "id", In: "path", Required: true},
+				{PropertyName: "tag", Name: "tag", In: "query", Style: "form", Explode: &explodeFalse},
+			},
+		}
+		pins[i] = agent.Tool{ServerID: mcpServerID, RevisionID: mcpServerRv, CatalogDigest: digest, Name: name, Alias: alias}
+	}
+	cred := mcpCredID
+	price := "0.01"
+	draft := agent.Draft{ProjectID: mcpProject, Name: "openapi-bench-tools", Toolset: &agent.Toolset{Tools: pins}}
+	snapshot := Snapshot{
+		Generation: Generation{ID: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50600", Ordinal: 1},
+		Providers:  map[string]Provider{},
+		Routes:     map[string]Route{},
+		MCPServers: []MCPServer{{
+			ID: mcpServerID, ProjectID: mcpProject, RevisionID: mcpServerRv,
+			Endpoint: "https://api.example.test", Transport: MCPOpenAPI, Protocol: "2025-11-25",
+			Digest: digest, CredentialID: &cred, UnitPrice: &price,
+			OpenAPI: &MCPOpenAPIBinding{
+				SpecURL:    "https://api.example.test/openapi.json",
+				BaseURL:    "https://api.example.test",
+				Operations: ops,
+			},
+			Tools: serverTools,
+		}},
+		AgentPublications: []agent.Revision{{
+			ID: mcpRevision, PublicationID: mcpToolset, ProjectID: mcpProject,
+			Kind: "toolset", Digest: agent.DraftDigest(draft), Definition: draft, Current: true,
+		}},
+	}
+	targetAlias := ids.ToolAlias(mcpServerID, fmt.Sprintf("op_%03d", toolCount-1))
+	return snapshot, targetAlias
+}
+
+func BenchmarkOpenAPIToolset(b *testing.B) {
+	const toolCount = 128
+	baseSnap, targetAlias := openAPIBenchmarkSnapshot(toolCount)
+	view, err := baseSnap.CompiledView()
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	b.Run("SnapshotCompile", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			snap := baseSnap
+			if err := snap.Compile(); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+
+	b.Run("MCPToolset", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			res, ok := view.MCPToolset(mcpRevision)
+			if !ok || len(res.Tools) != toolCount {
+				b.Fatalf("unexpected resolution: %d, %v", len(res.Tools), ok)
+			}
+		}
+	})
+
+	b.Run("MCPToolsetLookup", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			tool, status, ok := view.MCPToolsetLookup(mcpRevision, targetAlias)
+			if !ok || status != MCPToolsetLookupFound || tool.Alias != targetAlias {
+				b.Fatalf("unexpected lookup: %q, %v, %v", tool.Alias, status, ok)
+			}
+		}
+	})
+}
+
+func TestSnapshotOpenAPICompiledHandleSharingAndIsolation(t *testing.T) {
+	// Verify nil-safety on compiled handle and zero-value operation.
+	var nilCompiled *CompiledMCPOpenAPIBinding
+	if nilCompiled.SpecURL() != "" || nilCompiled.BaseURL() != "" || nilCompiled.OperationCount() != 0 {
+		t.Fatal("nil CompiledMCPOpenAPIBinding returned non-empty metadata")
+	}
+	if _, ok := nilCompiled.LookupOperation("op"); ok {
+		t.Fatal("nil CompiledMCPOpenAPIBinding resolved an operation")
+	}
+	for range nilCompiled.Operations() {
+		t.Fatal("nil CompiledMCPOpenAPIBinding yielded an operation")
+	}
+	var zeroOp CompiledMCPOpenAPIOperation
+	if zeroOp.ToolName() != "" || zeroOp.Method() != "" || zeroOp.Path() != "" || zeroOp.InputSchema() != nil || zeroOp.Parameters() != nil || zeroOp.ParameterCount() != 0 {
+		t.Fatal("zero CompiledMCPOpenAPIOperation returned non-zero values")
+	}
+
+	snap, targetAlias := openAPIBenchmarkSnapshot(4)
+	view, err := snap.CompiledView()
+	if err != nil {
+		t.Fatalf("CompiledView: %v", err)
+	}
+
+	// Mutating the source snapshot after CompiledView must not affect the compiled view.
+	snap.MCPServers[0].OpenAPI.Operations[0].InputSchema[0] = '['
+	*snap.MCPServers[0].OpenAPI.Operations[0].Parameters[1].Explode = true
+
+	res, ok := view.MCPToolset(mcpRevision)
+	if !ok || len(res.Tools) != 4 {
+		t.Fatalf("MCPToolset = (%d, %v), want (4, true)", len(res.Tools), ok)
+	}
+	handle := res.Tools[0].OpenAPI
+	if handle == nil {
+		t.Fatal("expected non-nil compiled OpenAPI handle")
+	}
+	for i := 1; i < len(res.Tools); i++ {
+		if res.Tools[i].OpenAPI != handle {
+			t.Fatalf("tool %d did not share compiled OpenAPI handle pointer with tool 0", i)
+		}
+	}
+	if handle.SpecURL() != "https://api.example.test/openapi.json" || handle.BaseURL() != "https://api.example.test" || handle.OperationCount() != 4 {
+		t.Fatalf("unexpected compiled handle metadata: spec=%q base=%q count=%d", handle.SpecURL(), handle.BaseURL(), handle.OperationCount())
+	}
+
+	// Mutating returned MCPToolsetTool fields and accessor copies must not corrupt the snapshot.
+	tool, status, ok := view.MCPToolsetLookup(mcpRevision, targetAlias)
+	if !ok || status != MCPToolsetLookupFound {
+		t.Fatalf("MCPToolsetLookup = (%v, %v), want (Found, true)", status, ok)
+	}
+	if tool.OpenAPI != handle {
+		t.Fatal("MCPToolsetLookup did not return the shared compiled OpenAPI handle")
+	}
+	tool.InputSchema[0] = '['
+	*tool.UnitPrice = "99.99"
+	*tool.CredentialID = mcpRevision
+
+	op, found := tool.OpenAPI.LookupOperation("op_000")
+	if !found {
+		t.Fatal("LookupOperation(op_000) not found")
+	}
+	schemaCopy := op.InputSchema()
+	schemaCopy[0] = '['
+	paramsCopy := op.Parameters()
+	paramsCopy[0].Name = "mutated"
+	*paramsCopy[1].Explode = true
+	mappingCopy := op.MappingOperation()
+	mappingCopy.Parameters[0].Name = "mutated-mapping"
+	*mappingCopy.Parameters[1].Explode = true
+
+	fresh, status, ok := view.MCPToolsetLookup(mcpRevision, targetAlias)
+	if !ok || status != MCPToolsetLookupFound {
+		t.Fatalf("re-lookup = (%v, %v), want (Found, true)", status, ok)
+	}
+	if fresh.InputSchema[0] != '{' || *fresh.UnitPrice != "0.01" || *fresh.CredentialID != mcpCredID {
+		t.Fatal("MCPToolsetLookup shares mutable tool fields with compiled snapshot")
+	}
+	freshOp, found := fresh.OpenAPI.LookupOperation("op_000")
+	if !found {
+		t.Fatal("re-lookup op_000 not found")
+	}
+	if freshOp.InputSchema()[0] != '{' {
+		t.Fatal("CompiledMCPOpenAPIOperation.InputSchema exposed mutable backing bytes")
+	}
+	freshParams := freshOp.Parameters()
+	if freshParams[0].Name != "id" || freshParams[1].Explode == nil || *freshParams[1].Explode {
+		t.Fatalf("CompiledMCPOpenAPIOperation.Parameters exposed mutable state: %+v", freshParams)
+	}
+	var seqCount int
+	for p := range freshOp.ParametersSeq() {
+		seqCount++
+		if p.Name() == "tag" {
+			explodeVal, explodeSet := p.Explode()
+			if !explodeSet || explodeVal {
+				t.Fatalf("ParametersSeq Explode = (%v, %v), want (false, true)", explodeVal, explodeSet)
+			}
+		}
+	}
+	if seqCount != 2 {
+		t.Fatalf("ParametersSeq yielded %d params, want 2", seqCount)
+	}
+}
+
+func TestOpenAPIMCPToolsetLookupBoundedAllocs(t *testing.T) {
+	const toolCount = 128
+	snap, targetAlias := openAPIBenchmarkSnapshot(toolCount)
+	view, err := snap.CompiledView()
+	if err != nil {
+		t.Fatalf("CompiledView: %v", err)
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		tool, status, ok := view.MCPToolsetLookup(mcpRevision, targetAlias)
+		if !ok || status != MCPToolsetLookupFound || tool.OpenAPI == nil {
+			t.Fatalf("unexpected lookup: status=%v ok=%v openapi=%v", status, ok, tool.OpenAPI != nil)
+		}
+	})
+	if allocs > 10 {
+		t.Fatalf("MCPToolsetLookup allocated %.1f times per call on a %d-operation OpenAPI toolset, want <= 10 (possible MCPOpenAPIBinding.Clone regression)", allocs, toolCount)
+	}
+}

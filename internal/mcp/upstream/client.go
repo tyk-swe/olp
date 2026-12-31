@@ -31,7 +31,7 @@ type Catalog struct {
 func CertifyOptions(ctx context.Context, policy *egress.Policy, endpoint string, credential []byte, opts TransportOptions) (*Catalog, error) {
 	certifyContext, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	c, err := dialTransport(certifyContext, policy, endpoint, credential, opts.Executables, TransportOptions{ClientName: "openllmproxy-certifier", Timeout: 10 * time.Second, Transport: opts.Transport, Stdio: opts.Stdio, OpenAPI: opts.OpenAPI})
+	c, err := dialTransport(certifyContext, policy, endpoint, credential, opts.Executables, TransportOptions{ClientName: "openllmproxy-certifier", Timeout: 10 * time.Second, Transport: opts.Transport, Stdio: opts.Stdio, OpenAPI: opts.OpenAPI, CompiledOpenAPI: opts.CompiledOpenAPI})
 	if err != nil {
 		return nil, ErrCertification
 	}
@@ -80,9 +80,9 @@ func CertifyCatalog(ctx context.Context, upstream Upstream, credential []byte) (
 			// PostgreSQL may reorder schema JSON, so use the canonical encoding
 			// above and exclude raw schema bytes from the mapping.
 			if rest, ok := upstream.(*openAPITransport); ok {
-				ops := slices.Clone(rest.binding.Operations)
-				for i := range ops {
-					ops[i].InputSchema = nil
+				ops := make([]routing.MCPOpenAPIOperation, 0, rest.binding.OperationCount())
+				for op := range rest.binding.Operations() {
+					ops = append(ops, op.MappingOperation())
 				}
 				mapping, err := json.Marshal(ops)
 				if err != nil {

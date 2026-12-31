@@ -8,7 +8,7 @@
   const projectOptions = $derived(target.projects.map(({ id, name }) => ({ value: id, label: name })));
   const datasetOptions = $derived(
     target.datasets.map((dataset) => {
-      const project = target.source === 'logs' && target.projects.find((item) => item.id === dataset.project_id);
+      const project = target.projects.find((item) => item.id === dataset.project_id);
       const prefix = project ? project.name + ' / ' : '';
       return { value: dataset.id, label: `${prefix}${dataset.name} (${dataset.item_count} items)` };
     })

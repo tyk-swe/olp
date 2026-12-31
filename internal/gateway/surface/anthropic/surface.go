@@ -1,6 +1,7 @@
 package anthropic
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -8,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/modelpath"
 	"github.com/tyk-swe/olp/internal/gateway/models"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
@@ -79,4 +81,36 @@ func (s surface) begin(w http.ResponseWriter, r *http.Request, family wire.Forma
 		return x, authority, false
 	}
 	return x, authority, true
+}
+
+type anthropicResource struct {
+	family       wire.Format
+	kind         string
+	missing      string
+	unreadable   string
+	requiredBeta string
+}
+
+func (s surface) resourceCall(w http.ResponseWriter, r *http.Request, descriptor anthropicResource, use pinned.RetainedUse, op func(context.Context, *kernel.Run, *resources.Resource, *kernel.Pin) *fault.Error) {
+	lookup := pinned.ResourceLookup{
+		Kind: descriptor.kind, ID: r.PathValue("id"),
+		Missing: descriptor.missing, Unreadable: descriptor.unreadable,
+	}
+	s.pinned.ServeResource(w, r, descriptor.family, true, s.begin, func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
+		var required []string
+		if descriptor.requiredBeta != "" {
+			required = []string{descriptor.requiredBeta}
+		}
+		headers, err := betaHeaders(r.Header, required...)
+		if err != nil {
+			return resourcehttp.ResourceTarget{}, err
+		}
+		x.Bindings.PinnedHeaders = headers
+		return s.pinned.ResolveStateResource(ctx, x, authority, lookup, "anthropic", use)
+	}, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
+		if err := mergeProviderBeta(x, target.Pin); err != nil {
+			return err
+		}
+		return op(ctx, x, target.Resource, target.Pin)
+	})
 }

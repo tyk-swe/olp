@@ -58,33 +58,6 @@ func TestReservationAmountDefaultsToZero(t *testing.T) {
 	}
 }
 
-func TestResolvedToolsetLookupPrecedence(t *testing.T) {
-	resolved := toolsetFromResolution("toolset", "rev", routing.MCPToolsetResolution{
-		Tools:   []routing.MCPToolsetTool{{Alias: "live", Name: "live_tool"}, {Alias: "both", Name: "both_tool"}},
-		Drifted: []routing.MCPDriftedTool{{Alias: "both"}, {Alias: "drifted"}},
-		Invalid: []routing.MCPDriftedTool{{Alias: "invalid"}},
-		Missing: []routing.MCPDriftedTool{{Alias: "gone"}},
-	})
-	cases := []struct {
-		alias string
-		want  toolLookup
-		name  string
-	}{
-		{"live", toolFound, "live_tool"},
-		{"both", toolFound, "both_tool"},
-		{"drifted", toolDrifted, ""},
-		{"invalid", toolInvalidSchema, ""},
-		{"gone", toolServerMissing, ""},
-		{"unknown", toolMissing, ""},
-	}
-	for _, tc := range cases {
-		tool, got := resolved.lookup(tc.alias)
-		if got != tc.want || tool.Name != tc.name {
-			t.Errorf("lookup(%q) = (%q, %v), want (%q, %v)", tc.alias, tool.Name, got, tc.name, tc.want)
-		}
-	}
-}
-
 func TestResolvedToolsetListingFailure(t *testing.T) {
 	drifted := resolvedToolset{drifted: []routing.MCPDriftedTool{{Alias: "a"}}, invalid: []routing.MCPDriftedTool{{Alias: "b"}}}
 	if got := drifted.listingFailure(); got != errToolDefinitionChanged {

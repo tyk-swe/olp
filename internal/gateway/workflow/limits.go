@@ -48,15 +48,28 @@ func (run *Run) budget(settled rates.Cost) mcp.WorkflowBudget {
 	return mcp.WorkflowBudget{Limit: *run.bounds.MaxRunCost, Spent: run.priorCost.Add(settled).Add(run.toolCost)}
 }
 
-func (run *Run) checkToolCost(tool Tool) (rates.Cost, bool, *fault.Error) {
-	bound, ok := rates.ParseCost(ptr.Value(tool.Definition.UnitPrice))
-	if run.bounds.MaxRunCost == nil {
-		return bound, ok, nil
+func (run *Run) checkToolBatchCost(tools []Tool) ([]rates.Cost, []bool, *fault.Error) {
+	costs := make([]rates.Cost, len(tools))
+	known := make([]bool, len(tools))
+	var cumulative rates.Cost
+	for i, tool := range tools {
+		bound, ok := rates.ParseCost(ptr.Value(tool.Definition.UnitPrice))
+		costs[i] = bound
+		known[i] = ok
+		if run.bounds.MaxRunCost == nil {
+			continue
+		}
+		if !ok {
+			return nil, nil, unboundedCost()
+		}
+		cumulative = cumulative.Add(bound)
 	}
-	if !ok {
-		return rates.Cost{}, false, unboundedCost()
+	if run.bounds.MaxRunCost != nil && len(tools) > 0 {
+		if err := run.checkCost(run.host.Evidence().Cost(""), cumulative); err != nil {
+			return nil, nil, err
+		}
 	}
-	return bound, true, run.checkCost(run.host.Evidence().Cost(""), bound)
+	return costs, known, nil
 }
 
 func (run *Run) checkCost(settledCost, next rates.Cost) *fault.Error {

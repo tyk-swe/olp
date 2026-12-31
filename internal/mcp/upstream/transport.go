@@ -52,12 +52,13 @@ type ExecutableStarter interface {
 }
 
 type TransportOptions struct {
-	Stdio       *routing.MCPStdioBinding
-	OpenAPI     *routing.MCPOpenAPIBinding
-	Executables ExecutableStarter
-	ClientName  string
-	Timeout     time.Duration
-	Transport   routing.MCPTransport
+	Stdio           *routing.MCPStdioBinding
+	OpenAPI         *routing.MCPOpenAPIBinding
+	CompiledOpenAPI *routing.CompiledMCPOpenAPIBinding
+	Executables     ExecutableStarter
+	ClientName      string
+	Timeout         time.Duration
+	Transport       routing.MCPTransport
 }
 
 type Dial func(context.Context, string, []byte, TransportOptions) (Upstream, error)

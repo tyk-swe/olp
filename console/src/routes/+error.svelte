@@ -2,10 +2,8 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import Button from '#lib/components/Button.svelte';
-  import BrandLink from '#lib/shell/BrandLink.svelte';
-  import BrandingHead from '#lib/shell/branding/BrandingHead.svelte';
+  import SetupFrame from '#lib/shell/SetupFrame.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import ThemeToggle from '#lib/shell/theme/ThemeToggle.svelte';
 
   function sanitizeMessage(raw: string | undefined): string {
     if (!raw) return '';
@@ -81,11 +79,9 @@
   const detail = $derived(sanitizeMessage(page.error?.message));
 </script>
 
-<BrandingHead />
 <PageTitle title={presentation.statusLabel} />
-<div class="error-shell">
-  <main>
-    <BrandLink />
+<SetupFrame>
+  <div class="error-content">
     <h1 class="page-title">{presentation.title}</h1>
     <p class="muted">{presentation.statusLabel}</p>
     <p class="muted">{presentation.description}</p>
@@ -107,31 +103,14 @@
         <a class="button button-secondary" href={resolve('')}>Return to overview</a>
       {/if}
     </div>
-  </main>
-  <ThemeToggle />
-</div>
+  </div>
+</SetupFrame>
 
 <style>
-  .error-shell {
-    display: flex;
-    min-height: 100dvh;
-    flex-direction: column;
-    align-items: center;
-    gap: 2rem;
-    padding: 2rem 1rem 1.5rem;
-  }
-
-  main {
+  .error-content {
     display: grid;
-    width: min(100%, 26rem);
-    grid-template-columns: minmax(0, 1fr);
     gap: 0.75rem;
-    margin-block: auto;
     text-align: center;
-  }
-
-  h1 {
-    margin-top: 1.25rem;
   }
 
   .error-detail {

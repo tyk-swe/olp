@@ -491,27 +491,6 @@
     flex-wrap: wrap;
     align-items: center;
   }
-  .tab-bar {
-    display: flex;
-    gap: 0.25rem;
-    border-bottom: 1px solid var(--border-hairline);
-    padding-bottom: 0.5rem;
-  }
-  .tab-btn {
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: var(--radius-field);
-    padding: 0.45rem 0.85rem;
-    font: inherit;
-    cursor: pointer;
-    color: var(--foreground-muted);
-  }
-  .tab-btn[aria-selected='true'] {
-    background: var(--surface-subtle, rgba(0, 0, 0, 0.05));
-    border-color: var(--border-hairline);
-    color: var(--foreground);
-    font-weight: 600;
-  }
   .preview-toolbar {
     display: flex;
     flex-wrap: wrap;

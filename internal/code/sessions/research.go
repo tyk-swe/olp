@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/plans"
+	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
@@ -40,18 +41,21 @@ func researchAccount(ctx context.Context, q database.Queryer, route code.Route, 
 	return a, err
 }
 
-func (s *Store) AuthorizeResearch(ctx context.Context, route code.Route, key, service string) (keyauthority.Authority, code.Account, error) {
+func (s *Store) AuthorizeResearch(ctx context.Context, route code.Route, key, service, endUserDigest string) (keyauthority.Authority, code.Account, error) {
 	var authority keyauthority.Authority
 	var account code.Account
 	if !route.Tools.Enables(service) {
 		return authority, account, code.Refuse(404, "code_research_disabled")
+	}
+	if endUserDigest != "" && !attribution.ValidEndUserDigest(endUserDigest) {
+		return authority, account, code.Refuse(400, "code_end_user_invalid")
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return authority, account, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err = codeAuthorityFor(ctx, tx, Admission{Route: route, APIKeyID: key}, &authority, codeResearch); err != nil {
+	if err = codeAuthorityFor(ctx, tx, Admission{Route: route, APIKeyID: key, EndUserDigest: endUserDigest}, &authority, codeResearch); err != nil {
 		return authority, account, err
 	}
 	// Dispatch uses the frozen connection, which the gateway authorizer checks.

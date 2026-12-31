@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { listProjects, type Project } from '#lib/domain/projects/api.js';
 import { errorMessage } from '#lib/management/http.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
@@ -11,12 +12,14 @@ export class DatasetTarget {
   datasets = $state<EvalDataset[]>([]);
   projects = $state<Project[]>([]);
   loading = $state(true);
+  loadError = $state('');
   private selectedDatasetIdValue = $state('');
   private selectedProjectIdValue = $state('');
   private newDatasetNameValue = $state('');
   datasetError = $state('');
   projectError = $state('');
   nameError = $state('');
+  private reloadToken = $state(0);
   private readonly role = useRole();
   readonly canCreate = $derived(this.role.allows('POST /api/v1/evals/datasets'));
 
@@ -62,42 +65,40 @@ export class DatasetTarget {
     private readonly projectId: () => string | undefined,
     private readonly report: (message: string) => void
   ) {
-    // A request's route lookup can finish after the user picks a project.
-    // Only use that result to initialize a blank selection.
-    if (source === 'request') {
-      $effect(() => {
-        const project = projectId();
-        if (project && !this.selectedProjectId) this.selectedProjectId = project;
-      });
-    }
-
     $effect(() => {
       const controller = new AbortController();
       const { signal } = controller;
       const project = projectId();
+      void this.reloadToken;
+      // The setter reads the current value; tracking it here would rerun the load.
+      if (project) {
+        untrack(() => (this.selectedProjectId = project));
+      }
       this.loading = true;
+      this.loadError = '';
       this.clearErrors();
-      report('');
       const load = async () => {
         try {
           const [datasetRes, projectList] = await Promise.all([
             listEvalDatasets(project || undefined, signal),
-            !project && this.canCreate ? listProjects(signal).catch(() => []) : Promise.resolve([])
+            !project ? listProjects(signal).catch(() => []) : Promise.resolve([])
           ]);
           if (signal.aborted) return;
           this.datasets = datasetRes.items;
           this.projects = projectList;
-          if (this.datasets.length > 0 && !this.selectedDatasetId) {
-            this.selectedDatasetId = this.datasets[0].id;
+          if (!this.datasets.some((dataset) => dataset.id === this.selectedDatasetId)) {
+            this.selectedDatasetId = this.datasets[0]?.id ?? '';
           }
-          if (source === 'logs' && project) {
+          if (project) {
             this.selectedProjectId = project;
-          } else if (!this.selectedProjectId && projectList.length > 0) {
-            this.selectedProjectId = projectList[0].id;
+          } else if (!projectList.some((item) => item.id === this.selectedProjectId)) {
+            this.selectedProjectId = projectList[0]?.id ?? '';
           }
         } catch (cause) {
           if (!signal.aborted) {
-            report(errorMessage(cause, 'Failed to load evaluation datasets.'));
+            this.datasets = [];
+            this.selectedDatasetId = '';
+            this.loadError = errorMessage(cause, 'Failed to load evaluation datasets.');
           }
         } finally {
           if (!signal.aborted) {
@@ -112,8 +113,18 @@ export class DatasetTarget {
     });
   }
 
+  reload() {
+    this.reloadToken += 1;
+  }
+
   get offersProjects() {
     return !this.projectId() && this.projects.length > 0;
+  }
+
+  projectNameFor(datasetId: string): string | undefined {
+    const dataset = this.datasets.find((item) => item.id === datasetId);
+    if (!dataset?.project_id) return undefined;
+    return this.projects.find((project) => project.id === dataset.project_id)?.name;
   }
 
   clearErrors() {

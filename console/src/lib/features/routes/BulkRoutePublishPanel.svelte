@@ -192,7 +192,7 @@
     width: 100%;
     min-height: var(--control-height-sm);
     padding: 0.25rem 0.625rem;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius-field);
     background: var(--field);
     color: var(--foreground);

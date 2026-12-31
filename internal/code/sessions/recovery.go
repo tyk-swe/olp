@@ -169,7 +169,7 @@ func codeRecoveryDestination(ctx context.Context, tx pgx.Tx, in Admission, opera
 	for _, operation := range operations {
 		selected := in.withOperation(operation)
 		var authority keyauthority.Authority
-		if err := codeAuthority(ctx, tx, selected, &authority); err != nil {
+		if err := codeAuthorityCheck(ctx, tx, selected, &authority, codeInference); err != nil {
 			return code.Operation{}, codeSelection{}, err
 		}
 		selection, err := codeAccount(ctx, tx, selected, "", "", nil)

@@ -50,37 +50,34 @@ func (t windowTotals) snapshots() ([]limits.Snapshot, error) {
 	return pair, nil
 }
 
-func scanPairWithTotal(row pgx.Row) ([]limits.Snapshot, error) {
+func scanPair(row pgx.Row, reconciled bool) ([]limits.Snapshot, error) {
 	var t windowTotals
 	w := &t.windows
 	var totalID *int64
 	var totalCost, totalCharge *string
 	var totalStart, totalEnd, reconciledAt *time.Time
-	if err := row.Scan(&t.owner, &w.DailyID, &t.dailyCost, &t.dailyCharge, &w.MonthlyID, &t.monthCost, &t.charge,
+	dest := []any{
+		&t.owner, &w.DailyID, &t.dailyCost, &t.dailyCharge, &w.MonthlyID, &t.monthCost, &t.charge,
 		&t.unpriced, &t.uncharged, &w.WeeklyID, &t.weeklyCost, &t.weeklyCharge,
 		&w.DailyStart, &w.DailyEnd, &w.MonthlyStart, &w.MonthlyEnd, &w.WeeklyStart, &w.WeeklyEnd,
-		&totalID, &totalCost, &totalCharge, &totalStart, &totalEnd, &reconciledAt); err != nil {
+		&totalID, &totalCost, &totalCharge, &totalStart, &totalEnd, &reconciledAt,
+	}
+	if reconciled {
+		dest = append(dest, &t.dailyCredit, &t.monthCredit, &t.weeklyCredit, &t.totalCredit, &t.costBasis)
+	}
+	if err := row.Scan(dest...); err != nil {
 		return nil, err
 	}
 	t.applyTotal(totalID, totalCost, totalCharge, totalStart, totalEnd, reconciledAt)
 	return t.snapshots()
 }
 
+func scanPairWithTotal(row pgx.Row) ([]limits.Snapshot, error) {
+	return scanPair(row, false)
+}
+
 func scanReconciledPairWithTotal(row pgx.Row) ([]limits.Snapshot, error) {
-	var t windowTotals
-	w := &t.windows
-	var totalID *int64
-	var totalCost, totalCharge *string
-	var totalStart, totalEnd, reconciledAt *time.Time
-	if err := row.Scan(&t.owner, &w.DailyID, &t.dailyCost, &t.dailyCharge, &w.MonthlyID, &t.monthCost, &t.charge,
-		&t.unpriced, &t.uncharged, &w.WeeklyID, &t.weeklyCost, &t.weeklyCharge,
-		&w.DailyStart, &w.DailyEnd, &w.MonthlyStart, &w.MonthlyEnd, &w.WeeklyStart, &w.WeeklyEnd,
-		&totalID, &totalCost, &totalCharge, &totalStart, &totalEnd, &reconciledAt,
-		&t.dailyCredit, &t.monthCredit, &t.weeklyCredit, &t.totalCredit, &t.costBasis); err != nil {
-		return nil, err
-	}
-	t.applyTotal(totalID, totalCost, totalCharge, totalStart, totalEnd, reconciledAt)
-	return t.snapshots()
+	return scanPair(row, true)
 }
 
 func (t *windowTotals) applyTotal(totalID *int64, totalCost, totalCharge *string, totalStart, totalEnd, reconciledAt *time.Time) {

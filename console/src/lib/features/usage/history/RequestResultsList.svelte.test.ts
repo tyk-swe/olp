@@ -563,4 +563,40 @@ describe('RequestResultsList accessible names', () => {
       expect(liveRegion?.textContent).toContain('Refreshed. Last checked');
     });
   });
+
+  it('forwards active project_id query parameter into trace links', async () => {
+    const withTrace = [{ ...sampleRequests[0], trace_id: '0123456789abcdef0123456789abcdef' }];
+    serve(() => json({ items: withTrace, next_cursor: null }), ['read', 'usage']);
+    const listState = requestUrl.state(new URLSearchParams('project_id=proj-alpha'));
+
+    const { target, value: component } = mountState(
+      ({ target }) => {
+        const requests = createQuery(() => ({
+          queryKey: ['requests', 'trace-project-id'],
+          queryFn: ({ signal }) => listRequests({ limit: 50, project_id: 'proj-alpha' }, signal)
+        }));
+        return mount(RequestResultsList, {
+          target,
+          props: {
+            requests,
+            listState,
+            queryProblem: null,
+            exporting: false,
+            exportError: '',
+            pollInterval: false,
+            onPollChange: () => {},
+            onExport: () => {}
+          },
+          context: getAllContexts()
+        });
+      },
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    await eventually(() => {
+      const traceLink = target.querySelector<HTMLAnchorElement>('.desktop-results a[aria-label="Trace request req-1"]');
+      expect(traceLink?.getAttribute('href')).toBe('/traces/0123456789abcdef0123456789abcdef?project_id=proj-alpha');
+    });
+  });
 });
