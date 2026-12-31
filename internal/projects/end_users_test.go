@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -129,4 +130,172 @@ func TestNormalizeBulkProjectEndUsersBeyond256(t *testing.T) {
 		{EndUserDigest: &dupDigest},
 	})
 	assertProblem(t, err, http.StatusUnprocessableEntity, "validation_failed", "items", "Each end user may appear only once per bulk request.")
+}
+
+func TestProjectEndUserParams(t *testing.T) {
+	const validProjectID = "11111111-2222-3333-4444-555555555555"
+	validDigest := strings.Repeat("a", 64)
+
+	newReq := func(projectID, digest string) *http.Request {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/projects/"+projectID+"/end-users/"+digest, nil)
+		req.SetPathValue("project_id", projectID)
+		req.SetPathValue("end_user_digest", digest)
+		return req
+	}
+
+	t.Run("valid project_id and end_user_digest", func(t *testing.T) {
+		gotProjectID, gotDigest, err := projectEndUserParams(newReq(validProjectID, validDigest))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if gotProjectID != validProjectID {
+			t.Errorf("projectID = %q, want %q", gotProjectID, validProjectID)
+		}
+		if gotDigest != validDigest {
+			t.Errorf("digest = %q, want %q", gotDigest, validDigest)
+		}
+	})
+
+	t.Run("invalid project_id validated before invalid end_user_digest", func(t *testing.T) {
+		gotProjectID, gotDigest, err := projectEndUserParams(newReq("not-a-uuid", "not-a-digest"))
+		if gotProjectID != "" || gotDigest != "" {
+			t.Errorf("got (%q, %q), want empty strings", gotProjectID, gotDigest)
+		}
+		assertProblem(t, err, http.StatusBadRequest, "invalid_identifier", "", "Use a valid UUID.")
+	})
+
+	t.Run("invalid end_user_digest rejected when project_id is valid", func(t *testing.T) {
+		gotProjectID, gotDigest, err := projectEndUserParams(newReq(validProjectID, "NOT-A-VALID-DIGEST"))
+		if gotProjectID != "" || gotDigest != "" {
+			t.Errorf("got (%q, %q), want empty strings", gotProjectID, gotDigest)
+		}
+		assertProblem(t, err, http.StatusBadRequest, "invalid_identifier", "", "Use a 64-character lowercase SHA-256 hex digest.")
+	})
+}
+
+func TestProjectEndUserRecordUnmarshalLimits(t *testing.T) {
+	t.Run("empty rawLimits is a no-op", func(t *testing.T) {
+		rec := projectEndUserRecord{
+			Limits: authority.AdmissionLimits{
+				MonthlyCostLimit: new("25.00"),
+			},
+		}
+		if err := rec.unmarshalLimits(nil); err != nil {
+			t.Fatalf("unexpected error for nil rawLimits: %v", err)
+		}
+		if err := rec.unmarshalLimits([]byte{}); err != nil {
+			t.Fatalf("unexpected error for empty rawLimits: %v", err)
+		}
+		if rec.Limits.MonthlyCostLimit == nil || *rec.Limits.MonthlyCostLimit != "25.00" {
+			t.Fatalf("existing limits modified on empty rawLimits: %+v", rec.Limits)
+		}
+	})
+
+	t.Run("valid JSON unmarshals into Limits", func(t *testing.T) {
+		var rec projectEndUserRecord
+		err := rec.unmarshalLimits([]byte(`{"monthly_cost_limit":"150.00","requests_per_minute":60}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if rec.Limits.MonthlyCostLimit == nil || *rec.Limits.MonthlyCostLimit != "150.00" {
+			t.Errorf("MonthlyCostLimit = %v, want 150.00", rec.Limits.MonthlyCostLimit)
+		}
+		if rec.Limits.RequestsPerMinute == nil || *rec.Limits.RequestsPerMinute != 60 {
+			t.Errorf("RequestsPerMinute = %v, want 60", rec.Limits.RequestsPerMinute)
+		}
+	})
+
+	t.Run("invalid JSON returns error", func(t *testing.T) {
+		var rec projectEndUserRecord
+		if err := rec.unmarshalLimits([]byte(`{bad json`)); err == nil {
+			t.Fatal("expected error for malformed JSON, got nil")
+		}
+	})
+}
+
+func TestProjectEndUserRecordHydrateLimits(t *testing.T) {
+	templates := authority.LimitTemplates{
+		"pro": {
+			MonthlyCostLimit:  new("100.00"),
+			RequestsPerMinute: new(int64(30)),
+		},
+	}
+
+	t.Run("unmarshals custom limits and compiles effective limits with template", func(t *testing.T) {
+		rec := projectEndUserRecord{
+			LimitTemplate: new("pro"),
+		}
+		err := rec.hydrateLimits([]byte(`{"monthly_cost_limit":"50.00"}`), templates)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if rec.Limits.MonthlyCostLimit == nil || *rec.Limits.MonthlyCostLimit != "50.00" {
+			t.Errorf("Limits.MonthlyCostLimit = %v, want 50.00", rec.Limits.MonthlyCostLimit)
+		}
+		if rec.EffectiveLimits.MonthlyCostLimit == nil || *rec.EffectiveLimits.MonthlyCostLimit != "50.00" {
+			t.Errorf("EffectiveLimits.MonthlyCostLimit = %v, want 50.00", rec.EffectiveLimits.MonthlyCostLimit)
+		}
+		if rec.EffectiveLimits.RequestsPerMinute == nil || *rec.EffectiveLimits.RequestsPerMinute != 30 {
+			t.Errorf("EffectiveLimits.RequestsPerMinute = %v, want 30", rec.EffectiveLimits.RequestsPerMinute)
+		}
+	})
+
+	t.Run("empty rawLimits still compiles template effective limits", func(t *testing.T) {
+		rec := projectEndUserRecord{
+			LimitTemplate: new("pro"),
+		}
+		if err := rec.hydrateLimits(nil, templates); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if rec.EffectiveLimits.MonthlyCostLimit == nil || *rec.EffectiveLimits.MonthlyCostLimit != "100.00" {
+			t.Errorf("EffectiveLimits.MonthlyCostLimit = %v, want 100.00", rec.EffectiveLimits.MonthlyCostLimit)
+		}
+		if rec.EffectiveLimits.RequestsPerMinute == nil || *rec.EffectiveLimits.RequestsPerMinute != 30 {
+			t.Errorf("EffectiveLimits.RequestsPerMinute = %v, want 30", rec.EffectiveLimits.RequestsPerMinute)
+		}
+	})
+
+	t.Run("invalid JSON returns error without populating effective limits", func(t *testing.T) {
+		rec := projectEndUserRecord{
+			LimitTemplate: new("pro"),
+		}
+		if err := rec.hydrateLimits([]byte(`{bad json`), templates); err == nil {
+			t.Fatal("expected error for malformed JSON, got nil")
+		}
+		if rec.EffectiveLimits.MonthlyCostLimit != nil || rec.EffectiveLimits.RequestsPerMinute != nil {
+			t.Errorf("EffectiveLimits populated on error: %+v", rec.EffectiveLimits)
+		}
+	})
+}
+
+func TestProjectEndUserRecordCanonical(t *testing.T) {
+	tier := "pro"
+	rec := projectEndUserRecord{
+		EndUserDigest: strings.Repeat("c", 64),
+		LimitTemplate: &tier,
+		Limits: authority.AdmissionLimits{
+			MonthlyCostLimit: new("50.00"),
+		},
+		EffectiveLimits: authority.AdmissionLimits{
+			MonthlyCostLimit: new("100.00"),
+		},
+		Blocked:   true,
+		ETag:      "etag-123",
+		CreatedAt: "2026-01-01T00:00:00Z",
+		UpdatedAt: "2026-01-02T00:00:00Z",
+	}
+
+	got := rec.canonical()
+	if got.EndUserDigest != rec.EndUserDigest {
+		t.Errorf("EndUserDigest = %q, want %q", got.EndUserDigest, rec.EndUserDigest)
+	}
+	if got.LimitTemplate != rec.LimitTemplate || *got.LimitTemplate != "pro" {
+		t.Errorf("LimitTemplate = %v, want %v", got.LimitTemplate, rec.LimitTemplate)
+	}
+	if got.Limits.MonthlyCostLimit == nil || *got.Limits.MonthlyCostLimit != "50.00" {
+		t.Errorf("Limits = %+v, want MonthlyCostLimit=50.00", got.Limits)
+	}
+	if !got.Blocked {
+		t.Errorf("Blocked = false, want true")
+	}
 }
