@@ -54,14 +54,15 @@ type Ledger struct {
 
 type Engine struct {
 	Services
-	exposures        exposures
-	MaxBodyBytes     int64
-	MaxEventBytes    int64
-	MaxResponseBytes int64
-	Ledger           *Ledger
-	Admission        *quota.Admission
-	Log              *slog.Logger
-	Now              func() time.Time
+	exposures                exposures
+	MaxBodyBytes             int64
+	MaxEventBytes            int64
+	MaxResponseBytes         int64
+	Ledger                   *Ledger
+	Admission                *quota.Admission
+	Log                      *slog.Logger
+	Now                      func() time.Time
+	authorityMonitorInterval time.Duration
 }
 
 func (e *Engine) Ready() bool {
@@ -235,11 +236,18 @@ func (e *Engine) monitorLoop(ctx context.Context, label string, interval time.Du
 	}
 }
 
+func (e *Engine) authorityCheckInterval() time.Duration {
+	if e != nil && e.authorityMonitorInterval > 0 {
+		return e.authorityMonitorInterval
+	}
+	return 4 * time.Second
+}
+
 func (e *Engine) MonitorAuthority(ctx context.Context, check func(context.Context) *fault.Error) (context.Context, func() *fault.Error) {
 	return e.monitorLoop(
 		ctx,
 		"workflow authority monitor",
-		4*time.Second,
+		e.authorityCheckInterval(),
 		nil,
 		false,
 		fault.ServerError(http.StatusInternalServerError, "internal_error", "The workflow tool authority could not be checked."),
