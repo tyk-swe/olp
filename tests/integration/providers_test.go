@@ -438,3 +438,391 @@ func TestProviderListLargeModelMetadataPerformance(t *testing.T) {
 	t.Logf("GET /api/v1/providers?limit=200 (200 providers x %d-byte config): elapsed=%v, total_alloc_bytes=%d, response_bytes=%d",
 		len(largeConfig), elapsed, afterMem.TotalAlloc-beforeMem.TotalAlloc, len(res.body))
 }
+
+func TestProviderRevisionsEndpointsEquivalenceAndExplain(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	ownerID := uuid.NewString()
+	providerID := uuid.NewString()
+	etag := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,etag) VALUES($1::uuid,'rev-owner@example.com','Owner','owner',$1::uuid)`, ownerID)
+	mustExec(t, pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by)
+		VALUES($1::uuid,'rev-provider','openai','active',$2,$3::uuid,$3::uuid,$4::uuid)`,
+		providerID, `{"kind":"openai","auth_mode":"api_key","profile_id":"openai-chat","profile_revision":"1","endpoint":"https://api.openai.com/v1","options":{}}`, etag, ownerID)
+
+	rev1ID := "00000000-0000-0000-0000-000000000001"
+	rev2ID := "00000000-0000-0000-0000-000000000002"
+	rev3ID := "00000000-0000-0000-0000-000000000003"
+	certAt := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+
+	rev1Config := `{"kind":"openai","auth_mode":"api_key","profile_id":"openai-chat","profile_revision":"1","endpoint":"https://api.openai.com/v1","options":{}}`
+	rev1Models := []routing.RevisionModel{
+		{
+			ID:            "10000000-0000-0000-0000-000000000001",
+			UpstreamModel: "gpt-4o-mini",
+			DisplayName:   "GPT-4o Mini",
+			Capabilities: []routing.RevisionCapability{
+				{Operation: "chat", Surface: "openai", Mode: "sync", Source: "declared"},
+			},
+		},
+		{
+			ID:            "10000000-0000-0000-0000-000000000003",
+			UpstreamModel: "gpt-4o",
+			DisplayName:   "GPT-4o",
+			Capabilities: []routing.RevisionCapability{
+				{Operation: "chat", Surface: "openai", Mode: "sync", Source: "certified", ToolCalls: true, CertifiedAt: &certAt},
+				{Operation: "embeddings", Surface: "openai", Mode: "sync", Source: "declared"},
+			},
+		},
+		{
+			ID:            "10000000-0000-0000-0000-000000000002",
+			UpstreamModel: "o3-mini",
+			DisplayName:   "o3-mini",
+			Capabilities: []routing.RevisionCapability{
+				{Operation: "chat", Surface: "openai", Mode: "sync", Source: "certified"},
+			},
+		},
+	}
+	rev1Slots := `[{"id":"slot-1","name":"default","default":true,"credential_version":2}]`
+	rev1ETag := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,credential_version,source_etag,activated_by,activated_at)
+		VALUES($1::uuid,$2::uuid,1,'rev-one',$3,$4::jsonb,$5::jsonb,2,$6::uuid,$7::uuid,$8)`,
+		rev1ID, providerID, rev1Config, encoded(t, rev1Models), rev1Slots, rev1ETag, ownerID, time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC))
+
+	rev2Config := `{"kind":"vertex_ai","auth_mode":"adc","profile_id":"vertex-gemini","profile_revision":"1","cloud_region":"us-central1","cloud_project":"proj-123","options":{}}`
+	rev2ETag := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,credential_version,source_etag,activated_by,activated_at)
+		VALUES($1::uuid,$2::uuid,2,'rev-two',$3,'[]'::jsonb,'[]'::jsonb,NULL,$4::uuid,$5::uuid,$6)`,
+		rev2ID, providerID, rev2Config, rev2ETag, ownerID, time.Date(2026, 6, 2, 10, 0, 0, 0, time.UTC))
+
+	// Revision 3 has a model without capabilities and a model with null capabilities.
+	rev3Config := `{"kind":"openai_compatible","auth_mode":"none","profile_id":"compatible-chat","profile_revision":"1","endpoint":"http://127.0.0.1:8080/v1","options":{}}`
+	rev3ModelsRaw := `[{"id":"20000000-0000-0000-0000-000000000001","upstream_model":"local-a","display_name":"Local A"},{"id":"20000000-0000-0000-0000-000000000002","upstream_model":"local-b","display_name":"Local B","capabilities":null}]`
+	rev3ETag := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,credential_version,source_etag,activated_by,activated_at)
+		VALUES($1::uuid,$2::uuid,3,'rev-three',$3,$4::jsonb,'[]'::jsonb,NULL,$5::uuid,$6::uuid,$7)`,
+		rev3ID, providerID, rev3Config, rev3ModelsRaw, rev3ETag, ownerID, time.Date(2026, 6, 3, 10, 0, 0, 0, time.UTC))
+
+	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, api *access.Server, security managementSecurity) {
+		providers.New(providers.Deps{Access: api, Secrets: security.store, Egress: &egress.Policy{Strict: true}, Getenv: func(string) string { return "" }, Log: slog.New(slog.DiscardHandler)}).Register(mux)
+	})
+
+	type revSummaryJSON struct {
+		ID                          string    `json:"id"`
+		ProviderID                  string    `json:"provider_id"`
+		Revision                    int       `json:"revision"`
+		Name                        string    `json:"name"`
+		ConnectorReady              bool      `json:"connector_ready"`
+		ActivatedBy                 string    `json:"activated_by"`
+		ActivatedAt                 time.Time `json:"activated_at"`
+		ModelCount                  int64     `json:"model_count"`
+		EnabledModelCount           int64     `json:"enabled_model_count"`
+		CapabilityCount             int64     `json:"capability_count"`
+		CertifiedCapabilityCount    int64     `json:"certified_capability_count"`
+		HistoricalCredentialVersion *int      `json:"historical_credential_version"`
+	}
+	type revListItemJSON struct {
+		revSummaryJSON
+		Kind string `json:"kind"`
+	}
+	type revDetailJSON struct {
+		revSummaryJSON
+		Configuration connection.Configuration `json:"configuration"`
+		SourceETag    string                   `json:"source_etag"`
+	}
+
+	// 1. Paginate GET /revisions (limit=2) and collect all 3 items in DESC id order.
+	var listItems []revListItemJSON
+	cursor := ""
+	for {
+		path := "/api/v1/providers/" + providerID + "/revisions?limit=2"
+		if cursor != "" {
+			path += "&cursor=" + cursor
+		}
+		res := client.call(t, http.MethodGet, path, "", "")
+		if res.status != http.StatusOK {
+			t.Fatalf("GET %s returned HTTP %d: %s", path, res.status, res.body)
+		}
+		var pageBody struct {
+			Items      []revListItemJSON `json:"items"`
+			NextCursor *string           `json:"next_cursor"`
+		}
+		if err := json.Unmarshal(res.body, &pageBody); err != nil {
+			t.Fatal(err)
+		}
+		listItems = append(listItems, pageBody.Items...)
+		if pageBody.NextCursor == nil {
+			break
+		}
+		cursor = *pageBody.NextCursor
+	}
+	if len(listItems) != 3 {
+		t.Fatalf("listed %d revisions, want 3", len(listItems))
+	}
+	if listItems[0].ID != rev3ID || listItems[1].ID != rev2ID || listItems[2].ID != rev1ID {
+		t.Fatalf("unexpected revision order: %s, %s, %s", listItems[0].ID, listItems[1].ID, listItems[2].ID)
+	}
+	if listItems[2].Kind != "openai" || listItems[2].ModelCount != 3 || listItems[2].EnabledModelCount != 3 || listItems[2].CapabilityCount != 4 || listItems[2].CertifiedCapabilityCount != 2 || listItems[2].HistoricalCredentialVersion == nil || *listItems[2].HistoricalCredentialVersion != 2 || !listItems[2].ConnectorReady {
+		t.Fatalf("unexpected rev1 list item: %+v", listItems[2])
+	}
+	if listItems[1].Kind != "vertex_ai" || listItems[1].ModelCount != 0 || listItems[1].CapabilityCount != 0 || listItems[1].CertifiedCapabilityCount != 0 || listItems[1].HistoricalCredentialVersion != nil {
+		t.Fatalf("unexpected rev2 list item: %+v", listItems[1])
+	}
+	if listItems[0].Kind != "openai_compatible" || listItems[0].ModelCount != 2 || listItems[0].CapabilityCount != 0 || listItems[0].CertifiedCapabilityCount != 0 {
+		t.Fatalf("unexpected rev3 list item: %+v", listItems[0])
+	}
+
+	// 2. Verify GET /revisions/{revision_id} by both numeric revision and UUID matches list summary and normalized configuration.
+	for _, tc := range []struct {
+		ref      string
+		wantItem revListItemJSON
+		rawCfg   string
+		etag     string
+	}{
+		{"1", listItems[2], rev1Config, rev1ETag},
+		{rev1ID, listItems[2], rev1Config, rev1ETag},
+		{"2", listItems[1], rev2Config, rev2ETag},
+		{rev2ID, listItems[1], rev2Config, rev2ETag},
+		{"3", listItems[0], rev3Config, rev3ETag},
+	} {
+		res := client.call(t, http.MethodGet, "/api/v1/providers/"+providerID+"/revisions/"+tc.ref, "", "")
+		if res.status != http.StatusOK {
+			t.Fatalf("GET revision %s returned HTTP %d: %s", tc.ref, res.status, res.body)
+		}
+		var detail revDetailJSON
+		if err := json.Unmarshal(res.body, &detail); err != nil {
+			t.Fatal(err)
+		}
+		wantCfg, err := connection.Decode([]byte(tc.rawCfg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantDetail := revDetailJSON{
+			revSummaryJSON: tc.wantItem.revSummaryJSON,
+			Configuration:  wantCfg,
+			SourceETag:     tc.etag,
+		}
+		gotBytes, _ := json.Marshal(detail)
+		wantBytes, _ := json.Marshal(wantDetail)
+		if !bytes.Equal(gotBytes, wantBytes) {
+			t.Fatalf("revision %s detail mismatch:\ngot:  %s\nwant: %s", tc.ref, gotBytes, wantBytes)
+		}
+	}
+
+	// 3. Verify GET /revisions/{revision_id}/models pagination, bytewise DESC ordering, and empty pages.
+	type modelJSON struct {
+		ID            string `json:"id"`
+		UpstreamModel string `json:"upstream_model"`
+		DisplayName   string `json:"display_name"`
+		Enabled       bool   `json:"enabled"`
+		Capabilities  []struct {
+			Operation   string     `json:"operation"`
+			Surface     string     `json:"surface"`
+			Mode        string     `json:"mode"`
+			Source      string     `json:"source"`
+			CertifiedAt *time.Time `json:"certified_at"`
+			ToolCalls   bool       `json:"tool_calls"`
+		} `json:"capabilities"`
+	}
+	var collectedModels []modelJSON
+	modelCursor := ""
+	for {
+		path := "/api/v1/providers/" + providerID + "/revisions/1/models?limit=2"
+		if modelCursor != "" {
+			path += "&cursor=" + modelCursor
+		}
+		res := client.call(t, http.MethodGet, path, "", "")
+		if res.status != http.StatusOK {
+			t.Fatalf("GET %s returned HTTP %d: %s", path, res.status, res.body)
+		}
+		var pageBody struct {
+			Items      []modelJSON `json:"items"`
+			NextCursor *string     `json:"next_cursor"`
+		}
+		if err := json.Unmarshal(res.body, &pageBody); err != nil {
+			t.Fatal(err)
+		}
+		collectedModels = append(collectedModels, pageBody.Items...)
+		if pageBody.NextCursor == nil {
+			break
+		}
+		modelCursor = *pageBody.NextCursor
+	}
+	if len(collectedModels) != 3 {
+		t.Fatalf("collected %d models, want 3", len(collectedModels))
+	}
+	if collectedModels[0].ID != "10000000-0000-0000-0000-000000000003" || collectedModels[1].ID != "10000000-0000-0000-0000-000000000002" || collectedModels[2].ID != "10000000-0000-0000-0000-000000000001" {
+		t.Fatalf("unexpected model order: %+v", collectedModels)
+	}
+	if !collectedModels[0].Enabled || len(collectedModels[0].Capabilities) != 2 || !collectedModels[0].Capabilities[0].ToolCalls {
+		t.Fatalf("unexpected first model payload: %+v", collectedModels[0])
+	}
+
+	// Empty models array on rev2 returns 200 with empty items.
+	emptyRes := client.call(t, http.MethodGet, "/api/v1/providers/"+providerID+"/revisions/"+rev2ID+"/models", "", "")
+	if emptyRes.status != http.StatusOK {
+		t.Fatalf("GET rev2 models returned HTTP %d: %s", emptyRes.status, emptyRes.body)
+	}
+	if !bytes.Equal(bytes.TrimSpace(emptyRes.body), []byte(`{"items":[],"next_cursor":null}`)) {
+		t.Fatalf("GET rev2 models body = %s, want empty list", emptyRes.body)
+	}
+
+	// Cursor smaller than all model IDs returns 200 with empty items (not 404).
+	pastCursorRes := client.call(t, http.MethodGet, "/api/v1/providers/"+providerID+"/revisions/1/models?cursor=MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw", "", "")
+	if pastCursorRes.status != http.StatusOK || !bytes.Equal(bytes.TrimSpace(pastCursorRes.body), []byte(`{"items":[],"next_cursor":null}`)) {
+		t.Fatalf("GET rev1 models past cursor returned HTTP %d: %s", pastCursorRes.status, pastCursorRes.body)
+	}
+
+	// 4. Verify 404 on unknown numeric, unknown UUID, and invalid revision refs.
+	for _, ref := range []string{"999", uuid.NewString(), "not-a-uuid"} {
+		for _, suffix := range []string{"", "/models"} {
+			res := client.call(t, http.MethodGet, "/api/v1/providers/"+providerID+"/revisions/"+ref+suffix, "", "")
+			if res.status != http.StatusNotFound {
+				t.Fatalf("GET revision %s%s returned HTTP %d, want 404: %s", ref, suffix, res.status, res.body)
+			}
+		}
+	}
+
+	// 5. EXPLAIN (VERBOSE, FORMAT TEXT) regression assertions.
+	explainPlan := func(query string, args ...any) (string, []string) {
+		t.Helper()
+		rows, err := pool.Query(ctx, "EXPLAIN (VERBOSE, FORMAT TEXT) "+query, args...)
+		if err != nil {
+			t.Fatalf("EXPLAIN failed: %v", err)
+		}
+		defer rows.Close()
+		var lines []string
+		for rows.Next() {
+			var line string
+			if err := rows.Scan(&line); err != nil {
+				t.Fatal(err)
+			}
+			lines = append(lines, line)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(lines, "\n"), lines
+	}
+	outerOutput := func(lines []string) string {
+		for _, line := range lines {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "Output:") {
+				return trimmed
+			}
+		}
+		return ""
+	}
+
+	hasRawColumn := func(outputLine, col string) bool {
+		return strings.Contains(outputLine, col+",") || strings.HasSuffix(outputLine, col)
+	}
+
+	listPlan, listLines := explainPlan(providers.RevisionListQuery(), providerID, "ffffffff-ffff-ffff-ffff-ffffffffffff", 51)
+	if !strings.Contains(listPlan, "Limit") {
+		t.Fatalf("RevisionListQuery plan missing Limit node:\n%s", listPlan)
+	}
+	for _, forbidden := range []string{"r.slots", "r.source_etag"} {
+		if strings.Contains(listPlan, forbidden) {
+			t.Fatalf("RevisionListQuery plan unexpectedly references %q:\n%s", forbidden, listPlan)
+		}
+	}
+	listOut := outerOutput(listLines)
+	for _, forbidden := range []string{"r.configuration", "r.models", "r.slots", "r.source_etag"} {
+		if hasRawColumn(listOut, forbidden) {
+			t.Fatalf("RevisionListQuery outermost Output projects raw %q:\n%s", forbidden, listPlan)
+		}
+	}
+
+	detailPlan, detailLines := explainPlan(providers.RevisionDetailQuery(), providerID, rev1ID)
+	detailOut := outerOutput(detailLines)
+	for _, forbidden := range []string{"r.models", "r.slots"} {
+		if hasRawColumn(detailOut, forbidden) {
+			t.Fatalf("RevisionDetailQuery outermost Output projects raw %q:\n%s", forbidden, detailPlan)
+		}
+	}
+
+	modelsPlan, modelsLines := explainPlan(providers.RevisionModelsQuery(), providerID, rev1ID, "ffffffff-ffff-ffff-ffff-ffffffffffff", 21)
+	if !strings.Contains(modelsPlan, "Limit") {
+		t.Fatalf("RevisionModelsQuery plan missing Limit node:\n%s", modelsPlan)
+	}
+	modelsOut := outerOutput(modelsLines)
+	for _, forbidden := range []string{"r.configuration", "r.models", "r.slots", "r.source_etag"} {
+		if hasRawColumn(modelsOut, forbidden) {
+			t.Fatalf("RevisionModelsQuery outermost Output projects raw %q:\n%s", forbidden, modelsPlan)
+		}
+	}
+	t.Logf("EXPLAIN (VERBOSE) RevisionListQuery:\n%s", listPlan)
+}
+
+func TestProviderRevisionsLargeCatalogPerformance(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	ownerID := uuid.NewString()
+	providerID := uuid.NewString()
+	etag := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,etag) VALUES($1::uuid,'rev-bench-owner@example.com','Owner','owner',$1::uuid)`, ownerID)
+
+	var cfgBuilder strings.Builder
+	cfgBuilder.WriteString(`{"kind":"openai","auth_mode":"api_key","profile_id":"openai-chat","profile_revision":"1","endpoint":"https://api.openai.com/v1","options":{"vendor_id":"openai","models":{`)
+	for i := range 200 {
+		if i > 0 {
+			cfgBuilder.WriteByte(',')
+		}
+		fmt.Fprintf(&cfgBuilder, `"model-%03d":{"context_window":128000,"max_output_tokens":16384,"input_price_per_million":"2.50","output_price_per_million":"10.00","notes":"benchmark model metadata"}`, i)
+	}
+	cfgBuilder.WriteString(`}}}`)
+	largeConfig := cfgBuilder.String()
+
+	var modelsBuilder strings.Builder
+	modelsBuilder.WriteByte('[')
+	for i := range 200 {
+		if i > 0 {
+			modelsBuilder.WriteByte(',')
+		}
+		fmt.Fprintf(&modelsBuilder, `{"id":"00000000-0000-0000-0000-%012d","upstream_model":"model-%03d","display_name":"Model %03d","capabilities":[{"operation":"chat","surface":"openai","mode":"sync","source":"certified","tool_calls":true},{"operation":"embeddings","surface":"openai","mode":"sync","source":"declared"}]}`, i+1, i, i)
+	}
+	modelsBuilder.WriteByte(']')
+	largeModels := modelsBuilder.String()
+	slots := `[{"id":"slot-1","name":"default","default":true,"credential_version":1}]`
+
+	mustExec(t, pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by)
+		VALUES($1::uuid,'bench-provider','openai','active',$2,$3::uuid,$3::uuid,$4::uuid)`,
+		providerID, largeConfig, etag, ownerID)
+
+	for rev := 1; rev <= 50; rev++ {
+		revID := fmt.Sprintf("00000000-0000-0000-0001-%012d", rev)
+		mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,credential_version,source_etag,activated_by)
+			VALUES($1::uuid,$2::uuid,$3,$4,$5,$6::jsonb,$7::jsonb,1,$8::uuid,$9::uuid)`,
+			revID, providerID, rev, fmt.Sprintf("revision-%02d", rev), largeConfig, largeModels, slots, uuid.NewString(), ownerID)
+	}
+
+	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, api *access.Server, security managementSecurity) {
+		providers.New(providers.Deps{Access: api, Secrets: security.store, Egress: &egress.Policy{Strict: true}, Getenv: func(string) string { return "" }, Log: slog.New(slog.DiscardHandler)}).Register(mux)
+	})
+
+	measure := func(label, path string) {
+		t.Helper()
+		warm := client.call(t, http.MethodGet, path, "", "")
+		if warm.status != http.StatusOK {
+			t.Fatalf("warmup %s returned HTTP %d: %s", label, warm.status, warm.body)
+		}
+		var beforeMem, afterMem runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&beforeMem)
+		start := time.Now()
+		res := client.call(t, http.MethodGet, path, "", "")
+		elapsed := time.Since(start)
+		runtime.ReadMemStats(&afterMem)
+		if res.status != http.StatusOK {
+			t.Fatalf("%s returned HTTP %d: %s", label, res.status, res.body)
+		}
+		t.Logf("%s (50 revisions x 200 models, %d-byte config, %d-byte models): elapsed=%v, total_alloc_bytes=%d, response_bytes=%d",
+			label, len(largeConfig), len(largeModels), elapsed, afterMem.TotalAlloc-beforeMem.TotalAlloc, len(res.body))
+	}
+
+	measure("GET /revisions?limit=50", "/api/v1/providers/"+providerID+"/revisions?limit=50")
+	measure("GET /revisions/50", "/api/v1/providers/"+providerID+"/revisions/50")
+	measure("GET /revisions/50/models?limit=20", "/api/v1/providers/"+providerID+"/revisions/50/models?limit=20")
+}

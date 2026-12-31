@@ -49,6 +49,8 @@ func (r stubRow) Scan(dest ...any) error {
 			*d = src.(providerState)
 		case *bool:
 			*d = src.(bool)
+		case *int:
+			*d = src.(int)
 		case *int64:
 			*d = src.(int64)
 		case **int:
