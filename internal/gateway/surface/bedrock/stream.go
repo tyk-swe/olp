@@ -220,6 +220,10 @@ func (s surface) relayStreamFrame(ctx context.Context, sw *fault.StreamWriter, e
 	if observation.Kind == "message_start" || observation.Kind == "message_delta" {
 		st.requireExplicitTerminal = true
 	}
+	// Invocation metrics alone do not terminate a Claude chunk stream.
+	if st.requireExplicitTerminal && observation.Native.Valid() && observation.Kind != "message_stop" {
+		observation.Terminal = false
+	}
 	if !st.observeUsage(observation) {
 		resp.Exchange.InvalidNative()
 		st.failure = fault.ServerError(http.StatusBadGateway, "upstream_error", "The native stream contained invalid usage counts.")

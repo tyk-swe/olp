@@ -116,6 +116,7 @@ func TestInvokeStream(t *testing.T) {
 	delta := chunk(t, `{"type":"message_delta","usage":{"output_tokens":3}}`)
 	stop := chunk(t, `{"type":"message_stop"}`)
 	failure := chunk(t, `{"type":"error","error":{"message":"rejected provider-secret"}}`)
+	metricsDelta := chunk(t, `{"type":"message_delta","usage":{"output_tokens":3},"amazon-bedrock-invocationMetrics":{"inputTokenCount":4,"outputTokenCount":3}}`)
 	for _, tc := range []struct {
 		name     string
 		frames   [][]byte
@@ -125,6 +126,7 @@ func TestInvokeStream(t *testing.T) {
 		{"complete", [][]byte{start, delta, stop}, kernel.ClassSuccess, true},
 		{"missing final usage", [][]byte{start, stop}, kernel.ClassSuccess, false},
 		{"missing stop", [][]byte{start, delta}, kernel.ClassProtocol, false},
+		{"metrics without stop", [][]byte{start, metricsDelta}, kernel.ClassProtocol, false},
 		{"truncated", [][]byte{start, delta[:8]}, kernel.ClassProtocol, false},
 		{"provider failure", [][]byte{failure, stop}, kernel.ClassUpstreamServer, false},
 	} {
@@ -1067,9 +1069,10 @@ func TestInvokeStreamClaudeAndEdgeContracts(t *testing.T) {
 	t.Run("Claude model without message_stop fails with ClassProtocol and trailing exception", func(t *testing.T) {
 		t.Parallel()
 		contentDelta := chunk(t, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`)
+		metricsOnly := chunk(t, `{"type":"content_block_stop","index":0,"amazon-bedrock-invocationMetrics":{"inputTokenCount":4,"outputTokenCount":3}}`)
 		k, pin := localProvider(t, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
-			_, _ = w.Write(contentDelta)
+			_, _ = w.Write(bytes.Join([][]byte{contentDelta, metricsOnly}, nil))
 		})
 		pin.Model = "anthropic.claude-3-5-sonnet-20241022-v2:0"
 		pin.Target.ProviderModel = pin.Model
@@ -1082,8 +1085,10 @@ func TestInvokeStreamClaudeAndEdgeContracts(t *testing.T) {
 		if w.Code != http.StatusOK || fact == nil || fact.Class != kernel.ClassProtocol || fact.UsageComplete {
 			t.Fatalf("status=%d fact=%+v, want 200 ClassProtocol incomplete", w.Code, fact)
 		}
-		if _, err := awsframe.ReadEvent(w.Body, 4096); err != nil {
-			t.Fatalf("read first chunk: %v", err)
+		for range 2 {
+			if _, err := awsframe.ReadEvent(w.Body, 4096); err != nil {
+				t.Fatalf("read chunk: %v", err)
+			}
 		}
 		exc, err := awsframe.ReadEvent(w.Body, 4096)
 		if err != nil {
