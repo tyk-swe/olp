@@ -41,6 +41,87 @@ func (c bedrockConfig) check() error {
 	return nil
 }
 
+type bedrockFilter struct {
+	Action   string `json:"action"`
+	Detected *bool  `json:"detected"`
+}
+
+func (f bedrockFilter) active() bool {
+	return f.Detected == nil || *f.Detected
+}
+
+type bedrockAssessment struct {
+	SensitiveInformationPolicy *struct {
+		PiiEntities []bedrockFilter `json:"piiEntities"`
+		Regexes     []bedrockFilter `json:"regexes"`
+	} `json:"sensitiveInformationPolicy"`
+	ContentPolicy *struct {
+		Filters []bedrockFilter `json:"filters"`
+	} `json:"contentPolicy"`
+	TopicPolicy *struct {
+		Topics []bedrockFilter `json:"topics"`
+	} `json:"topicPolicy"`
+	WordPolicy *struct {
+		CustomWords      []bedrockFilter `json:"customWords"`
+		ManagedWordLists []bedrockFilter `json:"managedWordLists"`
+	} `json:"wordPolicy"`
+	ContextualGroundingPolicy *struct {
+		Filters []bedrockFilter `json:"filters"`
+	} `json:"contextualGroundingPolicy"`
+	AutomatedReasoningPolicy *struct {
+		Findings []json.RawMessage `json:"findings"`
+	} `json:"automatedReasoningPolicy"`
+}
+
+func bedrockHasBlocked(groups ...[]bedrockFilter) bool {
+	for _, filters := range groups {
+		for _, f := range filters {
+			if f.active() && f.Action == "BLOCKED" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func bedrockAnonymizedOnly(assessments []bedrockAssessment) bool {
+	anonymized := false
+	for _, a := range assessments {
+		if a.ContentPolicy != nil && bedrockHasBlocked(a.ContentPolicy.Filters) {
+			return false
+		}
+		if a.TopicPolicy != nil && bedrockHasBlocked(a.TopicPolicy.Topics) {
+			return false
+		}
+		if a.WordPolicy != nil && bedrockHasBlocked(a.WordPolicy.CustomWords, a.WordPolicy.ManagedWordLists) {
+			return false
+		}
+		if a.ContextualGroundingPolicy != nil && bedrockHasBlocked(a.ContextualGroundingPolicy.Filters) {
+			return false
+		}
+		if a.AutomatedReasoningPolicy != nil && len(a.AutomatedReasoningPolicy.Findings) > 0 {
+			return false
+		}
+		if a.SensitiveInformationPolicy == nil {
+			continue
+		}
+		for _, filters := range [][]bedrockFilter{a.SensitiveInformationPolicy.PiiEntities, a.SensitiveInformationPolicy.Regexes} {
+			for _, f := range filters {
+				if !f.active() {
+					continue
+				}
+				if f.Action == "BLOCKED" {
+					return false
+				}
+				if f.Action == "ANONYMIZED" {
+					anonymized = true
+				}
+			}
+		}
+	}
+	return anonymized
+}
+
 func bedrock(ctx context.Context, x exchange, c bedrockConfig, r Request) (Decision, error) {
 	if x.credential.AccessKeyID == "" || x.credential.SecretAccessKey == "" {
 		return Decision{}, errUnavailable
@@ -57,6 +138,7 @@ func bedrock(ctx context.Context, x exchange, c bedrockConfig, r Request) (Decis
 		Outputs []struct {
 			Text string `json:"text"`
 		} `json:"outputs"`
+		Assessments []bedrockAssessment `json:"assessments"`
 	}
 	if json.Unmarshal(raw, &response) != nil {
 		return Decision{}, errUnavailable
@@ -65,10 +147,10 @@ func bedrock(ctx context.Context, x exchange, c bedrockConfig, r Request) (Decis
 	case "NONE":
 		return Decision{}, nil
 	case "GUARDRAIL_INTERVENED":
-		if len(response.Outputs) != 1 || r.Text == "" {
+		if len(response.Outputs) != 1 || r.Text == "" || !bedrockAnonymizedOnly(response.Assessments) {
 			return flag("vendor.bedrock"), nil
 		}
-		return Decision{categories: []string{"vendor.bedrock"}, spans: []Span{{Start: 0, End: len(r.Text), Replacement: response.Outputs[0].Text}}}, nil
+		return replace(r, response.Outputs[0].Text, "vendor.bedrock")
 	default:
 		return Decision{}, errUnavailable
 	}
