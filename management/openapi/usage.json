@@ -3959,6 +3959,14 @@
             "type": "string",
             "format": "uuid"
           },
+          "view": {
+            "type": "string",
+            "enum": [
+              "requests",
+              "traces",
+              "sessions"
+            ]
+          },
           "metric": {
             "type": "string",
             "enum": [

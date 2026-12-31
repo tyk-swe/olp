@@ -212,4 +212,23 @@ describe('request history filters', () => {
     expect(requestProblem({ ...blank, guardrailId: 'bad check!' })).toBe('Invalid guardrail ID: bad check!');
     expect(requestProblem({ ...blank, guardrailOutcome: 'unknown' })).toBe('Unknown guardrail outcome: unknown');
   });
+
+  it('round trips view=traces and view=sessions, omits default requests view, and rejects unknown views', () => {
+    for (const view of ['traces', 'sessions'] as const) {
+      const state = requestUrl.state(new URLSearchParams({ view: view.toUpperCase(), status_class: 'errors' }));
+      expect(state.applied).toMatchObject({ view, status_class: 'errors' });
+      expect(requestProblem(state, true)).toBeNull();
+      const serialized = requestSearch(state.applied);
+      expect(serialized).toContain(`view=${view}`);
+      expect(serialized).toContain('status_class=errors');
+      expect(requestUrl.state(new URLSearchParams(serialized)).applied).toEqual(state.applied);
+    }
+
+    const defaultState = requestUrl.state(new URLSearchParams({ view: 'requests', route: 'chat' }));
+    expect(defaultState.applied.view).toBeUndefined();
+    expect(requestSearch(defaultState.applied)).toBe('route=chat');
+    expect(requestProblem(defaultState, true)).toBeNull();
+
+    expect(requestProblem({ ...blank, view: 'invalid' })).toBe('Unknown view: invalid');
+  });
 });

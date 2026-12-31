@@ -44,10 +44,12 @@ func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Stream(mux, "GET /api/v1/requests/export.jsonl", s.exportRequestsJSONL)
 	s.Access.Stream(mux, "GET /api/v1/usage/export.csv", s.exportUsageCSV)
 	s.Access.Route(mux, "GET /api/v1/requests", s.listRequests)
+	s.Access.Route(mux, "GET /api/v1/requests/sessions", s.listRequestSessions)
 	s.Access.Route(mux, "POST /api/v1/feedback", s.createFeedback)
 	s.Access.Route(mux, "GET /api/v1/requests/{request_id}", s.getRequest)
 	s.Access.Route(mux, "GET /api/v1/requests/{request_id}/payload", s.getRequestPayload)
 	s.Access.Route(mux, "POST /api/v1/requests/{request_id}/feedback", s.createRequestFeedback)
+	s.Access.Route(mux, "GET /api/v1/traces", s.listTraces)
 	s.Access.Route(mux, "GET /api/v1/traces/{trace_id}", s.getTrace)
 	s.Access.Route(mux, "GET /api/v1/sessions/{session_id}/summary", s.getSessionSummary)
 	s.Access.Route(mux, "GET /api/v1/saved-views", s.listSavedViews)
@@ -594,6 +596,48 @@ func (s *API) persistFeedback(r *http.Request, p authz.Principal, target reports
 		return httpkit.Reply{}, err
 	}
 	return httpkit.Reply{Status: http.StatusCreated, Body: entry}, nil
+}
+
+func (s *API) listTraces(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := s.requestFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	query := r.URL.Query()
+	cursor, err := param.TraceCursor(query)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	limit, err := param.Limit(query)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	items, next, err := reports.ListTraces(r.Context(), s.Access.Pool, filters, cursor, limit, time.Now())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(param.Page[reports.TraceListItem]{Items: items, NextCursor: next}), nil
+}
+
+func (s *API) listRequestSessions(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := s.requestFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	query := r.URL.Query()
+	cursor, err := param.StringCursor(query)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	limit, err := param.Limit(query)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	items, next, err := reports.ListSessions(r.Context(), s.Access.Pool, filters, cursor, limit, time.Now())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(param.Page[reports.SessionSummary]{Items: items, NextCursor: next}), nil
 }
 
 func (s *API) getTrace(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

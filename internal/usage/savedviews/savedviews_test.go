@@ -112,9 +112,17 @@ func TestMetricAndFeedbackFiltersRespectScope(t *testing.T) {
 		{ScopeUsage, history},
 		{ScopeUsage, Filters{Metric: new("unknown")}},
 		{ScopeHistory, Filters{HasFeedback: new(false), FeedbackMax: new(0.0)}},
+		{ScopeUsage, Filters{View: new("traces")}},
+		{ScopeHistory, Filters{View: new("unknown")}},
 	} {
 		if _, err := tc.filters.NormalizeAndValidate(tc.scope); err == nil {
 			t.Errorf("%s accepted %+v", tc.scope, tc.filters)
+		}
+	}
+	for _, validView := range []string{"requests", "traces", "sessions"} {
+		got, err := (Filters{View: &validView}).NormalizeAndValidate(ScopeHistory)
+		if err != nil || got.View == nil || *got.View != validView {
+			t.Errorf("history view %q = %+v, %v", validView, got.View, err)
 		}
 	}
 }
