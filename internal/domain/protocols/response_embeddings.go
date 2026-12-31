@@ -1,6 +1,7 @@
 package protocols
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -30,35 +31,95 @@ func embeddingDimensions(request *wire.Request, index int) (int64, bool) {
 	return wire.FieldCount(root, "dimensions")
 }
 
+type embeddingsUsageBody struct {
+	PromptTokens int64 `json:"prompt_tokens"`
+	TotalTokens  int64 `json:"total_tokens"`
+}
+
+type embeddingItemFloat struct {
+	Embedding []float64 `json:"embedding"`
+	Index     int       `json:"index"`
+	Object    string    `json:"object"`
+}
+
+type embeddingItemBase64 struct {
+	Embedding string `json:"embedding"`
+	Index     int    `json:"index"`
+	Object    string `json:"object"`
+}
+
+type embeddingsResponseBody struct {
+	Data   any                  `json:"data"`
+	Model  string               `json:"model"`
+	Object string               `json:"object"`
+	Usage  *embeddingsUsageBody `json:"usage,omitempty"`
+}
+
+var embeddingObjectJSON = json.RawMessage(`"embedding"`)
+
+func encodeBase64Embedding(values []float64) (string, error) {
+	buf := make([]byte, 4*len(values))
+	for i, value := range values {
+		converted := float32(value)
+		if math.IsInf(float64(converted), 0) {
+			return "", protocolError("embedding exceeds float32 range")
+		}
+		binary.LittleEndian.PutUint32(buf[i*4:], math.Float32bits(converted))
+	}
+	return base64.StdEncoding.EncodeToString(buf), nil
+}
+
+func validateFloatEmbedding(vector []float64, request *wire.Request, index int) error {
+	if len(vector) == 0 {
+		return protocolError("invalid embedding vector")
+	}
+	if want, known := embeddingDimensions(request, index); known && int64(len(vector)) != want {
+		return protocolError("embedding dimensions do not match request")
+	}
+	for _, value := range vector {
+		if math.IsInf(value, 0) || math.IsNaN(value) {
+			return protocolError("non-finite embedding")
+		}
+	}
+	return nil
+}
+
 func embeddingItems(data []json.RawMessage, encoding string, request *wire.Request) ([]json.RawMessage, error) {
-	seen := map[int64]bool{}
+	seen := make([]bool, len(data))
 	for i, v := range data {
 		item, e := object(v)
 		if e != nil {
 			return nil, protocolError("invalid embedding")
 		}
 		index, ok := count(item["index"])
-		if !ok || seen[index] || index >= int64(len(data)) {
+		if !ok || index >= int64(len(data)) || seen[index] {
 			return nil, protocolError("invalid embedding index")
 		}
 		seen[index] = true
 		var values []float64
-		var encoded string
-		if json.Unmarshal(item["embedding"], &encoded) == nil {
-			b, e := base64.StdEncoding.DecodeString(encoded)
-			if e != nil || len(b) == 0 || len(b)%4 != 0 {
-				return nil, protocolError("invalid base64 embedding")
-			}
-			for pos := 0; pos < len(b); pos += 4 {
-				v := math.Float32frombits(binary.LittleEndian.Uint32(b[pos:]))
-				if math.IsInf(float64(v), 0) || math.IsNaN(float64(v)) {
-					return nil, protocolError("non-finite embedding")
+		var fromBase64 bool
+		rawEmbedding := bytes.TrimSpace(item["embedding"])
+		if len(rawEmbedding) > 0 && rawEmbedding[0] == '"' {
+			var encoded string
+			if json.Unmarshal(rawEmbedding, &encoded) == nil {
+				fromBase64 = true
+				b, e := base64.StdEncoding.DecodeString(encoded)
+				if e != nil || len(b) == 0 || len(b)%4 != 0 {
+					return nil, protocolError("invalid base64 embedding")
 				}
-				values = append(values, float64(v))
+				values = make([]float64, 0, len(b)/4)
+				for pos := 0; pos < len(b); pos += 4 {
+					v := math.Float32frombits(binary.LittleEndian.Uint32(b[pos:]))
+					if math.IsInf(float64(v), 0) || math.IsNaN(float64(v)) {
+						return nil, protocolError("non-finite embedding")
+					}
+					values = append(values, float64(v))
+				}
 			}
-		} else {
+		}
+		if !fromBase64 {
 			var err error
-			values, err = floatVector(item["embedding"])
+			values, err = floatVector(rawEmbedding)
 			if err != nil {
 				return nil, err
 			}
@@ -71,53 +132,80 @@ func embeddingItems(data []json.RawMessage, encoding string, request *wire.Reque
 				return nil, protocolError("non-finite embedding")
 			}
 		}
-		if encoding == "float" {
+		if encoding == "float" && fromBase64 {
 			item["embedding"] = raw(values)
 		}
-		if encoding == "base64" && encoded == "" {
-			bytes := make([]byte, 4*len(values))
-			for i, value := range values {
-				converted := float32(value)
-				if math.IsInf(float64(converted), 0) {
-					return nil, protocolError("embedding exceeds float32 range")
-				}
-				binary.LittleEndian.PutUint32(bytes[i*4:], math.Float32bits(converted))
+		if encoding == "base64" && !fromBase64 {
+			encoded, err := encodeBase64Embedding(values)
+			if err != nil {
+				return nil, err
 			}
-			item["embedding"] = raw(base64.StdEncoding.EncodeToString(bytes))
+			item["embedding"] = raw(encoded)
 		}
-		item["object"] = raw("embedding")
+		item["object"] = embeddingObjectJSON
 		data[i] = raw(item)
 	}
 	return data, nil
 }
 
 func nativeEmbeddingsCompletion(values [][]float64, route, encoding string, usage *wire.Usage, request *wire.Request) (*wire.Completion, error) {
-	data := make([]json.RawMessage, len(values))
-	for i, vector := range values {
-		data[i] = raw(Object{"index": raw(i), "embedding": raw(vector)})
+	var data any
+	if encoding == "base64" {
+		items := make([]embeddingItemBase64, len(values))
+		for i, vector := range values {
+			if err := validateFloatEmbedding(vector, request, i); err != nil {
+				return nil, err
+			}
+			encoded, err := encodeBase64Embedding(vector)
+			if err != nil {
+				return nil, err
+			}
+			items[i] = embeddingItemBase64{
+				Embedding: encoded,
+				Index:     i,
+				Object:    "embedding",
+			}
+		}
+		data = items
+	} else {
+		items := make([]embeddingItemFloat, len(values))
+		for i, vector := range values {
+			if err := validateFloatEmbedding(vector, request, i); err != nil {
+				return nil, err
+			}
+			items[i] = embeddingItemFloat{
+				Embedding: vector,
+				Index:     i,
+				Object:    "embedding",
+			}
+		}
+		data = items
 	}
-	checked, err := embeddingItems(data, encoding, request)
-	if err != nil {
-		return nil, err
+	resp := embeddingsResponseBody{
+		Data:   data,
+		Model:  route,
+		Object: "list",
 	}
-	f := Object{"data": raw(checked), "model": raw(route), "object": raw("list")}
 	if usage != nil {
-		f["usage"] = raw(Object{"prompt_tokens": raw(usage.InputTokens), "total_tokens": raw(usage.TotalTokens)})
+		resp.Usage = &embeddingsUsageBody{
+			PromptTokens: usage.InputTokens,
+			TotalTokens:  usage.TotalTokens,
+		}
 	}
-	c := &wire.Completion{Body: raw(f), FinishReason: "stop", Usage: usage}
-	return c, nil
+	body, err := json.Marshal(resp)
+	if err != nil {
+		return nil, protocolError("invalid embeddings result")
+	}
+	return &wire.Completion{Body: body, FinishReason: "stop", Usage: usage}, nil
 }
 
 func floatVector(raw json.RawMessage) ([]float64, error) {
-	var elements []json.RawMessage
-	if err := json.Unmarshal(raw, &elements); err != nil || len(elements) == 0 {
+	if len(raw) == 0 || bytes.IndexByte(raw, 'n') >= 0 {
 		return nil, protocolError("invalid embedding vector")
 	}
-	values := make([]float64, len(elements))
-	for index, element := range elements {
-		if !present(element) || json.Unmarshal(element, &values[index]) != nil {
-			return nil, protocolError("invalid embedding vector")
-		}
+	var values []float64
+	if err := json.Unmarshal(raw, &values); err != nil || len(values) == 0 {
+		return nil, protocolError("invalid embedding vector")
 	}
 	return values, nil
 }
