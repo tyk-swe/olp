@@ -300,9 +300,13 @@ it('updates datasetOptions item counts immediately when adding and deleting data
   expect(deleteButtons).toHaveLength(2);
   deleteButtons[1].focus();
   deleteButtons[1].click();
+  await eventually(() => expect(findButton(target, 'Delete test case')).toBeTruthy());
+  clickButton(target, 'Delete test case');
   await eventually(() => expect(datasetSelect.options[1]?.textContent).toBe('Cases (1 items)'));
   await eventually(() => expect(document.activeElement).toBe(deleteButtons[0]));
   deleteButtons[0].click();
+  await eventually(() => expect(findButton(target, 'Delete test case')).toBeTruthy());
+  clickButton(target, 'Delete test case');
   await eventually(() => expect(document.activeElement).toBe(add));
 
   const create = findButton(target, 'New dataset')!;
@@ -726,4 +730,140 @@ it('aborts a dataset download when the selection changes and clears scoped expor
   await eventually(() => expect(target.textContent).toContain('Could not export Second.'));
   setFieldValue(dataset(), 'first');
   await eventually(() => expect(target.textContent).not.toContain('Could not export Second.'));
+});
+
+it('paginates and filters test cases, omits limit=200 on list items, and requires confirmation to delete', async () => {
+  const seenItemUrls: string[] = [];
+  const deletedIds: string[] = [];
+  const items = Array.from({ length: 30 }, (_, idx) => ({
+    id: `item-${idx + 1}`,
+    input: idx === 27 ? 'Billing refund request' : `Prompt case ${idx + 1}`,
+    variables: {},
+    expected_output: idx === 27 ? 'Issue refund' : `Answer ${idx + 1}`
+  }));
+
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'project' }] },
+      'GET /api/v1/evals/datasets': {
+        items: [
+          { id: 'cases', name: 'Cases', item_count: 30 },
+          { id: 'other', name: 'Other', item_count: 1 }
+        ]
+      },
+      'GET /api/v1/evals/datasets/cases/items': (request: Request) => {
+        seenItemUrls.push(request.url);
+        return { items };
+      },
+      'GET /api/v1/evals/datasets/other/items': {
+        items: [{ id: 'other-1', input: 'Other case', variables: {}, expected_output: 'Other answer' }]
+      },
+      'DELETE /api/v1/evals/datasets/cases/items/*': (_request: Request, [id]) => {
+        deletedIds.push(id);
+        return undefined;
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(
+    PromptEvalPanel,
+    { publication: basePublication, revisions: twoRevisions, canManage: true },
+    { attach: true }
+  );
+
+  await eventually(() => expect(target.querySelectorAll('.item-row')).toHaveLength(25));
+  expect(seenItemUrls).toHaveLength(1);
+  expect(new URL(seenItemUrls[0]).searchParams.has('limit')).toBe(false);
+
+  // Page 1 shows 1-25 of 30, Previous is disabled, Next is enabled.
+  expect(target.textContent).toContain('Showing 1–25 of 30');
+  expect(findButton(target, 'Previous')?.disabled).toBe(true);
+  expect(findButton(target, 'Next')?.disabled).toBe(false);
+
+  // Navigate to Page 2 (items 26-30).
+  clickButton(target, 'Next');
+  await eventually(() => expect(target.querySelectorAll('.item-row')).toHaveLength(5));
+  expect(target.textContent).toContain('Showing 26–30 of 30');
+  expect(findButton(target, 'Previous')?.disabled).toBe(false);
+  expect(findButton(target, 'Next')?.disabled).toBe(true);
+
+  // Filter matches item 28 by expected output and resets to page 1.
+  const filterInput = target.querySelector<HTMLInputElement>('input[aria-label="Filter test cases"]')!;
+  setFieldValue(filterInput, 'issue refund');
+  await eventually(() => expect(target.querySelectorAll('.item-row')).toHaveLength(1));
+  expect(target.textContent).toContain('Billing refund request');
+  expect(target.textContent).toContain('Showing 1–1 of 1');
+
+  // Clicking Delete opens ConfirmDialog with danger button and input preview; canceling keeps item intact.
+  const deleteBtn = target.querySelector<HTMLButtonElement>('[data-item-delete]')!;
+  deleteBtn.focus();
+  deleteBtn.click();
+  await eventually(() => {
+    const confirmBtn = findButton(target, 'Delete test case');
+    expect(confirmBtn).toBeTruthy();
+    expect(confirmBtn?.className).toContain('danger');
+    expect(target.textContent).toContain('Billing refund request');
+  });
+
+  const confirmDialog = target.querySelector<HTMLDialogElement>('dialog[open]')!;
+  clickButton(confirmDialog, 'Cancel');
+  await eventually(() => expect(target.querySelector('dialog[open]')).toBeNull());
+  expect(deletedIds).toHaveLength(0);
+  expect(target.querySelectorAll('.item-row')).toHaveLength(1);
+
+  // Confirming deletes the item and restores focus.
+  deleteBtn.focus();
+  deleteBtn.click();
+  await eventually(() => expect(findButton(target, 'Delete test case')).toBeTruthy());
+  clickButton(target, 'Delete test case');
+  await eventually(() => expect(deletedIds).toEqual(['item-28']));
+  expect(target.textContent).toContain('No test cases match "issue refund".');
+
+  // Switching datasets clears the filter query and shows the other dataset's items.
+  const datasetSelect = target.querySelector<HTMLSelectElement>('select[aria-label="Evaluation dataset"]')!;
+  setFieldValue(datasetSelect, 'other');
+  await eventually(() => expect(target.textContent).toContain('Other case'));
+  expect(target.querySelector<HTMLInputElement>('input[aria-label="Filter test cases"]')?.value).toBe('');
+});
+
+it('clamps to the previous page when deleting the last item on the final page', async () => {
+  const items = Array.from({ length: 26 }, (_, idx) => ({
+    id: `item-${idx + 1}`,
+    input: `Case ${idx + 1}`,
+    variables: {},
+    expected_output: `Out ${idx + 1}`
+  }));
+
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'project' }] },
+      'GET /api/v1/evals/datasets': { items: [{ id: 'cases', name: 'Cases', item_count: 26 }] },
+      'GET /api/v1/evals/datasets/cases/items': { items },
+      'DELETE /api/v1/evals/datasets/cases/items/item-26': () => undefined
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(
+    PromptEvalPanel,
+    { publication: basePublication, revisions: twoRevisions, canManage: true },
+    { attach: true }
+  );
+
+  await eventually(() => expect(target.querySelectorAll('.item-row')).toHaveLength(25));
+  clickButton(target, 'Next');
+  await eventually(() => expect(target.querySelectorAll('.item-row')).toHaveLength(1));
+  expect(target.textContent).toContain('Showing 26–26 of 26');
+
+  const lastDelete = target.querySelector<HTMLButtonElement>('[data-item-delete]')!;
+  lastDelete.focus();
+  lastDelete.click();
+  await eventually(() => expect(findButton(target, 'Delete test case')).toBeTruthy());
+  clickButton(target, 'Delete test case');
+
+  await eventually(() => {
+    expect(target.querySelectorAll('.item-row')).toHaveLength(25);
+    expect(target.textContent).toContain('Showing 1–25 of 25');
+  });
 });
