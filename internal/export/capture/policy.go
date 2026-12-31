@@ -137,12 +137,6 @@ func detectorName(name string) bool {
 		utf8.RuneCountInString(name) <= 100 && !strings.ContainsFunc(name, unicode.IsControl)
 }
 
-func (p Settings) matches(project, route, key, endUser string) bool {
-	return (p.ProjectID == nil || *p.ProjectID == project) && (p.Route == nil || *p.Route == route) &&
-		(len(p.KeyIDs) == 0 || slices.Contains(p.KeyIDs, key)) &&
-		(len(p.EndUsers) == 0 || slices.Contains(p.EndUsers, endUser))
-}
-
 func beforeExpiry(expiresAt *time.Time, now time.Time) bool {
 	return expiresAt == nil || now.Before(*expiresAt)
 }
