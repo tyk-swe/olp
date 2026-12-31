@@ -11,11 +11,51 @@ export class DatasetTarget {
   datasets = $state<EvalDataset[]>([]);
   projects = $state<Project[]>([]);
   loading = $state(true);
-  selectedDatasetId = $state('');
-  selectedProjectId = $state('');
-  newDatasetName = $state('');
+  private selectedDatasetIdValue = $state('');
+  private selectedProjectIdValue = $state('');
+  private newDatasetNameValue = $state('');
+  datasetError = $state('');
+  projectError = $state('');
+  nameError = $state('');
   private readonly role = useRole();
   readonly canCreate = $derived(this.role.allows('POST /api/v1/evals/datasets'));
+
+  get selectedDatasetId() {
+    return this.selectedDatasetIdValue;
+  }
+
+  set selectedDatasetId(value: string) {
+    if (this.selectedDatasetIdValue !== value) {
+      this.selectedDatasetIdValue = value;
+      this.datasetError = '';
+      if (value) {
+        this.projectError = '';
+        this.nameError = '';
+      }
+    }
+  }
+
+  get selectedProjectId() {
+    return this.selectedProjectIdValue;
+  }
+
+  set selectedProjectId(value: string) {
+    if (this.selectedProjectIdValue !== value) {
+      this.selectedProjectIdValue = value;
+      this.projectError = '';
+    }
+  }
+
+  get newDatasetName() {
+    return this.newDatasetNameValue;
+  }
+
+  set newDatasetName(value: string) {
+    if (this.newDatasetNameValue !== value) {
+      this.newDatasetNameValue = value;
+      this.nameError = '';
+    }
+  }
 
   constructor(
     readonly source: 'request' | 'logs',
@@ -36,6 +76,7 @@ export class DatasetTarget {
       const { signal } = controller;
       const project = projectId();
       this.loading = true;
+      this.clearErrors();
       report('');
       const load = async () => {
         try {
@@ -75,22 +116,51 @@ export class DatasetTarget {
     return !this.projectId() && this.projects.length > 0;
   }
 
-  // Keep a newly created dataset selected if saving the items fails.
-  async create() {
-    const name = this.newDatasetName.trim();
-    if (!name) {
-      this.report('Choose an existing dataset or enter a new dataset name.');
-      return '';
+  clearErrors() {
+    this.datasetError = '';
+    this.projectError = '';
+    this.nameError = '';
+  }
+
+  validate(): boolean {
+    this.clearErrors();
+    if (this.selectedDatasetId) return true;
+
+    if (!this.canCreate) {
+      this.datasetError = 'Choose a target dataset.';
+      return false;
     }
+
+    let valid = true;
     const owningProjectId = this.projectId() || this.selectedProjectId;
     if (!owningProjectId) {
-      this.report('Choose a project before creating a new dataset.');
-      return '';
+      const message = 'Choose a project before creating a new dataset.';
+      this.projectError = message;
+      if (!this.offersProjects) {
+        this.report(message);
+      }
+      valid = false;
     }
+
+    const name = this.newDatasetName.trim();
+    if (!name) {
+      this.nameError = 'Choose an existing dataset or enter a new dataset name.';
+      valid = false;
+    }
+
+    return valid;
+  }
+
+  // Keep a newly created dataset selected if saving the items fails.
+  async create() {
+    if (!this.validate()) return '';
+    const name = this.newDatasetName.trim();
+    const owningProjectId = this.projectId() || this.selectedProjectId;
     const created = await createEvalDataset({ project_id: owningProjectId, name }, crypto.randomUUID());
     this.datasets = [created, ...this.datasets];
     this.selectedDatasetId = created.id;
     this.newDatasetName = '';
+    this.clearErrors();
     return created.id;
   }
 }

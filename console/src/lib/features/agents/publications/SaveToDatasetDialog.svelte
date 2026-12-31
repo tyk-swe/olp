@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
   import { getRequestPayload } from '#lib/features/usage/history/api.js';
   import { extractDatasetCaseFromPayload } from './payloadExtract.js';
   import Button from '#lib/components/Button.svelte';
@@ -74,11 +75,16 @@
         expectedOutputDraft !== initialExpectedOutput)
   );
 
-  async function handleSubmit(event: SubmitEvent, close: () => void) {
+  async function handleSubmit(event: SubmitEvent & { currentTarget: HTMLFormElement }, close: () => void) {
     event.preventDefault();
     if (saving || payload.busy || payload.error) return;
-    saving = true;
+    const form = event.currentTarget;
     error = '';
+    if (!target.validate()) {
+      await focusFormError(form);
+      return;
+    }
+    saving = true;
     try {
       const targetDatasetId = target.selectedDatasetId || (await target.create());
       if (!targetDatasetId) return;
@@ -101,9 +107,14 @@
   }
 </script>
 
-<FormDialog {title} {description} busy={saving} dirty={isDirty} {onClose}>
+<FormDialog {title} {description} requiredLegend busy={saving} dirty={isDirty} {onClose}>
   {#snippet children(close)}
-    <form class="stack" onsubmit={(event) => void handleSubmit(event, close)} data-testid="save-to-dataset-dialog">
+    <form
+      class="stack"
+      novalidate
+      onsubmit={(event) => void handleSubmit(event, close)}
+      data-testid="save-to-dataset-dialog"
+    >
       {#if payload.error}
         <Callout tone="danger">{payload.error}</Callout>
       {/if}

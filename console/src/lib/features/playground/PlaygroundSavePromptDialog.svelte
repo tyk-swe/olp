@@ -11,6 +11,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { projectQueries } from '#lib/domain/projects/api.js';
   import { publicationKeys } from '#lib/domain/publications/api.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
   import { executePublication, type PublicationLabel } from '#lib/features/agents/publications/publicationApi.js';
   import { ApiProblem, errorMessage } from '#lib/management/http.js';
   import type { PlaygroundState } from './playgroundState.svelte';
@@ -35,8 +36,11 @@
   let saving = $state(false);
   let reloading = $state(false);
   let error = $state('');
+  let nameError = $state('');
+  let projectError = $state('');
   let conflictDetected = $state(false);
   let initialized = false;
+  let projectTouched = false;
 
   const projects = createQuery(() => ({ ...projectQueries.memberships(), enabled: promptLibrary.canManage }));
 
@@ -49,8 +53,9 @@
   });
 
   $effect(() => {
-    if (saveMode === 'create' && !projectId && projects.data?.[0]?.id) {
+    if (saveMode === 'create' && !projectTouched && !projectId && projects.data?.[0]?.id) {
       projectId = projects.data[0].id;
+      projectError = '';
     }
   });
 
@@ -94,21 +99,25 @@
     }
   }
 
-  async function submitSave(event: SubmitEvent) {
+  async function submitSave(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     if (saving || reloading) return;
+    const form = event.currentTarget;
     error = '';
+    nameError = '';
+    projectError = '';
     conflictDetected = false;
 
     const trimmedName = name.trim();
-    if (!trimmedName) {
-      error = 'Enter a prompt name.';
-      return;
-    }
-
     const effectiveProject = saveMode === 'update' ? (loaded?.project_id ?? projectId) : projectId;
+    if (!trimmedName) {
+      nameError = 'Enter a prompt name.';
+    }
     if (!effectiveProject) {
-      error = 'Choose a project for this prompt.';
+      projectError = 'Choose a project for this prompt.';
+    }
+    if (nameError || projectError) {
+      await focusFormError(form);
       return;
     }
 
@@ -208,11 +217,12 @@
 <FormDialog
   title="Save to prompt library"
   description="Persist your current system prompt, messages, variables, and default parameters."
+  requiredLegend
   busy={saving || reloading}
   {dirty}
   {onClose}
 >
-  <form class="stack" onsubmit={submitSave}>
+  <form class="stack" novalidate onsubmit={submitSave}>
     {#if modeItems.length > 1}
       <SegmentedRadioGroup
         label="Save target"
@@ -224,6 +234,8 @@
             saveMode = value;
             conflictDetected = false;
             error = '';
+            nameError = '';
+            projectError = '';
             if (value === 'update' && loaded) {
               name = loaded.name;
               projectId = loaded.project_id;
@@ -233,13 +245,25 @@
       />
     {/if}
 
-    <InputField label="Prompt name" required bind:value={name} disabled={saving || reloading} />
+    <InputField
+      label="Prompt name"
+      required
+      error={nameError}
+      bind:value={name}
+      oninput={() => (nameError = '')}
+      disabled={saving || reloading}
+    />
 
     <SelectField
       label="Project"
       required
+      error={projectError}
       disabled={saving || reloading || saveMode === 'update'}
       bind:value={projectId}
+      onchange={() => {
+        projectTouched = true;
+        projectError = '';
+      }}
       options={projectOptions}
     />
 
