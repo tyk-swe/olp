@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/mcp/openapi"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -881,4 +883,130 @@ func BenchmarkOpenAPIDialAndCallTool(b *testing.B) {
 			}
 		}
 	})
+}
+
+func TestOpenAPIVerifyCatalogDigestSnapshotPrecomputationAndErrors(t *testing.T) {
+	const endpoint = "http://127.0.0.1:8080/"
+	binding := &routing.MCPOpenAPIBinding{
+		Operations: []routing.MCPOpenAPIOperation{
+			{
+				ToolName:    "get_item",
+				Method:      http.MethodGet,
+				Path:        "/items/{id}",
+				Description: "Fetch an item",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},"note":{"type":"string","default":"secret\u002dval"}},"required":["id"]}`),
+				Parameters:  []routing.MCPOpenAPIParameter{{PropertyName: "id", Name: "id", In: "path", Required: true}},
+			},
+		},
+	}
+
+	// Compute reference digest via CertifyCatalog.
+	directPeer, err := dialOpenAPI(testOpenAPIPolicy(), endpoint, nil, TransportOptions{OpenAPI: binding, Timeout: time.Second})
+	if err != nil {
+		t.Fatalf("dialOpenAPI: %v", err)
+	}
+	defer directPeer.Close(context.Background())
+	cat, err := CertifyCatalog(context.Background(), directPeer, nil)
+	if err != nil {
+		t.Fatalf("CertifyCatalog: %v", err)
+	}
+
+	// Compile a routing.Snapshot so MCPOpenAPIBinding carries the precomputed digest.
+	const (
+		serverID   = "11111111-1111-1111-1111-111111111111"
+		projectID  = "22222222-2222-2222-2222-222222222222"
+		revisionID = "33333333-3333-3333-3333-333333333333"
+		toolsetID  = "44444444-4444-4444-4444-444444444444"
+		pubID      = "55555555-5555-5555-5555-555555555555"
+		genID      = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50600"
+	)
+	alias := ids.ToolAlias(serverID, "get_item")
+	draft := agent.Draft{
+		ProjectID: projectID,
+		Name:      "openapi-tools",
+		Toolset: &agent.Toolset{
+			Tools: []agent.Tool{{
+				Alias:         alias,
+				Name:          "get_item",
+				ServerID:      serverID,
+				RevisionID:    revisionID,
+				CatalogDigest: cat.Digest,
+			}},
+		},
+	}
+	snap := routing.Snapshot{
+		Generation: routing.Generation{ID: genID, Ordinal: 1},
+		Providers:  map[string]routing.Provider{},
+		Routes:     map[string]routing.Route{},
+		MCPServers: []routing.MCPServer{{
+			ID:         serverID,
+			ProjectID:  projectID,
+			RevisionID: revisionID,
+			Endpoint:   endpoint,
+			Transport:  routing.MCPOpenAPI,
+			Protocol:   "2025-11-25",
+			Digest:     cat.Digest,
+			OpenAPI:    binding.Clone(),
+			Tools:      cat.Tools,
+		}},
+		AgentPublications: []agent.Revision{{
+			ID:            toolsetID,
+			PublicationID: pubID,
+			ProjectID:     projectID,
+			Kind:          "toolset",
+			Digest:        agent.DraftDigest(draft),
+			Definition:    draft,
+			Current:       true,
+		}},
+	}
+	view, err := snap.CompiledView()
+	if err != nil {
+		t.Fatalf("Snapshot.CompiledView: %v", err)
+	}
+	tool, status, ok := view.MCPToolsetLookup(toolsetID, alias)
+	if !ok || status != routing.MCPToolsetLookupFound {
+		t.Fatalf("MCPToolsetLookup = (%v, %v), want Found", status, ok)
+	}
+
+	// Fresh dialOpenAPI using the snapshot's OpenAPI binding must perform zero schema compilations.
+	before := routing.ToolSchemaCompileCount()
+	snapPeer, err := dialOpenAPI(testOpenAPIPolicy(), tool.Endpoint, nil, TransportOptions{CompiledOpenAPI: tool.OpenAPI, Timeout: time.Second})
+	if err != nil {
+		t.Fatalf("dialOpenAPI(snapshot): %v", err)
+	}
+	defer snapPeer.Close(context.Background())
+	if err := VerifyCatalogDigest(context.Background(), snapPeer, nil, tool.CatalogDigest); err != nil {
+		t.Fatalf("VerifyCatalogDigest(snapshot): %v", err)
+	}
+	if after := routing.ToolSchemaCompileCount(); after != before {
+		t.Fatalf("VerifyCatalogDigest on snapshot-precomputed OpenAPI compiled %d schemas, want 0", after-before)
+	}
+
+	// Mismatched pinned digest returns ErrCatalogDrifted.
+	if err := VerifyCatalogDigest(context.Background(), snapPeer, nil, "0000000000000000000000000000000000000000000000000000000000000000"); !errors.Is(err, ErrCatalogDrifted) {
+		t.Fatalf("VerifyCatalogDigest(drift) = %v, want ErrCatalogDrifted", err)
+	}
+
+	// Escaped credential reflection in OpenAPI schema is rejected with ErrCertification.
+	if err := VerifyCatalogDigest(context.Background(), snapPeer, []byte("secret-val"), tool.CatalogDigest); !errors.Is(err, ErrCertification) {
+		t.Fatalf("VerifyCatalogDigest(reflected credential) = %v, want ErrCertification", err)
+	}
+
+	// Invalid OpenAPI schema fails with ErrCertification.
+	badBinding := &routing.MCPOpenAPIBinding{
+		Operations: []routing.MCPOpenAPIOperation{{
+			ToolName:    "bad_op",
+			Method:      http.MethodGet,
+			Path:        "/bad",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"x":{"$ref":"https://example.com/remote.json"}}}`),
+		}},
+	}
+	badPeer, err := dialOpenAPI(testOpenAPIPolicy(), endpoint, nil, TransportOptions{OpenAPI: badBinding, Timeout: time.Second})
+	if err != nil {
+		t.Fatalf("dialOpenAPI(bad): %v", err)
+	}
+	defer badPeer.Close(context.Background())
+	if err := VerifyCatalogDigest(context.Background(), badPeer, nil, cat.Digest); !errors.Is(err, ErrCertification) {
+		t.Fatalf("VerifyCatalogDigest(invalid schema) = %v, want ErrCertification", err)
+	}
 }

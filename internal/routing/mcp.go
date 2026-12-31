@@ -2,6 +2,9 @@ package routing
 
 import (
 	"bytes"
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,13 +12,16 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/oif/canonical"
 	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"golang.org/x/net/http/httpguts"
@@ -368,6 +374,11 @@ func (o CompiledMCPOpenAPIOperation) Description() string {
 	return o.op.Description
 }
 
+// InputSchemaContains reports whether the raw input schema contains b.
+func (o CompiledMCPOpenAPIOperation) InputSchemaContains(b []byte) bool {
+	return o.op != nil && bytes.Contains(o.op.InputSchema, b)
+}
+
 // InputSchema returns a defensive copy of the operation's input JSON schema.
 func (o CompiledMCPOpenAPIOperation) InputSchema() json.RawMessage {
 	if o.op == nil {
@@ -454,6 +465,28 @@ type CompiledMCPOpenAPIBinding struct {
 	baseURL    string
 	operations []MCPOpenAPIOperation
 	opsByName  map[string]int
+	// catalog is precomputed by snapshot compilation and never changes after it.
+	catalog *openAPICatalog
+}
+
+type openAPICatalog struct {
+	endpoint string
+	digest   string
+	docs     []oif.Document
+}
+
+// CatalogDigest returns the catalog digest of the binding served at the
+// normalized endpoint, with each operation's parsed input schema in declaration
+// order. Handles from a compiled snapshot answer from the precomputed catalog.
+func (b *CompiledMCPOpenAPIBinding) CatalogDigest(endpoint string) (string, []oif.Document, error) {
+	catalog := b.catalog
+	if catalog == nil || catalog.endpoint != endpoint {
+		var err error
+		if catalog, err = b.compileCatalog(endpoint); err != nil {
+			return "", nil, err
+		}
+	}
+	return catalog.digest, catalog.docs, nil
 }
 
 // Compile validates and compiles an MCPOpenAPIBinding into an immutable,
@@ -670,24 +703,119 @@ func (mcpNoNetwork) Load(string) (any, error) {
 	return nil, errors.New("schema network loads are refused")
 }
 
-func compileMCPSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
-	if _, err := oif.ParseJSON(raw, oif.Limits{MaxBytes: 64 << 10, MaxDepth: 32, MaxNodes: 4096}); err != nil {
-		return nil, err
+var (
+	mcpSchemaLimits    = oif.Limits{MaxBytes: 64 << 10, MaxDepth: 32, MaxNodes: 4096}
+	mcpArgsLimits      = oif.Limits{MaxBytes: 1 << 20, MaxDepth: 64, MaxNodes: 1 << 16}
+	mcpToolNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+	toolSchemaCompiles atomic.Int64
+)
+
+// ToolSchemaCompileCount returns the total number of JSON Schema compilations
+// performed by compileMCPSchemaDocument. Intended for regression tests.
+func ToolSchemaCompileCount() int64 {
+	return toolSchemaCompiles.Load()
+}
+
+func validateToolSchemaRoot(doc oif.Document) error {
+	if !doc.Valid() {
+		return errors.New("tool schema must describe an object")
 	}
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	root := doc.Root()
+	if root.Kind() != oif.Object {
+		return errors.New("tool schema must describe an object")
+	}
+	typeVal, ok := root.Lookup("type")
+	if !ok {
+		return errors.New("tool schema must describe an object")
+	}
+	typeStr, ok := typeVal.Chars()
+	if !ok || typeStr != "object" {
+		return errors.New("tool schema must describe an object")
+	}
+	return nil
+}
+
+// ParseToolSchema parses and validates a tool input schema once against oif.Limits
+// and verifies that it describes a JSON object.
+func ParseToolSchema(raw json.RawMessage) (oif.Document, error) {
+	doc, err := oif.ParseJSON(raw, mcpSchemaLimits)
 	if err != nil {
-		return nil, err
+		return oif.Document{}, err
 	}
-	obj, ok := doc.(map[string]any)
-	if !ok || obj["type"] != "object" {
-		return nil, errors.New("tool schema must describe an object")
+	if err := validateToolSchemaRoot(doc); err != nil {
+		return oif.Document{}, err
+	}
+	return doc, nil
+}
+
+// ParseToolSchemaWith parses and validates a tool input schema using a reusable
+// oif.Parser. The returned Document is valid only until the next parse call on parser.
+func ParseToolSchemaWith(parser *oif.Parser, raw json.RawMessage) (oif.Document, error) {
+	doc, err := parser.ParseBytesView(raw, mcpSchemaLimits, false)
+	if err != nil {
+		return oif.Document{}, err
+	}
+	if err := validateToolSchemaRoot(doc); err != nil {
+		return oif.Document{}, err
+	}
+	return doc, nil
+}
+
+func oifValueToAny(v oif.Value) any {
+	switch v.Kind() {
+	case oif.Null:
+		return nil
+	case oif.Boolean:
+		return v.Raw() == "true"
+	case oif.Number:
+		return json.Number(v.Raw())
+	case oif.String:
+		s, _ := v.Chars()
+		return s
+	case oif.Array:
+		n := v.Len()
+		out := make([]any, n)
+		for i := range n {
+			out[i] = oifValueToAny(v.Elem(i))
+		}
+		return out
+	case oif.Object:
+		n := v.Len()
+		out := make(map[string]any, n)
+		for i := range n {
+			m := v.MemberAt(i)
+			out[m.Name] = oifValueToAny(m.Value)
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func compileMCPSchemaDocument(doc oif.Document) (*jsonschema.Schema, error) {
+	if err := validateToolSchemaRoot(doc); err != nil {
+		return nil, err
 	}
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(mcpNoNetwork{})
-	if err = compiler.AddResource("https://olp.invalid/tool-schema", doc); err != nil {
+	if err := compiler.AddResource("https://olp.invalid/tool-schema", oifValueToAny(doc.Root())); err != nil {
 		return nil, err
 	}
+	toolSchemaCompiles.Add(1)
 	return compiler.Compile("https://olp.invalid/tool-schema")
+}
+
+func compileMCPSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
+	doc, err := ParseToolSchema(raw)
+	if err != nil {
+		return nil, err
+	}
+	return compileMCPSchemaDocument(doc)
+}
+
+func ValidateToolSchemaDocument(doc oif.Document) error {
+	_, err := compileMCPSchemaDocument(doc)
+	return err
 }
 
 func ValidateToolSchema(raw json.RawMessage) error {
@@ -695,33 +823,78 @@ func ValidateToolSchema(raw json.RawMessage) error {
 	return err
 }
 
+func (b *CompiledMCPOpenAPIBinding) compileCatalog(endpoint string) (*openAPICatalog, error) {
+	// Read-only view over the handle's operations; nothing below mutates them.
+	binding := &MCPOpenAPIBinding{SpecURL: b.specURL, BaseURL: b.baseURL, Operations: b.operations}
+	if !binding.Valid() {
+		return nil, errors.New("invalid openapi binding")
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" || !u.IsAbs() || u.RawQuery != "" || u.ForceQuery {
+		return nil, errors.New("invalid openapi endpoint")
+	}
+	normalizedEndpoint := strings.TrimRight(u.String(), "/")
+	tools := make([]MCPTool, 0, len(binding.Operations))
+	docs := make([]oif.Document, 0, len(binding.Operations))
+	seen := make(map[string]bool, len(binding.Operations))
+	for _, op := range binding.Operations {
+		if !mcpToolNamePattern.MatchString(op.ToolName) || seen[op.ToolName] || len(op.Description) > 4096 || len(op.InputSchema) > 64<<10 || len(tools) >= 128 {
+			return nil, errors.New("invalid openapi operation")
+		}
+		doc, err := ParseToolSchema(op.InputSchema)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := compileMCPSchemaDocument(doc); err != nil {
+			return nil, err
+		}
+		input := canonical.Encode(doc.Root())
+		seen[op.ToolName] = true
+		docs = append(docs, doc)
+		tools = append(tools, MCPTool{Name: op.ToolName, Description: op.Description, InputSchema: input})
+	}
+	slices.SortFunc(tools, func(a, b MCPTool) int { return cmp.Compare(a.Name, b.Name) })
+	encoded, err := json.Marshal(tools)
+	if err != nil || len(encoded) > 1<<20 {
+		return nil, errors.New("openapi catalog exceeds size limit")
+	}
+	ops := slices.Clone(binding.Operations)
+	for i := range ops {
+		ops[i].InputSchema = nil
+	}
+	mapping, err := json.Marshal(ops)
+	if err != nil {
+		return nil, err
+	}
+	encoded = append(encoded, '\n')
+	encoded = append(encoded, normalizedEndpoint...)
+	encoded = append(encoded, '\n')
+	encoded = append(encoded, mapping...)
+	sum := sha256.Sum256(encoded)
+	return &openAPICatalog{endpoint: normalizedEndpoint, digest: hex.EncodeToString(sum[:]), docs: docs}, nil
+}
+
 func ValidateToolArguments(schemaRaw, argsRaw json.RawMessage) error {
 	schema, err := compileMCPSchema(schemaRaw)
 	if err != nil {
 		return err
 	}
-	if _, err := oif.ParseJSON(argsRaw, oif.Limits{MaxBytes: 1 << 20, MaxDepth: 64, MaxNodes: 1 << 16}); err != nil {
-		return err
-	}
-	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(argsRaw))
+	doc, err := oif.ParseJSON(argsRaw, mcpArgsLimits)
 	if err != nil {
 		return err
 	}
-	return schema.Validate(value)
+	return schema.Validate(oifValueToAny(doc.Root()))
 }
 
 func (t MCPToolsetTool) ValidateArguments(raw json.RawMessage) error {
 	if t.schema == nil {
 		return errors.New("tool schema is not compiled")
 	}
-	if _, err := oif.ParseJSON(raw, oif.Limits{MaxBytes: 1 << 20, MaxDepth: 64, MaxNodes: 1 << 16}); err != nil {
-		return err
-	}
-	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	doc, err := oif.ParseJSON(raw, mcpArgsLimits)
 	if err != nil {
 		return err
 	}
-	return t.schema.Validate(value)
+	return t.schema.Validate(oifValueToAny(doc.Root()))
 }
 
 func (s *Snapshot) validateMCPServers() error {
@@ -866,6 +1039,11 @@ func (s *Snapshot) compileMCP() {
 				openAPI, ok = compiledOpenAPI[server.ID]
 				if !ok {
 					openAPI = compileMCPOpenAPIBinding(server.OpenAPI)
+					if u, err := url.Parse(server.Endpoint); err == nil {
+						// A catalog that fails to compile stays nil, so
+						// verification retries it and reports the failure.
+						openAPI.catalog, _ = openAPI.compileCatalog(strings.TrimRight(u.String(), "/"))
+					}
 					compiledOpenAPI[server.ID] = openAPI
 				}
 			}

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
@@ -16,14 +17,14 @@ const (
 )
 
 func certifyTransport(ctx context.Context, peer upstream.Upstream, credential []byte, pinnedDigest string) sessions.Certification {
-	catalog, err := upstream.CertifyCatalog(ctx, peer, credential)
-	if err != nil || catalog == nil {
-		return sessions.Invalid
+	err := upstream.VerifyCatalogDigest(ctx, peer, credential, pinnedDigest)
+	if err == nil {
+		return sessions.Certified
 	}
-	if catalog.Digest != pinnedDigest {
+	if errors.Is(err, upstream.ErrCatalogDrifted) {
 		return sessions.Drifted
 	}
-	return sessions.Certified
+	return sessions.Invalid
 }
 
 type serverCertification struct {
