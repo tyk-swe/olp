@@ -4,17 +4,24 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
+	"sync"
+	"sync/atomic"
 
+	"github.com/tyk-swe/olp/internal/agents/runs"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
+	"github.com/tyk-swe/olp/internal/usage/rates"
 )
+
+const maxConcurrentReadOnlyTools = 8
 
 func (run *Run) Execute(ctx context.Context) Outcome {
 	first, failure := run.resumeTools(ctx)
@@ -228,21 +235,41 @@ func (run *Run) continueTools(ctx context.Context, completion *wire.Completion, 
 	if family == wire.Chat {
 		messages = append(messages, assistant)
 	}
-	results := make([]protocols.WorkflowResult, 0, len(completion.ToolCalls))
-	for callIndex, call := range completion.ToolCalls {
-		result, failure := run.callTool(ctx, call, identityStart+callIndex)
-		if failure != nil {
-			return nil, failure
+	prepared, failure := run.prepareToolCalls(completion.ToolCalls, identityStart)
+	if failure != nil {
+		return nil, failure
+	}
+	outputs := make([]json.RawMessage, len(prepared))
+	for _, segment := range groupToolSegments(prepared) {
+		if len(segment) >= 2 && isParallelReadOnly(segment[0].tool) {
+			batchResults, failure := run.executeReadOnlyBatch(ctx, segment)
+			if failure != nil {
+				return nil, failure
+			}
+			for i, item := range segment {
+				outputs[item.index] = batchResults[i]
+			}
+			continue
 		}
+		for _, item := range segment {
+			result, failure := run.executePreparedCall(ctx, item)
+			if failure != nil {
+				return nil, failure
+			}
+			outputs[item.index] = result
+		}
+	}
+	results := make([]protocols.WorkflowResult, 0, len(prepared))
+	for i, item := range prepared {
 		if family != wire.Chat {
-			results = append(results, protocols.WorkflowResult{CallID: call.ID, Content: string(result)})
+			results = append(results, protocols.WorkflowResult{CallID: item.call.ID, Content: string(outputs[i])})
 			continue
 		}
 		message, err := json.Marshal(struct {
 			Role       string `json:"role"`
 			ToolCallID string `json:"tool_call_id"`
 			Content    string `json:"content"`
-		}{Role: "tool", ToolCallID: call.ID, Content: string(result)})
+		}{Role: "tool", ToolCallID: item.call.ID, Content: string(outputs[i])})
 		if err != nil {
 			return nil, fault.ServerError(http.StatusServiceUnavailable, "tool_execution_unavailable", "The tool result could not be continued.")
 		}
@@ -317,34 +344,93 @@ func (run *Run) toolForCall(call wire.ToolCall, recoveryCalls []string) (Tool, *
 	return run.tools[index], nil
 }
 
-func (run *Run) callTool(ctx context.Context, call wire.ToolCall, identity int) (json.RawMessage, *fault.Error) {
-	authority, err := run.host.CheckAuthority(ctx, run.host.CurrentRoute(), "")
-	if err != nil {
-		return nil, err
+type preparedToolCall struct {
+	index     int
+	call      wire.ToolCall
+	tool      Tool
+	cost      rates.Cost
+	costKnown bool
+	ordinal   int
+	callID    string
+	approval  *runs.WorkflowApproval
+}
+
+func isParallelReadOnly(tool Tool) bool {
+	return tool.Definition.Classification == "read_only" && tool.Definition.Alias != recoveryToolName
+}
+
+func (run *Run) prepareToolCalls(calls []wire.ToolCall, identityStart int) ([]preparedToolCall, *fault.Error) {
+	recoveryCalls := slices.Clone(run.recoveryCalls)
+	tools := make([]Tool, len(calls))
+	for i, call := range calls {
+		tool, failure := run.toolForCall(call, recoveryCalls)
+		if failure != nil {
+			return nil, failure
+		}
+		if tool.Definition.Alias == recoveryToolName {
+			recoveryCalls = append(recoveryCalls, call.ID)
+		}
+		tools[i] = tool
 	}
-	tool, failure := run.toolForCall(call, run.recoveryCalls)
-	if failure != nil {
-		return nil, failure
-	}
-	toolAuthority := authority.WithRequestContext(run.request.Attribution, authority.EndUserDigest)
-	toolCost, costKnown, costErr := run.checkToolCost(tool)
+	costs, known, costErr := run.checkToolBatchCost(tools)
 	if costErr != nil {
 		return nil, costErr
 	}
+	baseOrdinal := run.ordinal
+	prepared := make([]preparedToolCall, len(calls))
+	for i, call := range calls {
+		prepared[i] = preparedToolCall{
+			index:     i,
+			call:      call,
+			tool:      tools[i],
+			cost:      costs[i],
+			costKnown: known[i],
+			ordinal:   baseOrdinal + i,
+			callID:    fmt.Sprintf("%s:%d:%s", run.id, identityStart+i, call.ID),
+			approval:  run.approvalFor(call.ID),
+		}
+	}
+	return prepared, nil
+}
+
+func groupToolSegments(calls []preparedToolCall) [][]preparedToolCall {
+	segments := make([][]preparedToolCall, 0, len(calls))
+	for i := 0; i < len(calls); {
+		if !isParallelReadOnly(calls[i].tool) {
+			segments = append(segments, calls[i:i+1])
+			i++
+			continue
+		}
+		end := i + 1
+		for end < len(calls) && isParallelReadOnly(calls[end].tool) {
+			end++
+		}
+		segments = append(segments, calls[i:end])
+		i = end
+	}
+	return segments
+}
+
+func (run *Run) executePreparedCall(ctx context.Context, item preparedToolCall) (json.RawMessage, *fault.Error) {
 	route := run.host.CurrentRoute()
+	authority, err := run.host.CheckAuthority(ctx, route, "")
+	if err != nil {
+		return nil, err
+	}
+	toolAuthority := authority.WithRequestContext(run.request.Attribution, authority.EndUserDigest)
 	callCtx, finish := run.engine.MonitorAuthority(ctx, func(checkCtx context.Context) *fault.Error {
-		_, checkErr := run.host.CheckAuthority(checkCtx, route, tool.ToolsetID)
+		_, checkErr := run.host.CheckAuthority(checkCtx, route, item.tool.ToolsetID)
 		return checkErr
 	})
 	var result json.RawMessage
 	var callErr error
-	if tool.Definition.Alias == recoveryToolName {
-		result, callErr = run.recoverContent(callCtx, toolAuthority, call.ID, json.RawMessage(call.Arguments))
+	if item.tool.Definition.Alias == recoveryToolName {
+		result, callErr = run.recoverContent(callCtx, toolAuthority, item.call.ID, json.RawMessage(item.call.Arguments))
 	} else {
 		result, callErr = run.engine.Tools.Call(callCtx, mcp.WorkflowCall{
-			Authority: toolAuthority, Release: run.request.Release, Tool: tool,
-			RunID: run.id, Ordinal: run.ordinal, CallID: fmt.Sprintf("%s:%d:%s", run.id, identity, call.ID),
-			Arguments: json.RawMessage(call.Arguments), Approval: run.approvalFor(call.ID),
+			Authority: toolAuthority, Release: run.request.Release, Tool: item.tool,
+			RunID: run.id, Ordinal: item.ordinal, CallID: item.callID,
+			Arguments: json.RawMessage(item.call.Arguments), Approval: item.approval,
 		})
 	}
 	authorityErr := finish()
@@ -356,14 +442,120 @@ func (run *Run) callTool(ctx context.Context, call wire.ToolCall, identity int) 
 	if callErr != nil {
 		return nil, toolError(callErr)
 	}
-	if run.responseMCP && call.Name != recoveryToolName {
-		item, err := responseMCPCall(tool, call, result)
+	if run.responseMCP && item.call.Name != recoveryToolName {
+		mcpItem, err := responseMCPCall(item.tool, item.call, result)
 		if err != nil {
 			return nil, fault.ServerError(http.StatusBadGateway, "invalid_tool_response", "The tool returned an invalid response.")
 		}
-		run.responseItems = append(run.responseItems, item)
+		run.responseItems = append(run.responseItems, mcpItem)
 	}
-	run.toolCost = run.toolCost.Add(toolCost)
-	run.unknownCost = run.unknownCost || !costKnown
+	run.toolCost = run.toolCost.Add(item.cost)
+	run.unknownCost = run.unknownCost || !item.costKnown
 	return result, nil
+}
+
+func (run *Run) executeReadOnlyBatch(ctx context.Context, batch []preparedToolCall) ([]json.RawMessage, *fault.Error) {
+	route := run.host.CurrentRoute()
+	authority, err := run.host.CheckAuthority(ctx, route, "")
+	if err != nil {
+		return nil, err
+	}
+	toolAuthority := authority.WithRequestContext(run.request.Attribution, authority.EndUserDigest)
+	toolsetIDs := make([]string, 0, len(batch))
+	for _, item := range batch {
+		if !slices.Contains(toolsetIDs, item.tool.ToolsetID) {
+			toolsetIDs = append(toolsetIDs, item.tool.ToolsetID)
+		}
+	}
+	monitorCtx, finish := run.engine.MonitorAuthority(ctx, func(checkCtx context.Context) *fault.Error {
+		for _, toolsetID := range toolsetIDs {
+			if _, checkErr := run.host.CheckAuthority(checkCtx, route, toolsetID); checkErr != nil {
+				return checkErr
+			}
+		}
+		return nil
+	})
+	batchCtx, cancelBatch := context.WithCancel(monitorCtx)
+	defer cancelBatch()
+
+	tools := run.engine.Tools
+	release := run.request.Release
+	runID := run.id
+
+	results := make([]json.RawMessage, len(batch))
+	errs := make([]error, len(batch))
+	var siblingCancelled atomic.Bool
+
+	slots := make(chan struct{}, min(maxConcurrentReadOnlyTools, len(batch)))
+	var pending sync.WaitGroup
+	for i, item := range batch {
+		pending.Go(func() {
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			case <-batchCtx.Done():
+				errs[i] = batchCtx.Err()
+				return
+			}
+			result, callErr := tools.Call(batchCtx, mcp.WorkflowCall{
+				Authority: toolAuthority,
+				Release:   release,
+				Tool:      item.tool,
+				RunID:     runID,
+				Ordinal:   item.ordinal,
+				CallID:    item.callID,
+				Arguments: json.RawMessage(item.call.Arguments),
+				Approval:  item.approval,
+			})
+			if callErr != nil {
+				errs[i] = callErr
+				if monitorCtx.Err() == nil {
+					siblingCancelled.Store(true)
+				}
+				cancelBatch()
+				return
+			}
+			results[i] = result
+		})
+	}
+	pending.Wait()
+	cancelBatch()
+	authorityErr := finish()
+
+	run.ordinal += len(batch)
+	run.calls += len(batch)
+	if authorityErr != nil {
+		return nil, authorityErr
+	}
+	if firstErr := firstBatchError(errs, siblingCancelled.Load()); firstErr != nil {
+		return nil, toolError(firstErr)
+	}
+	for i, item := range batch {
+		if run.responseMCP {
+			mcpItem, err := responseMCPCall(item.tool, item.call, results[i])
+			if err != nil {
+				return nil, fault.ServerError(http.StatusBadGateway, "invalid_tool_response", "The tool returned an invalid response.")
+			}
+			run.responseItems = append(run.responseItems, mcpItem)
+		}
+		run.toolCost = run.toolCost.Add(item.cost)
+		run.unknownCost = run.unknownCost || !item.costKnown
+	}
+	return results, nil
+}
+
+func firstBatchError(errs []error, siblingCancelled bool) error {
+	if siblingCancelled {
+		for _, err := range errs {
+			if err != nil && !errors.Is(err, context.Canceled) {
+				return err
+			}
+		}
+	}
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
