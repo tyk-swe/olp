@@ -3,10 +3,13 @@ package upstream
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -655,6 +658,227 @@ func TestOpenAPITransportNestedBodySerialization(t *testing.T) {
 		}
 		if gotBody != `{"email":"ada@example.com","name":"Ada"}` {
 			t.Fatalf("got HTTP body %s, want exact composed JSON object", gotBody)
+		}
+	})
+}
+
+func makeBenchmarkOpenAPIBinding(opCount int) *routing.MCPOpenAPIBinding {
+	padding := strings.Repeat("x", 4<<10)
+	schema := json.RawMessage(fmt.Sprintf(`{"type":"object","description":%q,"properties":{"id":{"type":"string"},"tag":{"type":"string"}},"required":["id"],"additionalProperties":false}`, padding))
+	explodeFalse := false
+	ops := make([]routing.MCPOpenAPIOperation, opCount)
+	for i := range opCount {
+		name := fmt.Sprintf("op_%03d", i)
+		ops[i] = routing.MCPOpenAPIOperation{
+			ToolName:    name,
+			OperationID: name,
+			Method:      http.MethodGet,
+			Path:        fmt.Sprintf("/v1/items/{id}/%03d", i),
+			Description: "OpenAPI benchmark operation",
+			InputSchema: schema,
+			Parameters: []routing.MCPOpenAPIParameter{
+				{PropertyName: "id", Name: "id", In: "path", Required: true},
+				{PropertyName: "tag", Name: "tag", In: "query", Style: "form", Explode: &explodeFalse},
+			},
+		}
+	}
+	return &routing.MCPOpenAPIBinding{
+		SpecURL:    "https://api.example.test/openapi.json",
+		BaseURL:    "https://api.example.test",
+		Operations: ops,
+	}
+}
+
+func TestOpenAPICompiledHandleDialListCallAndCertify(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"path":%q,"query":%q}`, r.URL.Path, r.URL.RawQuery)
+	}))
+	defer srv.Close()
+
+	raw := makeBenchmarkOpenAPIBinding(4)
+	compiled, err := raw.Compile()
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+
+	// Zero-value compiled handle must be rejected.
+	if _, err := dialOpenAPI(testOpenAPIPolicy(), srv.URL, nil, TransportOptions{
+		CompiledOpenAPI: &routing.CompiledMCPOpenAPIBinding{},
+		Timeout:         time.Second,
+	}); !errors.Is(err, ErrTransport) {
+		t.Fatalf("dialOpenAPI(empty compiled) err = %v, want ErrTransport", err)
+	}
+
+	rawPeer, err := dialOpenAPI(testOpenAPIPolicy(), srv.URL, nil, TransportOptions{
+		OpenAPI: raw,
+		Timeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("dialOpenAPI(raw): %v", err)
+	}
+	defer rawPeer.Close(context.Background())
+
+	compiledPeer, err := dialOpenAPI(testOpenAPIPolicy(), srv.URL, nil, TransportOptions{
+		CompiledOpenAPI: compiled,
+		Timeout:         5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("dialOpenAPI(compiled): %v", err)
+	}
+	defer compiledPeer.Close(context.Background())
+
+	// Catalog digest must be byte-for-byte identical between raw and compiled handles.
+	rawCat, err := CertifyCatalog(context.Background(), rawPeer, nil)
+	if err != nil {
+		t.Fatalf("CertifyCatalog(raw): %v", err)
+	}
+	compiledCat, err := CertifyCatalog(context.Background(), compiledPeer, nil)
+	if err != nil {
+		t.Fatalf("CertifyCatalog(compiled): %v", err)
+	}
+	if rawCat.Digest != compiledCat.Digest {
+		t.Fatalf("catalog digest mismatch: raw=%s compiled=%s", rawCat.Digest, compiledCat.Digest)
+	}
+
+	// CertifyOptions must also accept CompiledOpenAPI directly.
+	viaOptsCat, err := CertifyOptions(context.Background(), testOpenAPIPolicy(), srv.URL, nil, TransportOptions{
+		Transport:       routing.MCPOpenAPI,
+		CompiledOpenAPI: compiled,
+	})
+	if err != nil {
+		t.Fatalf("CertifyOptions(compiled): %v", err)
+	}
+	if viaOptsCat.Digest != rawCat.Digest {
+		t.Fatalf("CertifyOptions digest mismatch: got=%s want=%s", viaOptsCat.Digest, rawCat.Digest)
+	}
+
+	// Mutating ListTools output must not corrupt the compiled handle or subsequent calls.
+	listed, err := compiledPeer.ListTools(context.Background(), "")
+	if err != nil || len(listed.Tools) != 4 {
+		t.Fatalf("ListTools: len=%d err=%v", len(listed.Tools), err)
+	}
+	listed.Tools[0].InputSchema[0] = '['
+
+	listedAgain, err := compiledPeer.ListTools(context.Background(), "")
+	if err != nil || listedAgain.Tools[0].InputSchema[0] != '{' {
+		t.Fatalf("ListTools mutated compiled handle backing bytes: err=%v firstByte=%q", err, listedAgain.Tools[0].InputSchema[0])
+	}
+
+	res, err := compiledPeer.CallTool(context.Background(), "op_003", json.RawMessage(`{"id":"item-1","tag":"alpha"}`))
+	if err != nil || res.IsError {
+		t.Fatalf("CallTool failed: res=%+v err=%v", res, err)
+	}
+	if len(res.Content) != 1 || res.Content[0].Text != `{"path":"/v1/items/item-1/003","query":"tag=alpha"}` {
+		t.Fatalf("unexpected CallTool response: %+v", res.Content)
+	}
+}
+
+func TestDialOpenAPICompiledHandleBoundedAllocs(t *testing.T) {
+	const opCount = 128
+	policy := testOpenAPIPolicy()
+	compiled, err := makeBenchmarkOpenAPIBinding(opCount).Compile()
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		peer, err := dialOpenAPI(policy, "http://127.0.0.1:8080", nil, TransportOptions{
+			CompiledOpenAPI: compiled,
+			Timeout:         time.Second,
+		})
+		if err != nil {
+			t.Fatalf("dialOpenAPI: %v", err)
+		}
+		peer.Close(context.Background())
+	})
+	// Raw 128-op binding dial allocates ~400+ objects (Clone + Valid + opsByKey map).
+	if allocs > 60 {
+		t.Fatalf("dialOpenAPI(compiled) allocated %.1f times per call on a %d-operation binding, want <= 60", allocs, opCount)
+	}
+}
+
+func BenchmarkOpenAPIDialAndCallTool(b *testing.B) {
+	const opCount = 128
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	policy := testOpenAPIPolicy()
+	raw := makeBenchmarkOpenAPIBinding(opCount)
+	compiled, err := raw.Compile()
+	if err != nil {
+		b.Fatal(err)
+	}
+	args := json.RawMessage(`{"id":"item-127","tag":"bench"}`)
+	targetTool := fmt.Sprintf("op_%03d", opCount-1)
+
+	b.Run("Dial/RawBinding", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			peer, err := dialOpenAPI(policy, srv.URL, nil, TransportOptions{
+				OpenAPI: raw,
+				Timeout: 5 * time.Second,
+			})
+			if err != nil {
+				b.Fatal(err)
+			}
+			peer.Close(context.Background())
+		}
+	})
+
+	b.Run("Dial/CompiledHandle", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			peer, err := dialOpenAPI(policy, srv.URL, nil, TransportOptions{
+				CompiledOpenAPI: compiled,
+				Timeout:         5 * time.Second,
+			})
+			if err != nil {
+				b.Fatal(err)
+			}
+			peer.Close(context.Background())
+		}
+	})
+
+	b.Run("DialAndCallTool/RawBinding", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			peer, err := dialOpenAPI(policy, srv.URL, nil, TransportOptions{
+				OpenAPI: raw,
+				Timeout: 5 * time.Second,
+			})
+			if err != nil {
+				b.Fatal(err)
+			}
+			res, err := peer.CallTool(context.Background(), targetTool, args)
+			peer.Close(context.Background())
+			if err != nil || res.IsError {
+				b.Fatalf("CallTool failed: res=%+v err=%v", res, err)
+			}
+		}
+	})
+
+	b.Run("DialAndCallTool/CompiledHandle", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			peer, err := dialOpenAPI(policy, srv.URL, nil, TransportOptions{
+				CompiledOpenAPI: compiled,
+				Timeout:         5 * time.Second,
+			})
+			if err != nil {
+				b.Fatal(err)
+			}
+			res, err := peer.CallTool(context.Background(), targetTool, args)
+			peer.Close(context.Background())
+			if err != nil || res.IsError {
+				b.Fatalf("CallTool failed: res=%+v err=%v", res, err)
+			}
 		}
 	})
 }
