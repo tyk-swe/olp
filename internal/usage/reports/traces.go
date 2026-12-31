@@ -630,29 +630,37 @@ func buildListTracesQuery(f RequestFilters, cursor *usage.Cursor, limit int, now
 			(ARRAY_AGG(s.category ORDER BY s.started_nanos ASC, s.id ASC))[1] AS primary_span_category,
 			COALESCE(SUM(CASE WHEN (s.attributes->>'gen_ai.usage.input_tokens') ~ '^[0-9]+$' THEN (s.attributes->>'gen_ai.usage.input_tokens')::bigint ELSE 0 END), 0)::bigint AS span_input_tokens,
 			COALESCE(SUM(CASE WHEN (s.attributes->>'gen_ai.usage.output_tokens') ~ '^[0-9]+$' THEN (s.attributes->>'gen_ai.usage.output_tokens')::bigint ELSE 0 END), 0)::bigint AS span_output_tokens
-		FROM olp.trace_spans s
-		WHERE true`)
-	if !bounded.Projects.all {
-		q.push(" AND s.project_id = ANY(" + q.bind(bounded.Projects.ids) + "::uuid[])")
-	}
-	if bounded.ProjectID != nil {
-		q.push(" AND s.project_id = " + q.bind(*bounded.ProjectID) + "::uuid")
-	}
-	if bounded.APIKey != nil {
-		q.push(" AND s.api_key_id = " + q.bind(*bounded.APIKey) + "::uuid")
-	}
-	if len(bounded.TraceID) > 0 {
-		q.pushBind(" AND s.trace_id = ", bounded.TraceID)
+		FROM `)
+	scopedSpans := func() {
+		q.push("olp.trace_spans s WHERE true")
+		if !bounded.Projects.all {
+			q.push(" AND s.project_id = ANY(" + q.bind(bounded.Projects.ids) + "::uuid[])")
+		}
+		if bounded.ProjectID != nil {
+			q.push(" AND s.project_id = " + q.bind(*bounded.ProjectID) + "::uuid")
+		}
+		if bounded.APIKey != nil {
+			q.push(" AND s.api_key_id = " + q.bind(*bounded.APIKey) + "::uuid")
+		}
+		if len(bounded.TraceID) > 0 {
+			q.pushBind(" AND s.trace_id = ", bounded.TraceID)
+		}
 	}
 	if reqOnly {
+		scopedSpans()
 		q.push(" AND s.trace_id IN (SELECT trace_id FROM req_agg)")
 	} else {
-		q.push(" AND (")
-		q.pushBind("(s.received_at >= ", *bounded.StartedAfter)
+		// Separate branches keep both lookups indexed: ORing the received_at
+		// window with the request trace IDs would scan every retained span.
+		window := "s.received_at >= " + q.bind(*bounded.StartedAfter)
 		if bounded.StartedBefore != nil {
-			q.pushBind(" AND s.received_at < ", *bounded.StartedBefore)
+			window += " AND s.received_at < " + q.bind(*bounded.StartedBefore)
 		}
-		q.push(") OR s.trace_id IN (SELECT trace_id FROM req_agg))")
+		q.push("(SELECT s.* FROM ")
+		scopedSpans()
+		q.push(" AND " + window + " UNION ALL SELECT s.* FROM ")
+		scopedSpans()
+		q.push(" AND s.trace_id IN (SELECT trace_id FROM req_agg) AND NOT (" + window + ")) s")
 	}
 	q.push(`
 		GROUP BY s.trace_id
