@@ -1,15 +1,15 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import CheckField from '#lib/components/CheckField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
-  import FormField from '#lib/components/FormField.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
   import KeyValueField from '#lib/components/KeyValueField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { stateTitle } from '#lib/format.js';
   import type { ActiveRoute } from '#lib/domain/routes/api.js';
+  import NativeAncestorFields from './NativeAncestorFields.svelte';
+  import NativeMultipartFields from './NativeMultipartFields.svelte';
   import type { NativeEndpoint } from './nativeLifecycle';
 
   let {
@@ -81,13 +81,7 @@
 {/if}
 {#if endpoint.ancestors.length || hasIdField}
   <div class="resource-fields">
-    {#each endpoint.ancestors as kind, index (index)}<InputField
-        label={`${kind.replaceAll('_', ' ')} parent ID`}
-        class="mono"
-        bind:value={parents[index]}
-        placeholder={`${kind}_…`}
-        required
-      />{/each}
+    <NativeAncestorFields ancestors={endpoint.ancestors} bind:parents />
     {#if hasIdField}<InputField
         label={`${endpoint.kind.replaceAll('_', ' ')} ID`}
         class="mono"
@@ -108,29 +102,17 @@
   bind:value={query}
 />
 {#if writesBody}
-  {#if supportsMultipart && !requiresMultipart}<CheckField
-      label="Upload a file instead of referencing an existing file"
-      bind:checked={upload}
-      onchange={(event) => {
-        if (endpoint.kind === 'container_file' && event.currentTarget.checked) {
-          body = '{}';
-        }
-      }}
-    />{/if}
-  {#if multipart}
-    {#if endpoint.kind !== 'container_file'}
-      <KeyValueField
-        label="Multipart text fields"
-        jsonLabel="Multipart text fields (JSON)"
-        hint="Use native provider fields and gateway resource IDs."
-        keyPlaceholder="display_title"
-        valuePlaceholder="Enter value"
-        template={'{\n  "display_title": ""\n}'}
-        jsonPlaceholder={'{}'}
-        bind:value={body}
-      />
-    {/if}
-  {:else}
+  <NativeMultipartFields
+    {endpoint}
+    {supportsMultipart}
+    {requiresMultipart}
+    {multipart}
+    {filePickerKey}
+    hint="Use native provider fields and gateway resource IDs."
+    bind:upload
+    bind:body
+    bind:files
+  >
     <JsonField
       label="Request body (native JSON)"
       rootType="object"
@@ -140,25 +122,7 @@
       rows={7}
       placeholder={endpoint.kind === 'container_file' ? '{"file_id":"gateway file ID"}' : '{}'}
     />
-  {/if}
-  {#if multipart}
-    {#key filePickerKey}<FormField
-        label={requiresMultipart ? 'Skill files' : 'Container file'}
-        hint="4 MiB total."
-        required
-      >
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            type="file"
-            multiple={requiresMultipart}
-            onchange={(event) => {
-              files = Array.from(event.currentTarget.files ?? []);
-            }}
-          />
-        {/snippet}
-      </FormField>{/key}
-  {/if}
+  </NativeMultipartFields>
 {/if}
 {#if endpoint.metered && endpoint.action === 'create'}<p class="section-help">
     May incur provider charges or storage.
