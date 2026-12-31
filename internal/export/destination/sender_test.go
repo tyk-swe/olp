@@ -193,6 +193,50 @@ func TestNonOTLPHTTPStatusClassification(t *testing.T) {
 	}
 }
 
+func TestS3PutErrorCodeClassification(t *testing.T) {
+	const s3Cred = `{"auth_mode":"static","region":"us-east-1","secret":{"access_key_id":"fixture-access-key","secret_access_key":"fixture-secret-key"}}`
+	sender := NewSender(loopbackTestPolicy(), func(string) string { return "" }, "inst-1")
+
+	for _, tc := range []struct {
+		name         string
+		status       int
+		code         string
+		wantRejected bool
+	}{
+		{name: "400 expired token", status: http.StatusBadRequest, code: "ExpiredToken"},
+		{name: "400 request timeout", status: http.StatusBadRequest, code: "RequestTimeout"},
+		{name: "409 operation aborted", status: http.StatusConflict, code: "OperationAborted"},
+		{name: "400 invalid argument", status: http.StatusBadRequest, code: "InvalidArgument", wantRejected: true},
+		{name: "409 invalid bucket state", status: http.StatusConflict, code: "InvalidBucketState", wantRejected: true},
+		{name: "400 operation aborted", status: http.StatusBadRequest, code: "OperationAborted", wantRejected: true},
+		{name: "409 expired token", status: http.StatusConflict, code: "ExpiredToken", wantRejected: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "120")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?><Error><Code>` + tc.code + `</Code><Message>fixture</Message></Error>`))
+			}))
+			defer server.Close()
+
+			store, err := LoadStore(FOCUS{Provider: contract.CreateExportSinkRequestTypeS3}, server.URL+"/bucket", []byte(s3Cred))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = sender.PutObjects(t.Context(), store, []Object{{Key: "part-000.csv.gz", ContentType: "application/gzip", Body: []byte("fixture")}})
+			if got := DeliveryErrorCode(err); got != "status" {
+				t.Errorf("DeliveryErrorCode = %q, want %q", got, "status")
+			}
+			if got := DeliveryRejected(err); got != tc.wantRejected {
+				t.Errorf("DeliveryRejected = %v, want %v", got, tc.wantRejected)
+			}
+			if got := DeliveryRetryAfter(err); got != 0 {
+				t.Errorf("DeliveryRetryAfter = %v, want 0", got)
+			}
+		})
+	}
+}
+
 func TestStripeMeterHTTPStatusClassification(t *testing.T) {
 	const (
 		projectID  = "22222222-2222-4222-8222-222222222222"
