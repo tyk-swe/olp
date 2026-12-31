@@ -1,9 +1,11 @@
 package admin
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/usage/reports"
@@ -17,6 +19,27 @@ func writeJSONL(w http.ResponseWriter, r *http.Request, name string, data []byte
 	return httpwire.Compress(data, httpwire.ResponseCoding(r)).Write(w, r, http.StatusOK)
 }
 
+func includeJSONLPayloads(p authz.Principal) bool {
+	return p.Authorize(authz.ReadPayloads) == nil
+}
+
+func payloadReadAuditItems(reads []reports.JSONLExportPayloadRef) []access.AuditItem {
+	if len(reads) == 0 {
+		return nil
+	}
+	items := make([]access.AuditItem, len(reads))
+	for i, read := range reads {
+		items[i] = access.AuditItem{
+			Action:    "request.payload.read",
+			Resource:  "request",
+			ID:        read.RequestID,
+			Outcome:   "success",
+			ProjectID: read.ProjectID,
+		}
+	}
+	return items
+}
+
 func (s *API) exportRequestsJSONL(w http.ResponseWriter, r *http.Request, p authz.Principal) error {
 	format, err := reports.ParseJSONLFormat(r.URL.Query().Get("format"))
 	if err != nil {
@@ -26,16 +49,31 @@ func (s *API) exportRequestsJSONL(w http.ResponseWriter, r *http.Request, p auth
 	if err != nil {
 		return err
 	}
-	tx, err := s.Access.Pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	includePayloads := includeJSONLPayloads(p)
+	txOpts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	if includePayloads {
+		txOpts.AccessMode = pgx.ReadWrite
+	}
+	ctx := r.Context()
+	tx, err := s.Access.Pool.BeginTx(ctx, txOpts)
 	if err != nil {
 		return err
 	}
-	data, err := reports.ReadRequestJSONLExport(r.Context(), tx, filters, format)
-	if rollbackErr := tx.Rollback(r.Context()); rollbackErr != nil && err == nil {
-		err = rollbackErr
-	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	exported, err := reports.ReadRequestJSONLExport(ctx, tx, filters, format, includePayloads)
 	if err != nil {
 		return err
 	}
-	return writeJSONL(w, r, "olp-requests.jsonl", data)
+	if audits := payloadReadAuditItems(exported.PayloadReads); len(audits) > 0 {
+		if err = access.AuditBatch(ctx, tx, r, p.Actor(), audits); err != nil {
+			return err
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return err
+		}
+	} else if err = tx.Rollback(ctx); err != nil {
+		return err
+	}
+	return writeJSONL(w, r, "olp-requests.jsonl", exported.Data)
 }

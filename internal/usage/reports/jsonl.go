@@ -53,7 +53,21 @@ func newJSONLBuffer() jsonlBuffer {
 	return jsonlBuffer{BoundedBuffer: exportfmt.BoundedBuffer{Kind: "JSONL"}}
 }
 
-const requestJSONLExportColumns = `SELECT ` + requestListSelectColumns + `,
+// JSONLExportPayloadRef identifies a request whose locally retained payload was
+// included in a JSONL export so the caller can record request.payload.read audits.
+type JSONLExportPayloadRef struct {
+	RequestID string
+	ProjectID *string
+}
+
+// JSONLExportResult holds the encoded JSONL payload bytes alongside the
+// requests whose locally retained payloads were exported.
+type JSONLExportResult struct {
+	Data         []byte
+	PayloadReads []JSONLExportPayloadRef
+}
+
+const requestJSONLExportBaseSelect = `SELECT ` + requestListSelectColumns + `,
  u.container_sessions,
  (SELECT a.upstream_model FROM olp.attempts a WHERE a.request_id = r.id AND a.request_started_at = r.started_at ORDER BY a.committed DESC, a.ordinal DESC LIMIT 1),
  COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -68,36 +82,52 @@ const requestJSONLExportColumns = `SELECT ` + requestListSelectColumns + `,
     'created_at', fb_e.created_at
   ) ORDER BY fb_e.created_at DESC, fb_e.id DESC)
   FROM olp.request_feedback fb_e
-  WHERE fb_e.request_id = r.id AND fb_e.request_started_at = r.started_at), '[]'::jsonb),
+  WHERE fb_e.request_id = r.id AND fb_e.request_started_at = r.started_at), '[]'::jsonb)`
+
+const requestJSONLExportMetadataColumns = requestJSONLExportBaseSelect + requestContainerUsageJoin
+
+const requestJSONLExportPayloadColumns = requestJSONLExportBaseSelect + `,
+ (SELECT k.project_id::text FROM olp.api_keys k WHERE k.id = r.api_key_id),
  (cp.request_id IS NOT NULL), cp.input, cp.output, cp.tool_calls` + requestContainerUsageJoin + `
  LEFT JOIN olp.request_captured_payloads cp ON cp.request_id = r.id AND cp.expires_at > now()`
 
 // ReadRequestJSONLExport encodes each request as it is read so the byte limit
 // applies before retaining thousands of potentially large payloads in memory.
-func ReadRequestJSONLExport(ctx context.Context, q database.Queryer, filters RequestFilters, format JSONLFormat) ([]byte, error) {
+// When includePayloads is false, locally retained payloads are not joined or
+// emitted and every row reports payload_available as false.
+func ReadRequestJSONLExport(ctx context.Context, q database.Queryer, filters RequestFilters, format JSONLFormat, includePayloads bool) (JSONLExportResult, error) {
 	var query filterQuery
-	query.push(requestJSONLExportColumns + " WHERE true")
+	if includePayloads {
+		query.push(requestJSONLExportPayloadColumns + " WHERE true")
+	} else {
+		query.push(requestJSONLExportMetadataColumns + " WHERE true")
+	}
 	filters.push(&query)
 	query.push(" ORDER BY r.started_at DESC, r.id DESC LIMIT 10001")
 	rows, err := q.Query(ctx, query.sql(), query.args...)
 	if err != nil {
-		return nil, err
+		return JSONLExportResult{}, err
 	}
 	defer rows.Close()
 	buffer := newJSONLBuffer()
+	var payloadReads []JSONLExportPayloadRef
 	for rows.Next() {
 		var item RequestJSONLRow
 		var feedbackRaw []byte
+		var projectID *string
 		var inputRaw []byte
 		var toolCallsRaw []byte
-		targets := append(item.RequestExportRow.scanTargets(), &item.Model, &feedbackRaw, &item.PayloadAvailable, &inputRaw, &item.Output, &toolCallsRaw)
+		targets := append(item.RequestExportRow.scanTargets(), &item.Model, &feedbackRaw)
+		if includePayloads {
+			targets = append(targets, &projectID, &item.PayloadAvailable, &inputRaw, &item.Output, &toolCallsRaw)
+		}
 		if err := rows.Scan(targets...); err != nil {
-			return nil, err
+			return JSONLExportResult{}, err
 		}
 		item.normalize()
 		if len(feedbackRaw) > 0 {
 			if err := json.Unmarshal(feedbackRaw, &item.FeedbackEntries); err != nil {
-				return nil, err
+				return JSONLExportResult{}, err
 			}
 			for i := range item.FeedbackEntries {
 				item.FeedbackEntries[i].CreatedAt = item.FeedbackEntries[i].CreatedAt.UTC()
@@ -108,20 +138,31 @@ func ReadRequestJSONLExport(ctx context.Context, q database.Queryer, filters Req
 		} else {
 			item.FeedbackEntries = []FeedbackEntry{}
 		}
-		if len(inputRaw) > 0 {
-			item.Input = json.RawMessage(inputRaw)
-		}
-		if len(toolCallsRaw) > 0 {
-			item.ToolCalls = json.RawMessage(toolCallsRaw)
+		if includePayloads {
+			if len(inputRaw) > 0 {
+				item.Input = json.RawMessage(inputRaw)
+			}
+			if len(toolCallsRaw) > 0 {
+				item.ToolCalls = json.RawMessage(toolCallsRaw)
+			}
+			if item.PayloadAvailable {
+				payloadReads = append(payloadReads, JSONLExportPayloadRef{
+					RequestID: item.ID,
+					ProjectID: projectID,
+				})
+			}
 		}
 		if err := buffer.appendRow(item, format); err != nil {
-			return nil, err
+			return JSONLExportResult{}, err
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return JSONLExportResult{}, err
 	}
-	return buffer.Bytes(), nil
+	return JSONLExportResult{
+		Data:         buffer.Bytes(),
+		PayloadReads: payloadReads,
+	}, nil
 }
 
 type evalFeedbackSummary struct {
