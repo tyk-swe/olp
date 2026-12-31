@@ -181,17 +181,31 @@ func decodeCountResult(encodedWire, target wire.Format, body []byte) (*wire.Comp
 	if !ok {
 		return nil, protocolError("missing token count")
 	}
-	out := Object{"input_tokens": raw(n), "object": raw("response.input_tokens")}
-	if target == wire.AnthropicCount {
-		out = Object{"input_tokens": raw(n)}
-	}
-	if target == wire.GeminiCount {
-		out = Object{"totalTokens": raw(n)}
-	}
+	var out []byte
 	if encodedWire == target {
-		out = f
+		out = raw(f)
+	} else {
+		out = countResultBody(target, n)
 	}
-	return &wire.Completion{Body: raw(out), FinishReason: "stop", Usage: &wire.Usage{InputTokens: n, TotalTokens: n}}, nil
+	return &wire.Completion{Body: out, FinishReason: "stop", Usage: &wire.Usage{InputTokens: n, TotalTokens: n}}, nil
+}
+
+func countResultBody(target wire.Format, tokens int64) []byte {
+	switch target {
+	case wire.AnthropicCount:
+		return raw(struct {
+			InputTokens int64 `json:"input_tokens"`
+		}{InputTokens: tokens})
+	case wire.GeminiCount:
+		return raw(struct {
+			TotalTokens int64 `json:"totalTokens"`
+		}{TotalTokens: tokens})
+	default:
+		return raw(struct {
+			InputTokens int64  `json:"input_tokens"`
+			Object      string `json:"object"`
+		}{InputTokens: tokens, Object: "response.input_tokens"})
+	}
 }
 
 func decodeModerationResult(body []byte, route string, request *wire.Request) (*wire.Completion, error) {
@@ -377,7 +391,22 @@ func (c ResponseCodec) ProjectDecoded(body []byte, native *wire.Completion) (*wi
 	if native.Native.Outcome() == oif.Pending {
 		return c.Project(body)
 	}
-	if c.caller.Family.Operation() == "generation" && native.Native.Source().Valid() {
+	op := c.caller.Family.Operation()
+	if c.native.Family.Operation() == op {
+		switch op {
+		case "embeddings", "rerank":
+			out := *native
+			out.Document = oif.Document{}
+			return &out, nil
+		case "token_count":
+			if native.Usage != nil {
+				out := *native
+				out.SetBody(countResultBody(c.caller.Family, native.Usage.InputTokens))
+				return &out, nil
+			}
+		}
+	}
+	if op == "generation" && native.Native.Source().Valid() {
 		if c.native.Family == wire.Responses && c.caller.Family != wire.Responses {
 			if err := validateResponsesOutputValue(native.Native.Source().Root()); err != nil {
 				return nil, err
