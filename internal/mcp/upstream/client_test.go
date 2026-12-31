@@ -301,9 +301,7 @@ func benchmarkStandardTools(n int) fakeUpstream {
 		tools[i] = ListedTool{
 			Name:        fmt.Sprintf("tool_%03d", i),
 			Description: fmt.Sprintf("Performs operation %d with structured parameters", i),
-			InputSchema: json.RawMessage(fmt.Sprintf(
-				`{"type":"object","properties":{"id":{"type":"string","minLength":1},"limit":{"type":"integer","minimum":1,"maximum":100},"tags":{"type":"array","items":{"type":"string"}},"filter":{"type":"object","properties":{"status":{"type":"string","enum":["open","closed"]},"owner":{"type":"string"}}}},"required":["id"]}`,
-			)),
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","minLength":1},"limit":{"type":"integer","minimum":1,"maximum":100},"tags":{"type":"array","items":{"type":"string"}},"filter":{"type":"object","properties":{"status":{"type":"string","enum":["open","closed"]},"owner":{"type":"string"}}}},"required":["id"]}`),
 		}
 	}
 	return singlePageUpstream(tools...)
