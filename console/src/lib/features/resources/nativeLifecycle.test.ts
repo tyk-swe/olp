@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Validation } from '#lib/editing/validation.js';
 import { gatewayFetch } from '#lib/management/gateway.js';
 import {
+  nativeEndpointCapabilities,
+  nativeEndpointKey,
   nativeResourceByteLimit,
   nativeResourceFingerprint,
   nativeResourcePath,
@@ -111,5 +113,74 @@ describe('native resource lifecycle requests', () => {
   it('stringifies numeric and boolean query parameter values', () => {
     const prepared = expectValid(prepareNativeResourceRequest(request({ query: '{"limit":10,"active":true}' })));
     expect(prepared.path).toBe('/v1/fine_tuning/jobs?active=true&limit=10');
+  });
+
+  it('formats endpoint keys and derives endpoint capabilities', () => {
+    const createJob = nativeEndpoint();
+    expect(nativeEndpointKey(createJob)).toBe('POST /v1/fine_tuning/jobs');
+    expect(nativeEndpointCapabilities(createJob)).toEqual({
+      writesBody: true,
+      requiresMultipart: false,
+      supportsMultipart: false,
+      multipart: false,
+      requiresRoute: true
+    });
+
+    const getJob = nativeEndpoint({ action: 'get', method: 'GET', pattern: '/v1/fine_tuning/jobs/{id}' });
+    expect(nativeEndpointCapabilities(getJob)).toEqual({
+      writesBody: false,
+      requiresMultipart: false,
+      supportsMultipart: false,
+      multipart: false,
+      requiresRoute: false
+    });
+
+    const skillCreate = nativeEndpoint({
+      operation: 'skill',
+      surface: 'anthropic',
+      kind: 'skill',
+      action: 'create',
+      method: 'POST',
+      pattern: '/anthropic/v1/skills'
+    });
+    expect(nativeEndpointCapabilities(skillCreate, false)).toEqual({
+      writesBody: true,
+      requiresMultipart: true,
+      supportsMultipart: true,
+      multipart: true,
+      requiresRoute: true
+    });
+
+    const containerFileCreate = nativeEndpoint({
+      operation: 'container_file',
+      surface: 'openai',
+      kind: 'container_file',
+      action: 'create',
+      method: 'POST',
+      pattern: '/v1/containers/{parent0}/files',
+      ancestors: ['container']
+    });
+    expect(nativeEndpointCapabilities(containerFileCreate, false)).toEqual({
+      writesBody: true,
+      requiresMultipart: false,
+      supportsMultipart: true,
+      multipart: false,
+      requiresRoute: false
+    });
+    expect(nativeEndpointCapabilities(containerFileCreate, true)).toEqual({
+      writesBody: true,
+      requiresMultipart: false,
+      supportsMultipart: true,
+      multipart: true,
+      requiresRoute: false
+    });
+
+    expect(nativeEndpointCapabilities(null, true)).toEqual({
+      writesBody: false,
+      requiresMultipart: false,
+      supportsMultipart: false,
+      multipart: false,
+      requiresRoute: false
+    });
   });
 });
