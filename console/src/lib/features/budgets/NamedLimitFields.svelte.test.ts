@@ -4,15 +4,9 @@ import { routes, serve } from '#lib/session/test/transport.js';
 import { mountWithState, setFieldValue } from '#test/mount.js';
 import { policyForm, policyInput } from '../access/end-users/policy.js';
 import { budgetForm, budgetInput } from '../access/projects/attributionBudgetPolicy.js';
-import { keyScopedLimitFields, limitFields } from './limitForm.js';
+import { limitFields } from './limitForm.js';
 import NamedLimitFields from './NamedLimitFields.svelte';
-import {
-  keyScopedNamedLimitsInput,
-  namedLimitRow,
-  namedLimitRowErrors,
-  namedLimitsError,
-  namedLimitsInput
-} from './namedLimits.js';
+import { namedLimitRow, namedLimitRowErrors, namedLimitsError, namedLimitsInput } from './namedLimits.js';
 
 const windowLimits = { total_cost_limit: '45', budget_duration: '10d' };
 
@@ -21,7 +15,7 @@ it.each(['route', 'model'] as const)('renders and saves lifetime limits for API 
   const { target } = mountWithState(NamedLimitFields, { form, kind });
   expect(target.textContent).toContain('Total / lifetime budget');
   expect(target.textContent).toContain('Budget duration');
-  expect(keyScopedNamedLimitsInput(form).chat).toMatchObject(windowLimits);
+  expect(namedLimitsInput(form).chat).toMatchObject(windowLimits);
   form[0].limits.total_cost_limit = '';
   expect(namedLimitsError(form, kind)).toContain('requires a total');
 });
@@ -60,7 +54,7 @@ it('accepts 200-character upstream model IDs without truncation and renders inli
   expect(modelInput).not.toBeNull();
   expect(modelInput?.maxLength).toBe(256);
   expect(modelInput?.value).toBe(longModelId);
-  expect(keyScopedNamedLimitsInput(props.form)).toHaveProperty(longModelId);
+  expect(namedLimitsInput(props.form)).toHaveProperty(longModelId);
 
   props.rowErrors = namedLimitRowErrors(props.form, 'model');
   flushSync();
@@ -75,7 +69,7 @@ it('accepts 200-character upstream model IDs without truncation and renders inli
 });
 
 it('omits hardcoded (USD) from budget labels', () => {
-  for (const field of [...limitFields, ...keyScopedLimitFields]) {
+  for (const field of limitFields) {
     expect(field.label).not.toContain('(USD)');
   }
 });
