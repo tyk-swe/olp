@@ -3,9 +3,11 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import FormDialog from '#lib/components/FormDialog.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
   import { formatBytes } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import { importEvalDatasetItems, type EvalDatasetBulkImportResponse } from './evalApi.js';
@@ -39,6 +41,8 @@
   let importing = $state(false);
   let imported = $state(false);
   let error = $state('');
+  let fileError = $state('');
+  let payloadError = $state('');
 
   const formatOptions = [
     { value: 'jsonl' as ImportFormat, label: 'JSONL (one JSON object per line)' },
@@ -94,6 +98,7 @@
   async function clearFile() {
     attachedFile = null;
     error = '';
+    fileError = '';
     if (fileInput) {
       fileInput.value = '';
     }
@@ -104,11 +109,13 @@
   async function handleFileChange(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
+    fileError = '';
     if (!file) return;
     error = '';
+    payloadError = '';
     attachedFile = null;
     if (file.size > MAX_PAYLOAD_BYTES) {
-      error = 'Choose a file smaller than 16 MiB.';
+      fileError = 'Choose a file smaller than 16 MiB.';
       input.value = '';
       return;
     }
@@ -123,22 +130,28 @@
       const text = await file.text();
       attachedFile = { name: file.name, size: file.size, content: text };
     } catch (cause) {
-      error = errorMessage(cause, 'Could not read the selected file.');
+      fileError = errorMessage(cause, 'Could not read the selected file.');
       input.value = '';
     } finally {
       reading = false;
     }
   }
 
-  async function handleSubmit(event: SubmitEvent, close: () => void) {
+  async function handleSubmit(event: SubmitEvent & { currentTarget: HTMLFormElement }, close: () => void) {
     event.preventDefault();
     if (importing || reading || !activeContent.trim()) return;
+    const form = event.currentTarget;
+    error = '';
+    fileError = '';
+    payloadError = '';
     if (new Blob([JSON.stringify({ format, content: activeContent })]).size > MAX_PAYLOAD_BYTES) {
-      error = 'The encoded upload exceeds 16 MiB. Split it into smaller files.';
+      const message = 'The encoded upload exceeds 16 MiB. Split it into smaller files.';
+      if (attachedFile) fileError = message;
+      else payloadError = message;
+      await focusFormError(form);
       return;
     }
     importing = true;
-    error = '';
     try {
       const result = await importEvalDatasetItems(datasetId, { format, content: activeContent }, crypto.randomUUID());
       imported = true;
@@ -160,27 +173,34 @@
 <FormDialog
   title="Import dataset items"
   description={`Bulk import up to ${DATASET_MAX_ITEMS} test cases into "${datasetName}" from a JSONL, JSON, or CSV file.`}
+  requiredLegend
   busy={importing}
   dirty={isDirty}
   {onClose}
 >
   {#snippet children(close)}
-    <form class="stack" onsubmit={(event) => void handleSubmit(event, close)} data-testid="bulk-import-dataset-dialog">
+    <form
+      class="stack"
+      novalidate
+      onsubmit={(event) => void handleSubmit(event, close)}
+      data-testid="bulk-import-dataset-dialog"
+    >
       {#if error}
         <Callout tone="danger">{error}</Callout>
       {/if}
 
-      <div class="field">
-        <label class="field-label" for="dataset-import-file">Upload JSONL, JSON, or CSV file</label>
-        <input
-          id="dataset-import-file"
-          bind:this={fileInput}
-          type="file"
-          accept=".jsonl,.ndjson,.json,.csv,application/x-ndjson,application/json,text/csv"
-          disabled={importing || reading}
-          onchange={(event) => void handleFileChange(event)}
-        />
-      </div>
+      <FormField id="dataset-import-file" label="Upload JSONL, JSON, or CSV file" error={fileError}>
+        {#snippet control(attributes)}
+          <input
+            {...attributes}
+            bind:this={fileInput}
+            type="file"
+            accept=".jsonl,.ndjson,.json,.csv,application/x-ndjson,application/json,text/csv"
+            disabled={importing || reading}
+            onchange={(event) => void handleFileChange(event)}
+          />
+        {/snippet}
+      </FormField>
 
       <SelectField
         label="Format"
@@ -223,6 +243,8 @@
       {:else}
         <TextareaField
           label="Payload content"
+          required
+          error={payloadError}
           hint={`Remaining capacity: ${remainingCapacity} of ${DATASET_MAX_ITEMS} items.`}
           rows={6}
           class="mono"
@@ -231,6 +253,7 @@
             ? 'input,expected_output,variables,metadata\n"Hello","Hi there","{}","{}"'
             : '{"input":"Hello","expected_output":"Hi there","variables":{}}'}
           bind:value={pastedContent}
+          oninput={() => (payloadError = '')}
           disabled={importing || reading}
         />
       {/if}
@@ -251,14 +274,6 @@
 </FormDialog>
 
 <style>
-  .field {
-    display: grid;
-    gap: 0.35rem;
-  }
-  .field-label {
-    font-weight: 500;
-    font-size: var(--text-control-sm);
-  }
   .file-summary {
     display: flex;
     align-items: flex-start;

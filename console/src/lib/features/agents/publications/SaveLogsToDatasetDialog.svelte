@@ -8,6 +8,7 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import type { RequestFilters } from '#lib/domain/requests/api.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
   import { errorMessage } from '#lib/management/http.js';
   import DatasetTargetFields from './DatasetTargetFields.svelte';
   import { DatasetTarget } from './datasetTarget.svelte.js';
@@ -28,6 +29,7 @@
   } = $props();
 
   let maxItems = $state('50');
+  let maxItemsError = $state('');
   let saving = $state(false);
   let saved = $state(false);
   let error = $state('');
@@ -134,17 +136,21 @@
   const activeLogFilters = $derived(toLogFilters(filters));
   const activeFilterChips = $derived(summarizeLogFilters(activeLogFilters));
 
-  async function handleSubmit(event: SubmitEvent, close: () => void) {
+  async function handleSubmit(event: SubmitEvent & { currentTarget: HTMLFormElement }, close: () => void) {
     event.preventDefault();
     if (!canSubmit) return;
+    const form = event.currentTarget;
+    error = '';
+    zeroSaveWarning = '';
+    const targetValid = target.validate();
     const parsedMax = Number(maxItems.trim());
-    if (!Number.isInteger(parsedMax) || parsedMax < 1 || parsedMax > 500) {
-      error = 'Max items must be an integer between 1 and 500.';
+    const maxValid = Number.isInteger(parsedMax) && parsedMax >= 1 && parsedMax <= 500;
+    maxItemsError = maxValid ? '' : 'Max items must be an integer between 1 and 500.';
+    if (!targetValid || !maxValid) {
+      await focusFormError(form);
       return;
     }
     saving = true;
-    error = '';
-    zeroSaveWarning = '';
     try {
       const targetDatasetId = target.selectedDatasetId || (await target.create());
       if (!targetDatasetId) return;
@@ -184,12 +190,18 @@
 <FormDialog
   title="Save matching requests to dataset"
   description="Only matching requests in the dataset project are included. Dataset readers can see saved cases after the captured payloads expire."
+  requiredLegend
   busy={saving}
   dirty={isDirty}
   {onClose}
 >
   {#snippet children(close)}
-    <form class="stack" onsubmit={(event) => void handleSubmit(event, close)} data-testid="save-logs-to-dataset-dialog">
+    <form
+      class="stack"
+      novalidate
+      onsubmit={(event) => void handleSubmit(event, close)}
+      data-testid="save-logs-to-dataset-dialog"
+    >
       <section class="filter-summary" aria-label="Active request filters">
         <span class="filter-summary-label">Active filters</span>
         {#if activeFilterChips.length > 0}
@@ -227,7 +239,14 @@
       {:else}
         <DatasetTargetFields {target} />
 
-        <InputField label="Max items (1–500)" inputmode="numeric" bind:value={maxItems} />
+        <InputField
+          label="Max items (1–500)"
+          required
+          error={maxItemsError}
+          inputmode="numeric"
+          bind:value={maxItems}
+          oninput={() => (maxItemsError = '')}
+        />
 
         <div class="page-actions">
           <Button type="submit" variant="primary" busy={saving} disabled={!canSubmit}>Save to dataset</Button>

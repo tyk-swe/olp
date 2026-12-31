@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { flushSync } from 'svelte';
+import { describe, expect, it, vi } from 'vitest';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, findControl, mountWithState } from '#test/mount.js';
+import { clickButton, findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
 import BulkImportDatasetDialog from './BulkImportDatasetDialog.svelte';
 
 function selectFile(input: HTMLInputElement, file: File) {
@@ -177,5 +178,77 @@ describe('BulkImportDatasetDialog', () => {
 
     clickButton(target, 'Discard changes');
     await eventually(() => expect(closed).toBe(true));
+  });
+
+  it('links oversized file and payload errors to their controls, renders required legend, and clears errors on edit', async () => {
+    const { target } = mountWithState(
+      BulkImportDatasetDialog,
+      { datasetId: 'ds-1', datasetName: 'Support Evals', onImported: vi.fn(), onClose: vi.fn() },
+      { attach: true }
+    );
+
+    expect(target.textContent).toContain('Fields marked with * are required.');
+    expect(target.querySelector('form')?.hasAttribute('novalidate')).toBe(true);
+
+    const fileInput = findControl(target, 'Upload JSONL, JSON, or CSV file', HTMLInputElement);
+    expect(fileInput.id).toBe('dataset-import-file');
+    expect(findControl(target, 'Payload content', HTMLTextAreaElement).required).toBe(true);
+
+    const oversizedFile = new File(['x'], 'too-large.jsonl', { type: 'application/x-ndjson' });
+    Object.defineProperty(oversizedFile, 'size', { value: 16 * 1024 * 1024 + 1 });
+    selectFile(fileInput, oversizedFile);
+    flushSync();
+
+    expect(reportedError(fileInput)).toBe('Choose a file smaller than 16 MiB.');
+    expect(target.querySelector('.callout')).toBeNull();
+
+    const smallFile = new File(['{"input":"Hello"}'], 'small.jsonl', { type: 'application/x-ndjson' });
+    selectFile(fileInput, smallFile);
+
+    await eventually(() => expect(target.querySelector('[data-testid="bulk-import-file-summary"]')).not.toBeNull());
+    expect(reportedError(fileInput)).toBeUndefined();
+    expect(fileInput.getAttribute('aria-invalid')).toBeNull();
+
+    clickButton(target, 'Clear file');
+    await eventually(() => expect(target.querySelector('textarea')).not.toBeNull());
+    const payloadInput = findControl(target, 'Payload content', HTMLTextAreaElement);
+
+    const oversizedPayload = 'a'.repeat(16 * 1024 * 1024 + 16);
+    setFieldValue(payloadInput, oversizedPayload);
+    clickButton(target, 'Import items');
+
+    await eventually(() =>
+      expect(reportedError(payloadInput)).toBe('The encoded upload exceeds 16 MiB. Split it into smaller files.')
+    );
+    expect(target.querySelector('.callout')).toBeNull();
+    expect(document.activeElement).toBe(payloadInput);
+
+    setFieldValue(payloadInput, '{"input":"Smaller"}');
+    expect(reportedError(payloadInput)).toBeUndefined();
+    expect(payloadInput.getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('keeps Callout for API import failures', async () => {
+    serve(
+      routes({
+        'POST /api/v1/evals/datasets/ds-1/items/import': () => json({ detail: 'Import rejected by server' }, 422)
+      }),
+      ['read', 'configure']
+    );
+
+    const { target } = mountWithState(
+      BulkImportDatasetDialog,
+      { datasetId: 'ds-1', datasetName: 'Support Evals', onImported: vi.fn(), onClose: vi.fn() },
+      { attach: true }
+    );
+
+    const payloadInput = findControl(target, 'Payload content', HTMLTextAreaElement);
+    setFieldValue(payloadInput, '{"input":"Hello"}');
+    clickButton(target, 'Import items');
+
+    await eventually(() =>
+      expect(target.querySelector('.callout')?.textContent).toContain('Import rejected by server')
+    );
+    expect(reportedError(payloadInput)).toBeUndefined();
   });
 });

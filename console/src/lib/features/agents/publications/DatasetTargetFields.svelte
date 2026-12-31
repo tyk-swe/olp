@@ -19,6 +19,8 @@
   label="Target dataset"
   placeholder={target.canCreate ? 'Create new dataset…' : 'Choose a dataset…'}
   options={datasetOptions}
+  required={!target.canCreate}
+  error={target.datasetError}
   bind:value={target.selectedDatasetId}
 />
 
@@ -28,8 +30,10 @@
       label="Project"
       placeholder="Choose a project…"
       options={projectOptions}
+      required
+      error={target.projectError}
       bind:value={target.selectedProjectId}
     />
   {/if}
-  <InputField label="New dataset name" bind:value={target.newDatasetName} />
+  <InputField label="New dataset name" required error={target.nameError} bind:value={target.newDatasetName} />
 {/if}
