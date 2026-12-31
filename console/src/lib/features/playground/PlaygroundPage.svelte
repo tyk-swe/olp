@@ -170,10 +170,15 @@
     gap: 0.375rem;
     min-height: var(--control-height-sm);
     padding: 0 0.5rem;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius-field);
     background: var(--surface);
     font-size: var(--text-control-sm);
+  }
+  .surface-select-inline:focus-within {
+    border-color: var(--focus);
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
   }
   .surface-prefix {
     color: var(--foreground-muted);
@@ -185,6 +190,15 @@
     padding: 0.125rem 0.25rem;
     font-weight: 600;
     color: var(--foreground);
+  }
+  @media (forced-colors: active) {
+    .surface-select-inline {
+      border-color: ButtonText;
+    }
+    .surface-select-inline:focus-within {
+      border-color: Highlight;
+      outline: 2px solid Highlight;
+    }
   }
   .replay-banner {
     margin-bottom: var(--space);

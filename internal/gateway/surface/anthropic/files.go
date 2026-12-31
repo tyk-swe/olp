@@ -14,7 +14,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -161,23 +160,13 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Run, *resources.Resource, *kernel.Pin) *fault.Error) {
-	lookup := pinned.ResourceLookup{
-		Kind: resources.KindAnthropicFile, ID: r.PathValue("id"),
-		Missing: "No file with this identifier exists for this key.", Unreadable: "The file mapping could not be read.",
-	}
-	s.pinned.ServeResource(w, r, wire.AnthropicFile, true, s.begin, func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
-		headers, err := betaHeaders(r.Header, filesBeta)
-		if err != nil {
-			return resourcehttp.ResourceTarget{}, err
-		}
-		x.Bindings.PinnedHeaders = headers
-		return s.pinned.ResolveStateResource(ctx, x, authority, lookup, "anthropic", use)
-	}, func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
-		if err := mergeProviderBeta(x, target.Pin); err != nil {
-			return err
-		}
-		return op(ctx, x, target.Resource, target.Pin)
-	})
+	s.resourceCall(w, r, anthropicResource{
+		family:       wire.AnthropicFile,
+		kind:         resources.KindAnthropicFile,
+		missing:      "No file with this identifier exists for this key.",
+		unreadable:   "The file mapping could not be read.",
+		requiredBeta: filesBeta,
+	}, use, op)
 }
 
 func (s surface) getFile(w http.ResponseWriter, r *http.Request) {

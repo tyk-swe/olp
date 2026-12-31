@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -140,21 +139,158 @@ func (v *revisionRow) summary() revisionSummary {
 	return revisionSummary{ID: v.ID, ProviderID: v.ProviderID, Revision: v.Revision, Name: v.Name, ConnectorReady: true, ActivatedBy: v.ActivatedBy, ActivatedAt: v.ActivatedAt, ModelCount: models, EnabledModelCount: models, CapabilityCount: capabilities, CertifiedCapabilityCount: certified, HistoricalCredentialVersion: v.CredentialVersion}
 }
 
+const revisionCountsLateral = " LEFT JOIN LATERAL (" +
+	"SELECT count(*)::bigint AS model_count," +
+	"COALESCE(sum(CASE WHEN jsonb_typeof(m->'capabilities')='array' THEN jsonb_array_length(m->'capabilities') ELSE 0 END),0)::bigint AS capability_count," +
+	"COALESCE(sum((SELECT count(*) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m->'capabilities')='array' THEN m->'capabilities' ELSE '[]'::jsonb END) c WHERE c->>'source'='certified')),0)::bigint AS certified_capability_count" +
+	" FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.models)='array' THEN r.models ELSE '[]'::jsonb END) m" +
+	") mc ON true"
+
+const revisionListQuery = "WITH page AS (" +
+	"SELECT r.id,r.provider_id,r.revision,r.name," +
+	"COALESCE(r.configuration->>'kind','') AS kind," +
+	"r.credential_version,r.activated_by,r.activated_at,r.models" +
+	" FROM olp.provider_revisions r" +
+	" WHERE r.provider_id=$1 AND r.id<$2" +
+	" ORDER BY r.id DESC LIMIT $3" +
+	") SELECT r.id::text,r.provider_id::text,r.revision,r.name,r.kind," +
+	"r.credential_version,r.activated_by::text,r.activated_at," +
+	"COALESCE(mc.model_count,0)::bigint,COALESCE(mc.capability_count,0)::bigint,COALESCE(mc.certified_capability_count,0)::bigint" +
+	" FROM page r" + revisionCountsLateral +
+	" ORDER BY r.id DESC"
+
+const revisionDetailSelect = "SELECT r.id::text,r.provider_id::text,r.revision,r.name,r.configuration," +
+	"r.credential_version,r.source_etag::text,r.activated_by::text,r.activated_at," +
+	"COALESCE(mc.model_count,0)::bigint,COALESCE(mc.capability_count,0)::bigint,COALESCE(mc.certified_capability_count,0)::bigint" +
+	" FROM olp.provider_revisions r" + revisionCountsLateral
+
+const (
+	revisionDetailQueryByNumber = revisionDetailSelect + " WHERE r.provider_id=$1 AND r.revision=$2"
+	revisionDetailQueryByID     = revisionDetailSelect + " WHERE r.provider_id=$1 AND r.id=$2"
+)
+
+const revisionModelsSelect = "SELECT COALESCE(mp.models,'[]'::jsonb)" +
+	" FROM olp.provider_revisions r" +
+	" LEFT JOIN LATERAL (" +
+	"SELECT COALESCE(jsonb_agg(m.elem ORDER BY m.id COLLATE \"C\" DESC),'[]'::jsonb) AS models" +
+	" FROM (" +
+	"SELECT elem,COALESCE(elem->>'id','') AS id" +
+	" FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.models)='array' THEN r.models ELSE '[]'::jsonb END) AS elem" +
+	" WHERE COALESCE(elem->>'id','') COLLATE \"C\" < ($3::text) COLLATE \"C\"" +
+	" ORDER BY COALESCE(elem->>'id','') COLLATE \"C\" DESC LIMIT $4" +
+	") m" +
+	") mp ON true"
+
+const (
+	revisionModelsQueryByNumber = revisionModelsSelect + " WHERE r.provider_id=$1 AND r.revision=$2"
+	revisionModelsQueryByID     = revisionModelsSelect + " WHERE r.provider_id=$1 AND r.id=$2"
+)
+
+// RevisionListQuery returns the SQL query executed by GET /api/v1/providers/{provider_id}/revisions.
+func RevisionListQuery() string {
+	return revisionListQuery
+}
+
+// RevisionDetailQuery returns the SQL query executed by GET /api/v1/providers/{provider_id}/revisions/{revision_id} for UUID lookups.
+func RevisionDetailQuery() string {
+	return revisionDetailQueryByID
+}
+
+// RevisionModelsQuery returns the SQL query executed by GET /api/v1/providers/{provider_id}/revisions/{revision_id}/models for UUID lookups.
+func RevisionModelsQuery() string {
+	return revisionModelsQueryByID
+}
+
+func scanRevisionListItem(row pgx.Row) (revisionListItem, error) {
+	var item revisionListItem
+	var kind string
+	if err := row.Scan(
+		&item.ID, &item.ProviderID, &item.Revision, &item.Name, &kind,
+		&item.HistoricalCredentialVersion, &item.ActivatedBy, &item.ActivatedAt,
+		&item.ModelCount, &item.CapabilityCount, &item.CertifiedCapabilityCount,
+	); err != nil {
+		return revisionListItem{}, err
+	}
+	item.ConnectorReady = true
+	item.EnabledModelCount = item.ModelCount
+	item.ActivatedAt = item.ActivatedAt.UTC()
+	item.Kind = connectors.Kind(kind)
+	return item, nil
+}
+
+func scanRevisionDetail(row pgx.Row) (revisionDetail, error) {
+	var detail revisionDetail
+	var configuration []byte
+	if err := row.Scan(
+		&detail.ID, &detail.ProviderID, &detail.Revision, &detail.Name, &configuration,
+		&detail.HistoricalCredentialVersion, &detail.SourceETag, &detail.ActivatedBy, &detail.ActivatedAt,
+		&detail.ModelCount, &detail.CapabilityCount, &detail.CertifiedCapabilityCount,
+	); err != nil {
+		return revisionDetail{}, err
+	}
+	document, err := connection.Decode(configuration)
+	if err != nil {
+		return revisionDetail{}, err
+	}
+	detail.Configuration = document
+	detail.ConnectorReady = true
+	detail.EnabledModelCount = detail.ModelCount
+	detail.ActivatedAt = detail.ActivatedAt.UTC()
+	return detail, nil
+}
+
+func loadRevisionDetail(ctx context.Context, q database.Queryer, providerID, ref string) (revisionDetail, error) {
+	if n, err := strconv.Atoi(ref); err == nil {
+		return scanRevisionDetail(q.QueryRow(ctx, revisionDetailQueryByNumber, providerID, n))
+	}
+	id, err := ids.Parse(ref)
+	if err != nil {
+		return revisionDetail{}, problem.Fail(404, "not_found", "Unknown revision.")
+	}
+	return scanRevisionDetail(q.QueryRow(ctx, revisionDetailQueryByID, providerID, id))
+}
+
+func decodeRevisionModelsPage(raw []byte) ([]modelReply, error) {
+	var models []routing.RevisionModel
+	if err := json.Unmarshal(raw, &models); err != nil {
+		return nil, err
+	}
+	items := make([]modelReply, 0, len(models))
+	for _, m := range models {
+		items = append(items, publishedModelReply(m))
+	}
+	return items, nil
+}
+
+func loadRevisionModelsPage(ctx context.Context, q database.Queryer, providerID, ref string, page database.Pagination) ([]modelReply, error) {
+	var raw []byte
+	if n, err := strconv.Atoi(ref); err == nil {
+		if err := q.QueryRow(ctx, revisionModelsQueryByNumber, providerID, n, page.Before, page.Limit+1).Scan(&raw); err != nil {
+			return nil, err
+		}
+		return decodeRevisionModelsPage(raw)
+	}
+	id, err := ids.Parse(ref)
+	if err != nil {
+		return nil, problem.Fail(404, "not_found", "Unknown revision.")
+	}
+	if err := q.QueryRow(ctx, revisionModelsQueryByID, providerID, id, page.Before, page.Limit+1).Scan(&raw); err != nil {
+		return nil, err
+	}
+	return decodeRevisionModelsPage(raw)
+}
+
 func (s *Server) revisions(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	current, page, err := s.pagedVisibleProvider(r, p)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	rows, err := s.access.Pool.Query(r.Context(), "SELECT "+revisionColumns+" FROM olp.provider_revisions WHERE provider_id=$1 AND id<$2 ORDER BY id DESC LIMIT $3", current.ID, page.Before, page.Limit+1)
+	rows, err := s.access.Pool.Query(r.Context(), revisionListQuery, current.ID, page.Before, page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (revisionListItem, error) {
-		v, err := scanRevision(row)
-		if err != nil {
-			return revisionListItem{}, err
-		}
-		return revisionListItem{revisionSummary: v.summary(), Kind: v.Configuration.Kind}, nil
+		return scanRevisionListItem(row)
 	})
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -167,11 +303,11 @@ func (s *Server) revision(r *http.Request, p authz.Principal) (httpkit.Reply, er
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	v, err := loadRevision(r.Context(), s.access.Pool, current.ID, r.PathValue("revision_id"))
+	detail, err := loadRevisionDetail(r.Context(), s.access.Pool, current.ID, r.PathValue("revision_id"))
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.OK(revisionDetail{revisionSummary: v.summary(), Configuration: v.Configuration, SourceETag: v.SourceETag}), nil
+	return httpkit.OK(detail), nil
 }
 
 func (s *Server) revisionModels(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -179,17 +315,10 @@ func (s *Server) revisionModels(r *http.Request, p authz.Principal) (httpkit.Rep
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	v, err := loadRevision(r.Context(), s.access.Pool, current.ID, r.PathValue("revision_id"))
+	items, err := loadRevisionModelsPage(r.Context(), s.access.Pool, current.ID, r.PathValue("revision_id"), page)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items := []modelReply{}
-	for _, m := range v.Models {
-		if m.ID < page.Before {
-			items = append(items, publishedModelReply(m))
-		}
-	}
-	slices.SortFunc(items, func(a, b modelReply) int { return strings.Compare(b.ID, a.ID) })
 	return httpkit.ListReplyBy(items, page, modelID), nil
 }
 

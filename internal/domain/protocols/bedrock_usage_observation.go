@@ -313,7 +313,8 @@ func ObserveBedrockEvent(message *eventstream.Message, limit int) (BedrockObserv
 			}
 			if observation.Usage.Value != nil {
 				observation.Usage.Authoritative = observation.Usage.InputPresent && observation.Usage.OutputPresent
-			} else {
+				observation.Terminal = true
+			} else if observation.Kind == "message_start" || observation.Kind == "message_delta" {
 				var usage oif.Value
 				switch observation.Kind {
 				case "message_start":
@@ -323,6 +324,11 @@ func ObserveBedrockEvent(message *eventstream.Message, limit int) (BedrockObserv
 					usage, _ = native.Root().Lookup("usage")
 				}
 				observation.Usage, err = observedBedrockUsage(usage, anthropicUsageNames, true, true)
+				if err != nil {
+					return observation, err
+				}
+			} else {
+				observation.Usage, err = observedGenericBedrockChunkUsage(native.Root())
 				if err != nil {
 					return observation, err
 				}
@@ -337,4 +343,74 @@ func ObserveBedrockEvent(message *eventstream.Message, limit int) (BedrockObserv
 		observation.Usage.Authoritative = observation.Usage.InputPresent && observation.Usage.OutputPresent
 	}
 	return observation, nil
+}
+
+var genericPromptUsageNames = bedrockUsageNames{"prompt_tokens", "completion_tokens", "", "", "total_tokens"}
+
+func observedGenericBedrockChunkUsage(root oif.Value) (BedrockUsageObservation, error) {
+	if metadata, ok := root.Lookup("metadata"); ok && metadata.Kind() == oif.Object {
+		if usage, ok := metadata.Lookup("usage"); ok && usage.Kind() == oif.Object {
+			if obs, err := observedBedrockUsage(usage, converseUsageNames, false, true); err != nil || obs.Value != nil {
+				return obs, err
+			}
+		}
+	}
+	if usage, ok := root.Lookup("usage"); ok && usage.Kind() == oif.Object {
+		for _, candidate := range []struct {
+			names     bedrockUsageNames
+			anthropic bool
+		}{
+			{converseUsageNames, false},
+			{genericPromptUsageNames, false},
+			{anthropicUsageNames, true},
+		} {
+			if obs, err := observedBedrockUsage(usage, candidate.names, candidate.anthropic, true); err != nil || obs.Value != nil {
+				return obs, err
+			}
+		}
+	}
+	if obs, err := observedNullableBedrockCounts(root, "prompt_token_count", "generation_token_count"); err != nil || obs.Value != nil {
+		return obs, err
+	}
+	if obs, err := observedNullableBedrockCounts(root, "inputTextTokenCount", "outputTextTokenCount"); err != nil || obs.Value != nil {
+		if err != nil || obs.OutputPresent {
+			return obs, err
+		}
+		totalOut, hasTotalOut, err := observedBedrockCount(root, "totalOutputTextTokenCount", true)
+		if err != nil {
+			return BedrockUsageObservation{}, err
+		}
+		if hasTotalOut {
+			if totalOut > math.MaxInt64-obs.Value.InputTokens {
+				return BedrockUsageObservation{}, protocolError("usage count overflow")
+			}
+			obs.Value.OutputTokens = totalOut
+			obs.Value.TotalTokens = obs.Value.InputTokens + totalOut
+			obs.OutputPresent = true
+		}
+		return obs, nil
+	}
+	return observedNullableBedrockCounts(root, "inputTextTokenCount", "totalOutputTextTokenCount")
+}
+
+func observedNullableBedrockCounts(root oif.Value, inputName, outputName string) (BedrockUsageObservation, error) {
+	input, hasInput, err := observedBedrockCount(root, inputName, true)
+	if err != nil {
+		return BedrockUsageObservation{}, err
+	}
+	output, hasOutput, err := observedBedrockCount(root, outputName, true)
+	if err != nil {
+		return BedrockUsageObservation{}, err
+	}
+	if !hasInput && !hasOutput {
+		return BedrockUsageObservation{}, nil
+	}
+	if output > math.MaxInt64-input {
+		return BedrockUsageObservation{}, protocolError("usage count overflow")
+	}
+	return BedrockUsageObservation{
+		Value:         &wire.Usage{InputTokens: input, OutputTokens: output, TotalTokens: input + output},
+		InputPresent:  hasInput,
+		OutputPresent: hasOutput,
+	}, nil
 }

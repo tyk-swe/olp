@@ -920,8 +920,8 @@ func TestParseOTLPRetryAfter(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := parseOTLPRetryAfter(tc.value, now); got != tc.want {
-				t.Errorf("parseOTLPRetryAfter(%q) = %v, want %v", tc.value, got, tc.want)
+			if got := parseRetryAfter(tc.value, now); got != tc.want {
+				t.Errorf("parseRetryAfter(%q) = %v, want %v", tc.value, got, tc.want)
 			}
 		})
 	}

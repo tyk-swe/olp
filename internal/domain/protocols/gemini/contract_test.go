@@ -96,3 +96,91 @@ func TestGeminiUsageHelpers(t *testing.T) {
 		t.Fatal("ExtendedUsage accepted negative thoughts")
 	}
 }
+
+func TestObserveLiveServerFrameUsageNormalization(t *testing.T) {
+	t.Parallel()
+
+	t.Run("omitted output defaults to zero", func(t *testing.T) {
+		t.Parallel()
+		frame, err := ObserveLiveServerFrame([]byte(`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"totalTokenCount":10}}`), 4096)
+		if err != nil {
+			t.Fatalf("ObserveLiveServerFrame error: %v", err)
+		}
+		if frame.Usage == nil || frame.Usage.Input == nil || frame.Usage.Output == nil || frame.Usage.Total == nil {
+			t.Fatalf("Usage = %+v, want non-nil Input, Output, Total", frame.Usage)
+		}
+		if *frame.Usage.Input != 10 || *frame.Usage.Output != 0 || *frame.Usage.Total != 10 {
+			t.Fatalf("Usage = (in=%d, out=%d, total=%d), want (10, 0, 10)", *frame.Usage.Input, *frame.Usage.Output, *frame.Usage.Total)
+		}
+	})
+
+	t.Run("thinking-only turn preserves thoughts with zero output", func(t *testing.T) {
+		t.Parallel()
+		frame, err := ObserveLiveServerFrame([]byte(`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"thoughtsTokenCount":7,"totalTokenCount":17}}`), 4096)
+		if err != nil {
+			t.Fatalf("ObserveLiveServerFrame error: %v", err)
+		}
+		if frame.Usage == nil || frame.Usage.Input == nil || frame.Usage.Output == nil || frame.Usage.Thoughts == nil {
+			t.Fatalf("Usage = %+v, want non-nil Input, Output, Thoughts", frame.Usage)
+		}
+		if *frame.Usage.Input != 10 || *frame.Usage.Output != 0 || *frame.Usage.Thoughts != 7 {
+			t.Fatalf("Usage = (in=%d, out=%d, thoughts=%d), want (10, 0, 7)", *frame.Usage.Input, *frame.Usage.Output, *frame.Usage.Thoughts)
+		}
+		ext := ExtendedUsage(*frame.Usage.Input, *frame.Usage.Output, frame.Usage.Cached, frame.Usage.Thoughts, frame.Usage.ToolUse, frame.Usage.Total)
+		if ext == nil || ext.InputTokens != 10 || ext.OutputTokens != 7 || ext.TotalTokens != 17 || ext.ReasoningTokens == nil || *ext.ReasoningTokens != 7 {
+			t.Fatalf("ExtendedUsage = %+v, want in=10 out=7 total=17 reasoning=7", ext)
+		}
+	})
+
+	t.Run("candidates fallback still takes precedence over zero default", func(t *testing.T) {
+		t.Parallel()
+		frame, err := ObserveLiveServerFrame([]byte(`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":4,"totalTokenCount":14}}`), 4096)
+		if err != nil {
+			t.Fatalf("ObserveLiveServerFrame error: %v", err)
+		}
+		if frame.Usage == nil || frame.Usage.Output == nil || *frame.Usage.Output != 4 {
+			t.Fatalf("Usage = %+v, want Output=4", frame.Usage)
+		}
+	})
+
+	for _, tc := range []struct {
+		name  string
+		frame string
+	}{
+		{
+			name:  "negative responseTokenCount",
+			frame: `{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"responseTokenCount":-1}}`,
+		},
+		{
+			name:  "negative candidatesTokenCount",
+			frame: `{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":-1}}`,
+		},
+		{
+			name:  "empty usageMetadata",
+			frame: `{"serverContent":{"turnComplete":true},"usageMetadata":{}}`,
+		},
+		{
+			name:  "missing promptTokenCount with total",
+			frame: `{"serverContent":{"turnComplete":true},"usageMetadata":{"totalTokenCount":10}}`,
+		},
+		{
+			name:  "missing promptTokenCount with thoughts",
+			frame: `{"serverContent":{"turnComplete":true},"usageMetadata":{"thoughtsTokenCount":5}}`,
+		},
+		{
+			name:  "cached exceeds prompt with omitted output",
+			frame: `{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":10,"cachedContentTokenCount":11}}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			frame, err := ObserveLiveServerFrame([]byte(tc.frame), 4096)
+			if err != nil {
+				t.Fatalf("ObserveLiveServerFrame error: %v", err)
+			}
+			if frame.Usage != nil {
+				t.Fatalf("Usage = %+v, want nil", frame.Usage)
+			}
+		})
+	}
+}

@@ -32,7 +32,7 @@ func (p *Prober) certifyBedrockIngress(ctx context.Context, t Target, model stri
 				return &Failure{Reason: CapabilityUnavailable, Detail: "InvokeModelWithResponseStream ingress supports only qualified Anthropic Claude models."}
 			}
 			return p.bedrockProbe(ctx, t, base+"invoke-with-response-stream", true, body, func(data []byte) error {
-				return readBedrockProbeStream(data, bodyLimit)
+				return readBedrockProbeStream(data, bodyLimit, true)
 			})
 		}
 		return p.bedrockProbe(ctx, t, base+"invoke", false, body, func(data []byte) error {
@@ -51,7 +51,7 @@ func (p *Prober) certifyBedrockIngress(ctx context.Context, t Target, model stri
 	})
 	if tuple.Mode == "streaming" {
 		return p.bedrockProbe(ctx, t, base+"converse-stream", true, body, func(data []byte) error {
-			return readBedrockProbeStream(data, bodyLimit)
+			return readBedrockProbeStream(data, bodyLimit, false)
 		})
 	}
 	return p.bedrockProbe(ctx, t, base+"converse", false, body, func(data []byte) error {
@@ -102,7 +102,7 @@ func validateBedrockImageProbe(data []byte) error {
 	return nil
 }
 
-func readBedrockProbeStream(data []byte, limit int) error {
+func readBedrockProbeStream(data []byte, limit int, requireMessageStop bool) error {
 	reader := bytes.NewReader(data)
 	terminal := false
 	for {
@@ -123,6 +123,6 @@ func readBedrockProbeStream(data []byte, limit int) error {
 		if observation.Failed {
 			return errors.New("Bedrock probe returned a native failure")
 		}
-		terminal = terminal || observation.Terminal
+		terminal = terminal || observation.Terminal && (!requireMessageStop || observation.Kind == "message_stop")
 	}
 }

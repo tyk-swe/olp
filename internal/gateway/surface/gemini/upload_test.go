@@ -33,15 +33,30 @@ func TestResumableUploadProtocol(t *testing.T) {
 			t.Errorf("%+v returned %d %v", tc, n, err)
 		}
 	}
-	for _, cmd := range []string{"query", "upload", "upload, finalize"} {
-		parsed, err := parseCommand(cmd)
-		if err != nil || parsed.query != (cmd == "query") || parsed.finalize != (cmd == "upload, finalize") {
-			t.Errorf("%q returned %+v %v", cmd, parsed, err)
+	for _, tc := range []struct {
+		raw    string
+		want   uploadCommand
+		header string
+	}{
+		{"query", uploadCommand{query: true}, "upload"},
+		{"cancel", uploadCommand{cancel: true}, "cancel"},
+		{"upload", uploadCommand{upload: true}, "upload"},
+		{"finalize", uploadCommand{finalize: true}, "finalize"},
+		{"upload, finalize", uploadCommand{upload: true, finalize: true}, "upload, finalize"},
+		{"finalize, upload", uploadCommand{upload: true, finalize: true}, "upload, finalize"},
+		{"  finalize , upload ", uploadCommand{upload: true, finalize: true}, "upload, finalize"},
+	} {
+		parsed, err := parseCommand(tc.raw)
+		if err != nil || parsed != tc.want {
+			t.Errorf("%q returned %+v %v, want %+v", tc.raw, parsed, err, tc.want)
+		}
+		if !tc.want.query && parsed.header() != tc.header {
+			t.Errorf("%q header() = %q, want %q", tc.raw, parsed.header(), tc.header)
 		}
 	}
-	for _, cmd := range []string{"finalize", "query,upload", "upload,upload"} {
+	for _, cmd := range []string{"", "query,upload", "upload,upload", "finalize,finalize", "cancel,finalize", "upload,cancel", "cancel,query", "start"} {
 		if _, err := parseCommand(cmd); err == nil {
-			t.Errorf("accepted command %s", cmd)
+			t.Errorf("accepted command %q", cmd)
 		}
 	}
 	for _, offset := range []string{"-1", "1.2", "9223372036854775808"} {
@@ -63,6 +78,29 @@ func TestResumableUploadProtocol(t *testing.T) {
 	} {
 		if err := validateChunk(8, 3, tc.offset, tc.length, tc.final); (err == nil) != tc.ok {
 			t.Errorf("chunk %+v returned %v", tc, err)
+		}
+	}
+	for _, tc := range []struct {
+		name      string
+		length    int64
+		rawOffset string
+		state     sessionState
+		cmd       uploadCommand
+		ok        bool
+	}{
+		{"standalone finalize at expected without offset", 0, "", sessionState{expected: 8, offset: 8}, uploadCommand{finalize: true}, true},
+		{"standalone finalize at expected with matching offset", 0, "8", sessionState{expected: 8, offset: 8}, uploadCommand{finalize: true}, true},
+		{"standalone finalize with body", 1, "8", sessionState{expected: 8, offset: 8}, uploadCommand{finalize: true}, false},
+		{"standalone finalize with unknown length", -1, "8", sessionState{expected: 8, offset: 8}, uploadCommand{finalize: true}, false},
+		{"standalone finalize before expected", 0, "5", sessionState{expected: 8, offset: 5}, uploadCommand{finalize: true}, false},
+		{"standalone finalize before expected without offset", 0, "", sessionState{expected: 8, offset: 5}, uploadCommand{finalize: true}, false},
+		{"standalone finalize with wrong offset", 0, "7", sessionState{expected: 8, offset: 8}, uploadCommand{finalize: true}, false},
+		{"standalone finalize with invalid offset", 0, "-1", sessionState{expected: 8, offset: 8}, uploadCommand{finalize: true}, false},
+		{"upload finalize completing length", 5, "3", sessionState{expected: 8, offset: 3}, uploadCommand{upload: true, finalize: true}, true},
+		{"upload chunk valid", 2, "3", sessionState{expected: 8, offset: 3}, uploadCommand{upload: true}, true},
+	} {
+		if err := acceptsChunk(tc.length, tc.rawOffset, tc.state, tc.cmd, 16); (err == nil) != tc.ok {
+			t.Errorf("%s: acceptsChunk returned %v, want ok=%v", tc.name, err, tc.ok)
 		}
 	}
 }

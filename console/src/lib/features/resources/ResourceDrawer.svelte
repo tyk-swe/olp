@@ -4,10 +4,8 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import CheckField from '#lib/components/CheckField.svelte';
   import FormDialog from '#lib/components/FormDialog.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
   import KeyValueField from '#lib/components/KeyValueField.svelte';
@@ -24,27 +22,23 @@
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { parseJsonObject } from '#lib/editing/json.js';
-  import { formatDate, formatInteger, stateTitle } from '#lib/format.js';
+  import { formatDate, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
+  import NativeAncestorFields from './NativeAncestorFields.svelte';
+  import NativeDownloadLink from './NativeDownloadLink.svelte';
+  import NativeMultipartFields from './NativeMultipartFields.svelte';
   import { changeResourceSelection } from './requestSelection.js';
   import ResourceCredential from './ResourceCredential.svelte';
   import ResourceResponseSummary from './ResourceResponseSummary.svelte';
   import RetainedResourceControls from './RetainedResourceControls.svelte';
   import { resourceKeys, type ProviderResource } from './api';
-  import {
-    agentSubmissionFingerprint,
-    prepareAgentRequest,
-    ResourceRequestError,
-    runAgentRequest,
-    type AgentAction
-  } from './lifecycle';
+  import { agentSubmissionFingerprint, prepareAgentRequest, runAgentRequest, type AgentAction } from './lifecycle';
+  import { useNativeResourceExecutor } from './nativeExecution.svelte.js';
   import {
     listNativeEndpoints,
-    nativeResourceFingerprint,
-    prepareNativeResourceRequest,
-    runNativeResourceRequest,
-    type NativeEndpoint,
-    type NativeResourceResult
+    nativeEndpointCapabilities,
+    nativeEndpointKey,
+    type NativeEndpoint
   } from './nativeLifecycle';
   import { useResourceSessionKey } from './sessionKey.svelte.js';
 
@@ -64,7 +58,6 @@
     onClose: () => void;
   } = $props();
 
-  const endpointKeyOf = (item: NativeEndpoint) => `${item.method} ${item.pattern}`;
   const defaultAgentDefinition = '{\n  "description": "My agent",\n  "system_instruction": "Give concise answers."\n}';
 
   let mode = $state<ResourceDrawerMode>(untrack(() => initialMode));
@@ -79,7 +72,7 @@
   let controller: AbortController | undefined;
 
   const agentMutation = useMutation<'definition'>();
-  const nativeMutation = useMutation();
+  const nativeExecutor = useNativeResourceExecutor();
 
   // Create mode state
   let createFamily = $state('agent_resource');
@@ -92,7 +85,7 @@
 
   // Shared native / row action state
   let rowEndpointKey = $state('');
-  const parents = $state<string[]>(['', '']);
+  let parents = $state<string[]>(['', '']);
   let body = $state('{}');
   let query = $state('{}');
   let upload = $state(false);
@@ -102,27 +95,23 @@
   // Result state
   let resultText = $state('');
   let resultNotice = $state('');
-  let downloadUrl = $state('');
-  let downloadName = $state('');
-  let downloadBytes = $state(0);
 
-  function clearDownload() {
-    if (downloadUrl) URL.revokeObjectURL(downloadUrl);
-    downloadUrl = downloadName = '';
-    downloadBytes = 0;
+  function abortActive() {
+    controller?.abort();
+    controller = undefined;
+    nativeExecutor.abort();
   }
 
   function clearOutput() {
     resultText = '';
     resultNotice = '';
-    clearDownload();
+    nativeExecutor.clearDownload();
     agentMutation.dismiss();
-    nativeMutation.dismiss();
+    nativeExecutor.dismiss();
   }
 
   const sessionKey = useResourceSessionKey(() => {
-    controller?.abort();
-    controller = undefined;
+    abortActive();
     clearOutput();
   });
 
@@ -144,14 +133,14 @@
   );
   const rowInspectEndpoint = $derived(rowEndpoints.find((item) => item.action === 'get') ?? null);
   const rowDeleteEndpoint = $derived(rowEndpoints.find((item) => item.action === 'delete') ?? null);
-  const rowActionEndpoint = $derived(rowEndpoints.find((item) => endpointKeyOf(item) === rowEndpointKey) ?? null);
+  const rowActionEndpoint = $derived(rowEndpoints.find((item) => nativeEndpointKey(item) === rowEndpointKey) ?? null);
 
   // Create-mode endpoints
   const createEndpoints = $derived((contracts.data ?? []).filter((item) => item.action === 'create'));
   const createNativeOperations = $derived([...new Set(createEndpoints.map((item) => item.operation))]);
   const createFamilyEndpoints = $derived(createEndpoints.filter((item) => item.operation === createFamily));
   const createNativeEndpoint = $derived(
-    createFamilyEndpoints.find((item) => endpointKeyOf(item) === createEndpointKey) ?? null
+    createFamilyEndpoints.find((item) => nativeEndpointKey(item) === createEndpointKey) ?? null
   );
 
   // Eligible routes for create mode
@@ -171,19 +160,9 @@
     return null;
   });
 
-  const writesBody = $derived(activeNativeEndpoint?.method === 'POST' || activeNativeEndpoint?.method === 'PATCH');
-  const requiresMultipart = $derived(
-    activeNativeEndpoint?.operation === 'skill' && activeNativeEndpoint.action === 'create'
-  );
-  const supportsMultipart = $derived(
-    requiresMultipart || (activeNativeEndpoint?.kind === 'container_file' && activeNativeEndpoint.action === 'create')
-  );
-  const multipart = $derived(requiresMultipart || (supportsMultipart && upload));
-  const requiresRoute = $derived(
-    activeNativeEndpoint?.action === 'create' && activeNativeEndpoint.ancestors.length === 0
-  );
+  const capabilities = $derived(nativeEndpointCapabilities(activeNativeEndpoint, upload));
 
-  const busy = $derived(agentMutation.busy || nativeMutation.busy || settlementBusy);
+  const busy = $derived(agentMutation.busy || nativeExecutor.busy || settlementBusy);
   guardUnsavedChanges(() => busy || changed);
   const apiKeyMissing = $derived(!sessionKey.value.trim());
 
@@ -206,14 +185,14 @@
     if (createFamily !== 'agent_resource' && !createNativeOperations.includes(createFamily)) {
       createFamily = 'agent_resource';
     }
-    if (!createFamilyEndpoints.some((item) => endpointKeyOf(item) === createEndpointKey)) {
-      createEndpointKey = createFamilyEndpoints[0] ? endpointKeyOf(createFamilyEndpoints[0]) : '';
+    if (!createFamilyEndpoints.some((item) => nativeEndpointKey(item) === createEndpointKey)) {
+      createEndpointKey = createFamilyEndpoints[0] ? nativeEndpointKey(createFamilyEndpoints[0]) : '';
     }
   });
 
   $effect(() => {
-    if (!rowEndpoints.some((item) => endpointKeyOf(item) === rowEndpointKey)) {
-      rowEndpointKey = rowEndpoints[0] ? endpointKeyOf(rowEndpoints[0]) : '';
+    if (!rowEndpoints.some((item) => nativeEndpointKey(item) === rowEndpointKey)) {
+      rowEndpointKey = rowEndpoints[0] ? nativeEndpointKey(rowEndpoints[0]) : '';
     }
   });
 
@@ -291,7 +270,7 @@
     controller = owner;
     resultText = '';
     resultNotice = '';
-    clearDownload();
+    nativeExecutor.clearDownload();
 
     const accept = (response: Awaited<ReturnType<typeof runAgentRequest>>) => {
       changed = false;
@@ -327,86 +306,45 @@
 
   async function executeNative(selected: NativeEndpoint, requestedId: string, requestedRoute: string) {
     if (busy || stale) return;
-    const prepared = prepareNativeResourceRequest({
-      endpoint: selected,
-      apiKey: sessionKey.value,
-      route: requestedRoute,
-      id: requestedId,
-      parents: [...parents],
-      body,
-      query,
-      multipart,
-      files: [...files]
-    });
-    if (!nativeMutation.check(prepared)) return;
-
-    const owner = new AbortController();
-    controller = owner;
-    resultText = '';
-    resultNotice = '';
-    clearDownload();
-
-    const accept = (response: NativeResourceResult) => {
-      if (response.download) {
-        downloadUrl = URL.createObjectURL(response.download);
-        downloadName = `${requestedId || selected.kind}.bin`;
-        downloadBytes = response.download.size;
-        notify('File content is ready to download.');
-        return;
-      }
-      changed = false;
-      resultText = response.text;
-      resultNotice = response.text
-        ? ''
-        : selected.action === 'delete'
-          ? 'Resource deleted.'
-          : 'Resource operation completed without a response body.';
-      if (selected.method !== 'GET') {
-        notify(
-          selected.action === 'create'
-            ? 'Resource created.'
+    await nativeExecutor.execute(
+      {
+        endpoint: selected,
+        apiKey: sessionKey.value,
+        route: requestedRoute,
+        id: requestedId,
+        parents: [...parents],
+        body,
+        query,
+        multipart: capabilities.multipart,
+        files: [...files]
+      },
+      {
+        onStart: () => {
+          resultText = '';
+          resultNotice = '';
+        },
+        onResponse: (response) => {
+          if (response.download) return;
+          changed = false;
+          resultText = response.text;
+          resultNotice = response.text
+            ? ''
             : selected.action === 'delete'
               ? 'Resource deleted.'
-              : 'Resource operation completed.'
-        );
-        onChanged();
+              : 'Resource operation completed without a response body.';
+          if (selected.method !== 'GET') {
+            notify(
+              selected.action === 'create'
+                ? 'Resource created.'
+                : selected.action === 'delete'
+                  ? 'Resource deleted.'
+                  : 'Resource operation completed.'
+            );
+            onChanged();
+          }
+        }
       }
-    };
-    const feedback = {
-      key: selected.action,
-      failure: (cause: unknown) => {
-        if (owner.signal.aborted) return '';
-        if (cause instanceof ResourceRequestError && cause.definitiveMutationRejection) nativeMutation.reset();
-        return errorMessage(cause, 'The resource operation could not be completed.');
-      }
-    };
-
-    if (selected.method === 'GET') {
-      await nativeMutation.run(
-        () => runNativeResourceRequest(prepared.value, { signal: owner.signal }),
-        accept,
-        feedback
-      );
-    } else {
-      let fingerprint: string | undefined;
-      const hashed = await nativeMutation.run(
-        async () => {
-          fingerprint = await nativeResourceFingerprint(prepared.value);
-          owner.signal.throwIfAborted();
-        },
-        undefined,
-        feedback
-      );
-      if (hashed && fingerprint !== undefined) {
-        await nativeMutation.submit(
-          [fingerprint, prepared.value.apiKey],
-          (_input, submissionKey) => runNativeResourceRequest(prepared.value, { submissionKey, signal: owner.signal }),
-          accept,
-          feedback
-        );
-      }
-    }
-    if (controller === owner) controller = undefined;
+    );
   }
 
   async function handleInspect() {
@@ -467,7 +405,7 @@
         ? `${stateTitle(resource.kind)} · ${resource.route}`
         : undefined
   );
-  const errorBanner = $derived(agentMutation.error || nativeMutation.error);
+  const errorBanner = $derived(agentMutation.error || nativeExecutor.error);
   const showSessionCredential = $derived(mode !== 'settlement');
 </script>
 
@@ -520,29 +458,20 @@
         {#if canInspectRow}
           {#if rowInspectEndpoint?.ancestors.length}
             <div class="stack">
-              {#each rowInspectEndpoint.ancestors as ancestorKind, index (index)}
-                <InputField
-                  label={`${ancestorKind.replaceAll('_', ' ')} parent ID`}
-                  class="mono"
-                  bind:value={parents[index]}
-                  placeholder={`${ancestorKind}_…`}
-                  disabled={busy}
-                  required
-                />
-              {/each}
+              <NativeAncestorFields ancestors={rowInspectEndpoint.ancestors} bind:parents disabled={busy} />
             </div>
           {/if}
           <div class="form-actions">
             <Button
               variant="primary"
-              busy={agentMutation.key === 'get' || nativeMutation.key === 'get'}
+              busy={agentMutation.key === 'get' || nativeExecutor.key === 'get'}
               disabled={busy || apiKeyMissing}
               onclick={handleInspect}
             >
               Inspect resource
             </Button>
             {#if busy}
-              <Button variant="quiet" onclick={() => controller?.abort()}>Stop waiting</Button>
+              <Button variant="quiet" onclick={abortActive}>Stop waiting</Button>
             {/if}
           </div>
         {:else}
@@ -566,7 +495,7 @@
               <SelectField
                 label="Action"
                 options={rowEndpoints.map((item) => ({
-                  value: endpointKeyOf(item),
+                  value: nativeEndpointKey(item),
                   label: `${stateTitle(item.action)} (${item.method} · ${item.surface})`
                 }))}
                 value={rowEndpointKey}
@@ -579,15 +508,7 @@
               />
               {#if rowActionEndpoint}
                 <code class="endpoint">{rowActionEndpoint.method} {rowActionEndpoint.pattern}</code>
-                {#each rowActionEndpoint.ancestors as ancestorKind, index (index)}
-                  <InputField
-                    label={`${ancestorKind.replaceAll('_', ' ')} parent ID`}
-                    class="mono"
-                    bind:value={parents[index]}
-                    placeholder={`${ancestorKind}_…`}
-                    required
-                  />
-                {/each}
+                <NativeAncestorFields ancestors={rowActionEndpoint.ancestors} bind:parents />
                 <KeyValueField
                   label="Query parameters"
                   jsonLabel="Query parameters (JSON)"
@@ -596,7 +517,7 @@
                   valuePlaceholder="20"
                   bind:value={query}
                 />
-                {#if writesBody}
+                {#if capabilities.writesBody}
                   <KeyValueField
                     label="Parameters"
                     jsonLabel="Request body (JSON)"
@@ -624,7 +545,7 @@
                   ? 'danger'
                   : 'primary'}
                 type="submit"
-                busy={nativeMutation.busy}
+                busy={nativeExecutor.busy}
                 disabled={busy || apiKeyMissing || !rowActionEndpoint}
               >
                 {rowActionEndpoint?.action === 'content'
@@ -632,7 +553,7 @@
                   : `${stateTitle(rowActionEndpoint?.action ?? 'run')} resource`}
               </Button>
               {#if busy}
-                <Button variant="quiet" onclick={() => controller?.abort()}>Stop waiting</Button>
+                <Button variant="quiet" onclick={abortActive}>Stop waiting</Button>
               {/if}
             </div>
           </form>
@@ -647,29 +568,20 @@
           </Callout>
           {#if rowDeleteEndpoint?.ancestors.length}
             <div class="stack">
-              {#each rowDeleteEndpoint.ancestors as ancestorKind, index (index)}
-                <InputField
-                  label={`${ancestorKind.replaceAll('_', ' ')} parent ID`}
-                  class="mono"
-                  bind:value={parents[index]}
-                  placeholder={`${ancestorKind}_…`}
-                  disabled={busy}
-                  required
-                />
-              {/each}
+              <NativeAncestorFields ancestors={rowDeleteEndpoint.ancestors} bind:parents disabled={busy} />
             </div>
           {/if}
           <div class="form-actions">
             <Button
               variant="danger"
-              busy={agentMutation.key === 'delete' || nativeMutation.key === 'delete'}
+              busy={agentMutation.key === 'delete' || nativeExecutor.key === 'delete'}
               disabled={busy || apiKeyMissing}
               onclick={handleDelete}
             >
               Delete resource
             </Button>
             {#if busy}
-              <Button variant="quiet" onclick={() => controller?.abort()}>Stop waiting</Button>
+              <Button variant="quiet" onclick={abortActive}>Stop waiting</Button>
             {/if}
           </div>
         {:else}
@@ -747,7 +659,7 @@
               <SelectField
                 label="Endpoint"
                 options={createFamilyEndpoints.map((item) => ({
-                  value: endpointKeyOf(item),
+                  value: nativeEndpointKey(item),
                   label: `${item.kind.replaceAll('_', ' ')} (${item.surface})`
                 }))}
                 value={createEndpointKey}
@@ -760,7 +672,7 @@
               />
             {/if}
             <code class="endpoint">{createNativeEndpoint.method} {createNativeEndpoint.pattern}</code>
-            {#if requiresRoute}
+            {#if capabilities.requiresRoute}
               <SelectField
                 label="Published route"
                 placeholder="Choose a route"
@@ -770,52 +682,18 @@
                 bind:value={route}
               />
             {/if}
-            {#each createNativeEndpoint.ancestors as ancestorKind, index (index)}
-              <InputField
-                label={`${ancestorKind.replaceAll('_', ' ')} parent ID`}
-                class="mono"
-                bind:value={parents[index]}
-                placeholder={`${ancestorKind}_…`}
-                required
-              />
-            {/each}
-            {#if supportsMultipart && !requiresMultipart}
-              <CheckField
-                label="Upload a file instead of referencing an existing file"
-                bind:checked={upload}
-                onchange={(event) => {
-                  if (createNativeEndpoint.kind === 'container_file' && event.currentTarget.checked) {
-                    body = '{}';
-                  }
-                }}
-              />
-            {/if}
-            {#if multipart}
-              {#if createNativeEndpoint.kind !== 'container_file'}
-                <KeyValueField
-                  label="Multipart text fields"
-                  jsonLabel="Multipart text fields (JSON)"
-                  showJson={false}
-                  keyPlaceholder="display_title"
-                  valuePlaceholder="Enter value"
-                  bind:value={body}
-                />
-              {/if}
-              {#key filePickerKey}
-                <FormField label={requiresMultipart ? 'Skill files' : 'Container file'} hint="4 MiB total." required>
-                  {#snippet control(attributes)}
-                    <input
-                      {...attributes}
-                      type="file"
-                      multiple={requiresMultipart}
-                      onchange={(event) => {
-                        files = Array.from(event.currentTarget.files ?? []);
-                      }}
-                    />
-                  {/snippet}
-                </FormField>
-              {/key}
-            {:else}
+            <NativeAncestorFields ancestors={createNativeEndpoint.ancestors} bind:parents />
+            <NativeMultipartFields
+              endpoint={createNativeEndpoint}
+              supportsMultipart={capabilities.supportsMultipart}
+              requiresMultipart={capabilities.requiresMultipart}
+              multipart={capabilities.multipart}
+              {filePickerKey}
+              showJson={false}
+              bind:upload
+              bind:body
+              bind:files
+            >
               <KeyValueField
                 label="Parameters"
                 jsonLabel="Request body (JSON)"
@@ -834,7 +712,7 @@
                   rows={6}
                 />
               </Advanced>
-            {/if}
+            </NativeMultipartFields>
             {#if createNativeEndpoint.metered}
               <p class="section-help">May incur provider charges or storage.</p>
             {/if}
@@ -845,17 +723,19 @@
           <Button
             variant="primary"
             type="submit"
-            busy={agentMutation.key === 'create' || nativeMutation.key === 'create'}
+            busy={agentMutation.key === 'create' || nativeExecutor.key === 'create'}
             disabled={busy ||
               apiKeyMissing ||
               (createFamily === 'agent_resource'
                 ? !eligibleAgentRoutes.some((item) => item.slug === route)
-                : !createNativeEndpoint || (requiresRoute && !route) || (multipart && !files.length))}
+                : !createNativeEndpoint ||
+                  (capabilities.requiresRoute && !route) ||
+                  (capabilities.multipart && !files.length))}
           >
             {createFamily === 'agent_resource' ? 'Create agent' : 'Create resource'}
           </Button>
           {#if busy}
-            <Button variant="quiet" onclick={() => controller?.abort()}>Stop waiting</Button>
+            <Button variant="quiet" onclick={abortActive}>Stop waiting</Button>
           {/if}
         </div>
       </form>
@@ -865,11 +745,7 @@
       <p class="inline-status" role="status">Waiting for the resource operation…</p>
     {/if}
     <FormErrorSummary message={errorBanner} />
-    {#if downloadUrl}
-      <a class="button button-secondary" href={downloadUrl} download={downloadName}>
-        Download file ({formatInteger(downloadBytes)} bytes)
-      </a>
-    {/if}
+    <NativeDownloadLink download={nativeExecutor.download} />
     {#if mode !== 'settlement'}
       <ResourceResponseSummary text={resultText} emptyMessage={resultNotice} />
     {/if}

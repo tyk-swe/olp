@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 // LiveGrantCondition checks the provider grant joined as g in code account queries.
@@ -22,6 +23,11 @@ func codeAuthority(ctx context.Context, tx pgx.Tx, in Admission, a *authority.Au
 	return codeAuthorityFor(ctx, tx, in, a, codeInference)
 }
 
+func codeAuthorityCheck(ctx context.Context, tx pgx.Tx, in Admission, a *authority.Authority, operation codeAuthorityOperation) error {
+	_, err := codeAuthorityDocument(ctx, tx, in, a, operation, false)
+	return err
+}
+
 type codeAuthorityOperation uint8
 
 const (
@@ -32,12 +38,44 @@ const (
 	codeThreadStatus
 )
 
+func (o codeAuthorityOperation) loadsEndUsers() bool {
+	return o == codeInference || o == codePaidInference || o == codeResearch
+}
+
 func codeAuthorityFor(ctx context.Context, tx pgx.Tx, in Admission, a *authority.Authority, operation codeAuthorityOperation) error {
-	_, err := codeAuthorityDocument(ctx, tx, in, a, operation)
+	_, err := codeAuthorityDocument(ctx, tx, in, a, operation, operation.loadsEndUsers())
 	return err
 }
 
-func codeAuthorityDocument(ctx context.Context, tx pgx.Tx, in Admission, a *authority.Authority, operation codeAuthorityOperation) (code.Route, error) {
+func loadCodeProjectEndUser(ctx context.Context, q database.Queryer, projectID, digest string, templates authority.LimitTemplates) (*authority.ProjectEndUsers, error) {
+	var active, found, blocked bool
+	var template *string
+	var rawLimits []byte
+	err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM olp.project_end_users WHERE project_id=$1),
+		u.end_user_digest IS NOT NULL, u.limit_template, u.limits, COALESCE(u.blocked, false)
+		FROM (SELECT 1) AS probe
+		LEFT JOIN olp.project_end_users u ON u.project_id=$1 AND $2<>'' AND u.end_user_digest=$2`,
+		projectID, digest).Scan(&active, &found, &template, &rawLimits, &blocked)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return authority.NewScopedProjectEndUsers(active, "", nil), nil
+	}
+	var custom authority.AdmissionLimits
+	if len(rawLimits) > 0 {
+		if err = json.Unmarshal(rawLimits, &custom); err != nil {
+			return nil, err
+		}
+	}
+	compiled, err := authority.CompileProjectEndUserEntry(templates, template, custom, blocked)
+	if err != nil {
+		return nil, err
+	}
+	return authority.NewScopedProjectEndUsers(active, digest, &compiled), nil
+}
+
+func codeAuthorityDocument(ctx context.Context, tx pgx.Tx, in Admission, a *authority.Authority, operation codeAuthorityOperation, loadEndUsers bool) (code.Route, error) {
 	var policy, document []byte
 	var groups authority.RouteGroups
 	var templates authority.LimitTemplates
@@ -56,40 +94,16 @@ func codeAuthorityDocument(ctx context.Context, tx pgx.Tx, in Admission, a *auth
 	if err = a.BindLimitTemplates(templates); err != nil {
 		return code.Route{}, err
 	}
-	if a.ProjectID != nil {
-		rows, err := tx.Query(ctx, `SELECT end_user_digest, limit_template, limits, blocked FROM olp.project_end_users WHERE project_id=$1`, *a.ProjectID)
-		if err != nil {
-			return code.Route{}, err
-		}
-		entries := map[string]authority.ProjectEndUserEntry{}
-		for rows.Next() {
-			var digest string
-			var template *string
-			var rawLimits []byte
-			var blocked bool
-			if err = rows.Scan(&digest, &template, &rawLimits, &blocked); err != nil {
-				rows.Close()
-				return code.Route{}, err
-			}
-			var custom authority.AdmissionLimits
-			if len(rawLimits) > 0 {
-				if err = json.Unmarshal(rawLimits, &custom); err != nil {
-					rows.Close()
-					return code.Route{}, err
-				}
-			}
-			compiled, err := authority.CompileProjectEndUserEntry(templates, template, custom, blocked)
+	if loadEndUsers {
+		if a.ProjectID == nil {
+			a.ProjectEndUsers = nil
+		} else {
+			endUsers, err := loadCodeProjectEndUser(ctx, tx, *a.ProjectID, in.EndUserDigest, templates)
 			if err != nil {
-				rows.Close()
 				return code.Route{}, err
 			}
-			entries[digest] = compiled
+			a.ProjectEndUsers = endUsers
 		}
-		rows.Close()
-		if err = rows.Err(); err != nil {
-			return code.Route{}, err
-		}
-		a.ProjectEndUsers = authority.NewProjectEndUsers(entries)
 	}
 	if err = a.BindRouteGroups(groups); err != nil {
 		return code.Route{}, err

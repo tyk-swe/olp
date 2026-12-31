@@ -69,7 +69,7 @@ func (s *Store) AdmitPaid(ctx context.Context, in PaidAdmission) (PaidPermit, er
 		return PaidPermit{}, err
 	}
 	authority := in.Authority
-	current, authorityErr := codeAuthorityDocument(ctx, tx, in.Admission, &authority, codePaidInference)
+	current, authorityErr := codeAuthorityDocument(ctx, tx, in.Admission, &authority, codePaidInference, true)
 	if authorityErr != nil {
 		return PaidPermit{}, authorityErr
 	}
@@ -320,7 +320,7 @@ func (s *Store) ResolvePaidModel(ctx context.Context, in Admission, verified key
 		return code.Operation{}, err
 	}
 	fresh := verified
-	if err := codeAuthorityFor(ctx, tx, in.withOperation(operation), &fresh, codePaidInference); err != nil {
+	if err := codeAuthorityCheck(ctx, tx, in.withOperation(operation), &fresh, codePaidInference); err != nil {
 		return code.Operation{}, err
 	}
 	return operation, nil

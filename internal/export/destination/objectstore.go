@@ -5,8 +5,10 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -188,7 +190,48 @@ func (s *Sender) put(ctx context.Context, store Store, endpoint *url.URL, object
 		}
 		return sendError("authentication", err)
 	}
+	if store.provider == contract.CreateExportSinkRequestTypeS3 {
+		return s.doS3Put(request)
+	}
 	return s.do(request)
+}
+
+func (s *Sender) doS3Put(request *http.Request) error {
+	response, err := s.roundTrip(request)
+	if err != nil {
+		return err
+	}
+	defer drain(response)
+	if response.StatusCode >= 200 && response.StatusCode <= 299 {
+		return nil
+	}
+	rejected, retryAfter := classifyHTTPStatus(response.StatusCode, response.Header.Get("Retry-After"), time.Now())
+	return &SendError{
+		Rejected:   rejected && !recoverableS3Error(response),
+		Code:       "status",
+		RetryAfter: retryAfter,
+		Err:        fmt.Errorf("destination answered %d", response.StatusCode),
+	}
+}
+
+func recoverableS3Error(response *http.Response) bool {
+	if response.StatusCode != http.StatusBadRequest && response.StatusCode != http.StatusConflict {
+		return false
+	}
+	var failure struct {
+		XMLName xml.Name `xml:"Error"`
+		Code    string   `xml:"Code"`
+	}
+	if xml.NewDecoder(io.LimitReader(response.Body, maxDeliveryResponseBytes)).Decode(&failure) != nil {
+		return false
+	}
+	switch failure.Code {
+	case "ExpiredToken", "RequestTimeout":
+		return response.StatusCode == http.StatusBadRequest
+	case "OperationAborted":
+		return response.StatusCode == http.StatusConflict
+	}
+	return false
 }
 
 func (s *Sender) authorize(ctx context.Context, request *http.Request, store Store, endpoint *url.URL, body []byte) error {

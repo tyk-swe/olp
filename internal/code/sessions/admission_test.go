@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"slices"
@@ -8,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -161,5 +164,145 @@ func TestCodexAccountSelectionMetrics(t *testing.T) {
 	plusW, plusTier := codexAccountSelectionMetrics(code.Account{Allowance: allowance(80, &future, now)}, 1, 1, 2, false, now)
 	if proTier != 0 || plusTier != 0 || proW < plusW*3-2 || proW > plusW*3+2 {
 		t.Fatalf("weight-normalized damping ratio mismatch: pro=(%d,%d) plus=(%d,%d)", proW, proTier, plusW, plusTier)
+	}
+}
+
+func TestCodeAuthorityOperationLoadsEndUsers(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		op   codeAuthorityOperation
+		want bool
+	}{
+		{codeInference, true},
+		{codePaidInference, true},
+		{codeResearch, true},
+		{codeModels, false},
+		{codeThreadStatus, false},
+	} {
+		if got := tc.op.loadsEndUsers(); got != tc.want {
+			t.Errorf("op %d loadsEndUsers() = %v, want %v", tc.op, got, tc.want)
+		}
+	}
+}
+
+type fakeEndUserRow struct {
+	active    bool
+	found     bool
+	template  *string
+	rawLimits []byte
+	blocked   bool
+	err       error
+}
+
+func (r fakeEndUserRow) Scan(dest ...any) error {
+	if r.err != nil {
+		return r.err
+	}
+	*dest[0].(*bool) = r.active
+	*dest[1].(*bool) = r.found
+	*dest[2].(**string) = r.template
+	*dest[3].(*[]byte) = r.rawLimits
+	*dest[4].(*bool) = r.blocked
+	return nil
+}
+
+type fakeEndUserQueryer struct {
+	t            *testing.T
+	row          fakeEndUserRow
+	queryRowSQL  string
+	queryRowArgs []any
+	queryCalls   int
+}
+
+func (q *fakeEndUserQueryer) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+	q.t.Fatal("unexpected Exec call")
+	return pgconn.CommandTag{}, nil
+}
+
+func (q *fakeEndUserQueryer) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	q.queryCalls++
+	q.t.Fatal("regression: full-table Query called on olp.project_end_users instead of single-row QueryRow")
+	return nil, nil
+}
+
+func (q *fakeEndUserQueryer) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
+	q.queryRowSQL = sql
+	q.queryRowArgs = args
+	return q.row
+}
+
+func TestLoadCodeProjectEndUserPointLookupAndRegression(t *testing.T) {
+	t.Parallel()
+
+	projectID := "11111111-2222-3333-4444-555555555555"
+	digest := strings.Repeat("a", 64)
+	templates := authority.LimitTemplates{
+		"pro": {RequestsPerMinute: new(int64(120)), MonthlyCostLimit: new("250.00")},
+	}
+	proTier := "pro"
+
+	t.Run("inactive project returns nil", func(t *testing.T) {
+		q := &fakeEndUserQueryer{t: t, row: fakeEndUserRow{active: false, found: false}}
+		got, err := loadCodeProjectEndUser(t.Context(), q, projectID, digest, templates)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != nil {
+			t.Fatalf("got %+v, want nil", got)
+		}
+		if !strings.Contains(q.queryRowSQL, "EXISTS(SELECT 1 FROM olp.project_end_users WHERE project_id=$1)") || !strings.Contains(q.queryRowSQL, "u.end_user_digest=$2") {
+			t.Fatalf("unexpected query SQL: %s", q.queryRowSQL)
+		}
+		if len(q.queryRowArgs) != 2 || q.queryRowArgs[0] != projectID || q.queryRowArgs[1] != digest {
+			t.Fatalf("unexpected args: %v", q.queryRowArgs)
+		}
+	})
+
+	t.Run("active project with empty or unregistered digest preserves Active", func(t *testing.T) {
+		q := &fakeEndUserQueryer{t: t, row: fakeEndUserRow{active: true, found: false}}
+		got, err := loadCodeProjectEndUser(t.Context(), q, projectID, "", templates)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got == nil || !got.Active() || got.Len() != 0 {
+			t.Fatalf("got %+v, want active empty registry", got)
+		}
+	})
+
+	t.Run("matching row compiles tier and custom limits and blocked flag", func(t *testing.T) {
+		q := &fakeEndUserQueryer{
+			t: t,
+			row: fakeEndUserRow{
+				active:    true,
+				found:     true,
+				template:  &proTier,
+				rawLimits: []byte(`{"requests_per_minute":60}`),
+				blocked:   true,
+			},
+		}
+		got, err := loadCodeProjectEndUser(t.Context(), q, projectID, digest, templates)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got == nil || !got.Active() || got.Len() != 1 || !got.Blocks(digest) {
+			t.Fatalf("got %+v, want active blocked 1-entry registry", got)
+		}
+		resolved, ok := got.Lookup(digest)
+		if !ok || resolved.RequestsPerMinute == nil || *resolved.RequestsPerMinute != 60 || resolved.MonthlyCostLimit == nil || *resolved.MonthlyCostLimit != "250.00" {
+			t.Fatalf("lookup = (%+v, %v), want rpm=60 monthly=250.00", resolved, ok)
+		}
+	})
+}
+
+func TestAuthorizeResearchValidatesEndUserDigest(t *testing.T) {
+	t.Parallel()
+
+	store := &Store{}
+	route := code.Route{Tools: &code.ResearchTools{Services: []string{"search"}}}
+	_, _, err := store.AuthorizeResearch(t.Context(), route, "key-1", "search", "not-a-digest")
+	var refusal *code.Refusal
+	if !errors.As(err, &refusal) || refusal.Status != 400 || refusal.Code != "code_end_user_invalid" {
+		t.Fatalf("got %v, want 400 code_end_user_invalid", err)
 	}
 }

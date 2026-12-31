@@ -50,8 +50,31 @@ export type PreparedNativeResourceRequest = {
   files: File[];
 };
 export type NativeResourceResult = { text: string; resourceId: string | null; download?: Blob };
+export type NativeEndpointCapabilities = {
+  writesBody: boolean;
+  requiresMultipart: boolean;
+  supportsMultipart: boolean;
+  multipart: boolean;
+  requiresRoute: boolean;
+};
 
 export const nativeResourceByteLimit = 64 * 1024 * 1024;
+
+export function nativeEndpointKey(endpoint: NativeEndpoint): string {
+  return `${endpoint.method} ${endpoint.pattern}`;
+}
+
+export function nativeEndpointCapabilities(
+  endpoint: NativeEndpoint | null | undefined,
+  upload = false
+): NativeEndpointCapabilities {
+  const writesBody = endpoint?.method === 'POST' || endpoint?.method === 'PATCH';
+  const requiresMultipart = endpoint?.operation === 'skill' && endpoint.action === 'create';
+  const supportsMultipart = requiresMultipart || (endpoint?.kind === 'container_file' && endpoint.action === 'create');
+  const multipart = requiresMultipart || (supportsMultipart && upload);
+  const requiresRoute = endpoint?.action === 'create' && endpoint.ancestors.length === 0;
+  return { writesBody, requiresMultipart, supportsMultipart, multipart, requiresRoute };
+}
 
 const actionMethods: Record<string, NativeEndpoint['method']> = {
   create: 'POST',

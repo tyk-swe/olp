@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/routing"
+	"golang.org/x/net/http/httpguts"
 )
 
 const (
@@ -528,12 +530,45 @@ func compileSingleOperation(toolName, operationID, method, path, description str
 	usedPropNames := map[string]bool{}
 
 	for _, p := range mergedParams {
-		if p == nil || (p.In != "path" && p.In != "query" && p.In != "header") {
+		if p == nil {
+			continue
+		}
+		if p.In != "path" && p.In != "query" && p.In != "header" {
+			if p.Required {
+				if p.In == "cookie" {
+					return routing.MCPOpenAPIOperation{}, fail("openapi.spec", fmt.Sprintf("Tool %q requires an unsupported cookie parameter %q. Select operations without required cookie parameters.", toolName, p.Name))
+				}
+				return routing.MCPOpenAPIOperation{}, fail("openapi.spec", fmt.Sprintf("Tool %q requires a parameter %q in unsupported location %q.", toolName, p.Name, p.In))
+			}
+			continue
+		}
+		isRequired := p.Required || p.In == "path"
+		if len(p.Content) > 0 && p.Schema == nil {
+			if isRequired {
+				return routing.MCPOpenAPIOperation{}, fail("openapi.spec", fmt.Sprintf("Tool %q requires an unsupported content-encoded %s parameter %q.", toolName, p.In, p.Name))
+			}
 			continue
 		}
 		propName := p.Name
 		if p.In == "header" && !routing.ValidOpenAPIHeader(p.Name) {
 			return routing.MCPOpenAPIOperation{}, fail("openapi.spec", "Select operations without reserved or invalid header parameters.")
+		}
+		sm, err := p.SerializationMethod()
+		if err != nil {
+			return routing.MCPOpenAPIOperation{}, fail("openapi.spec", fmt.Sprintf("Tool %q parameter %q uses an unsupported serialization method: %v", toolName, p.Name, err))
+		}
+		explodeVal := sm.Explode
+		if !routing.ValidOpenAPIParameterStyle(p.In, sm.Style, &explodeVal) {
+			return routing.MCPOpenAPIOperation{}, fail("openapi.spec", fmt.Sprintf("Tool %q parameter %q uses unsupported %s parameter style %q (explode=%t).", toolName, p.Name, p.In, sm.Style, sm.Explode))
+		}
+		var style string
+		if sm.Style != routing.DefaultOpenAPIParameterStyle(p.In) {
+			style = sm.Style
+		}
+		var explode *bool
+		if sm.Explode != routing.DefaultOpenAPIParameterExplode(sm.Style) {
+			v := sm.Explode
+			explode = &v
 		}
 		for usedPropNames[propName] {
 			propName = p.In + "_" + propName
@@ -550,7 +585,6 @@ func compileSingleOperation(toolName, operationID, method, path, description str
 			}
 		}
 		properties[propName] = propSchema
-		isRequired := p.Required || p.In == "path"
 		if isRequired {
 			required = append(required, propName)
 		}
@@ -559,6 +593,8 @@ func compileSingleOperation(toolName, operationID, method, path, description str
 			Name:         p.Name,
 			In:           p.In,
 			Required:     isRequired,
+			Style:        style,
+			Explode:      explode,
 		})
 	}
 
@@ -678,24 +714,43 @@ func selectRequestMedia(content openapi3.Content) (string, *openapi3.MediaType) 
 	if len(content) == 0 {
 		return "", nil
 	}
-	if m, ok := content["application/json"]; ok && m != nil {
-		return "application/json", m
-	}
 	keys := make([]string, 0, len(content))
-	for k := range content {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	for _, k := range keys {
-		if strings.HasSuffix(strings.ToLower(k), "+json") && content[k] != nil {
-			return k, content[k]
+	for k, m := range content {
+		if m != nil && httpguts.ValidHeaderFieldValue(k) {
+			keys = append(keys, k)
 		}
 	}
-	if m, ok := content["application/x-www-form-urlencoded"]; ok && m != nil {
-		return "application/x-www-form-urlencoded", m
+	slices.Sort(keys)
+
+	match := func(exact string, pred func(mediaType string) bool) (string, *openapi3.MediaType) {
+		if exact != "" {
+			if m, ok := content[exact]; ok && m != nil {
+				return exact, m
+			}
+		}
+		for _, k := range keys {
+			mediaType, _, err := mime.ParseMediaType(k)
+			if err != nil {
+				continue
+			}
+			if pred(mediaType) {
+				return k, content[k]
+			}
+		}
+		return "", nil
 	}
-	if m, ok := content["text/plain"]; ok && m != nil {
-		return "text/plain", m
+
+	if k, m := match("application/json", func(mt string) bool { return mt == "application/json" }); m != nil {
+		return k, m
+	}
+	if k, m := match("", func(mt string) bool { return strings.HasSuffix(mt, "+json") }); m != nil {
+		return k, m
+	}
+	if k, m := match("application/x-www-form-urlencoded", func(mt string) bool { return mt == "application/x-www-form-urlencoded" }); m != nil {
+		return k, m
+	}
+	if k, m := match("text/plain", func(mt string) bool { return mt == "text/plain" }); m != nil {
+		return k, m
 	}
 	return "", nil
 }
@@ -703,6 +758,16 @@ func selectRequestMedia(content openapi3.Content) (string, *openapi3.MediaType) 
 func canFlattenBody(bodySchema map[string]any, usedPropNames map[string]bool) bool {
 	if bodySchema["type"] != "object" {
 		return false
+	}
+	for _, key := range []string{"allOf", "oneOf", "anyOf", "enum", "const"} {
+		if _, exists := bodySchema[key]; exists {
+			return false
+		}
+	}
+	if ap, exists := bodySchema["additionalProperties"]; exists {
+		if allow, isBool := ap.(bool); !isBool || allow {
+			return false
+		}
 	}
 	props, ok := bodySchema["properties"].(map[string]any)
 	if !ok || len(props) == 0 {

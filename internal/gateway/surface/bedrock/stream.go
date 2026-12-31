@@ -126,13 +126,16 @@ func bedrockReadFailure(ctx context.Context) (*fault.Error, string) {
 }
 
 type bedrockStreamState struct {
-	usage              *wire.Usage
-	failure            *fault.Error
-	class              string
-	terminal           bool
-	authoritativeUsage bool
-	initialUsage       bool
-	finalUsage         bool
+	usage                   *wire.Usage
+	failure                 *fault.Error
+	class                   string
+	terminal                bool
+	completed               bool
+	deliveredChunk          bool
+	requireExplicitTerminal bool
+	authoritativeUsage      bool
+	initialUsage            bool
+	finalUsage              bool
 }
 
 func (st *bedrockStreamState) observeUsage(observation protocols.BedrockObservation) bool {
@@ -151,7 +154,7 @@ func (st *bedrockStreamState) observeUsage(observation protocols.BedrockObservat
 	return true
 }
 
-func (s surface) relayStream(ctx context.Context, w http.ResponseWriter, x *kernel.Run, resp *kernel.PinnedResponse) {
+func (s surface) relayStream(ctx context.Context, w http.ResponseWriter, x *kernel.Run, resp *kernel.PinnedResponse, model string) {
 	sw := x.StreamWriter(w)
 	sw.ContentType = resp.Header.Get("Content-Type")
 	opening := sw.Headers.Opening
@@ -166,7 +169,10 @@ func (s surface) relayStream(ctx context.Context, w http.ResponseWriter, x *kern
 	if limit <= 0 {
 		limit = 1 << 20
 	}
-	st := bedrockStreamState{class: kernel.ClassProtocol}
+	st := bedrockStreamState{
+		class:                   kernel.ClassProtocol,
+		requireExplicitTerminal: strings.Contains(model, "anthropic.claude"),
+	}
 	for s.relayStreamFrame(ctx, sw, encoder, x, resp, limit, &st) {
 	}
 	completeUsage := st.terminal && (st.authoritativeUsage || st.initialUsage && st.finalUsage)
@@ -185,6 +191,15 @@ func (s surface) relayStreamFrame(ctx context.Context, sw *fault.StreamWriter, e
 	message, err := awsframe.ReadEvent(resp.Body, limit)
 	if errors.Is(err, io.EOF) {
 		if !st.terminal {
+			if !st.requireExplicitTerminal && st.deliveredChunk {
+				st.terminal = true
+				if !st.completed {
+					resp.Exchange.Complete(kernel.ClassSuccess)
+					resp.Exchange.Delivery(usage.ClientTerminal)
+					st.completed = true
+				}
+				return false
+			}
 			st.failure = fault.ServerError(http.StatusBadGateway, "upstream_error", "The native stream ended without a terminal event.")
 		}
 		return false
@@ -202,6 +217,13 @@ func (s surface) relayStreamFrame(ctx context.Context, sw *fault.StreamWriter, e
 		st.failure = fault.ServerError(http.StatusBadGateway, "upstream_error", "The native stream contained an invalid event.")
 		return false
 	}
+	if observation.Kind == "message_start" || observation.Kind == "message_delta" {
+		st.requireExplicitTerminal = true
+	}
+	// Invocation metrics alone do not terminate a Claude chunk stream.
+	if st.requireExplicitTerminal && observation.Native.Valid() && observation.Kind != "message_stop" {
+		observation.Terminal = false
+	}
 	if !st.observeUsage(observation) {
 		resp.Exchange.InvalidNative()
 		st.failure = fault.ServerError(http.StatusBadGateway, "upstream_error", "The native stream contained invalid usage counts.")
@@ -218,7 +240,7 @@ func (s surface) relayStreamFrame(ctx context.Context, sw *fault.StreamWriter, e
 		st.class = kernel.ClassUpstreamServer
 	}
 	// Observe completion and usage before a downstream write can fail.
-	if observation.Terminal && !observation.Failed {
+	if observation.Terminal && !observation.Failed && !st.completed {
 		resp.Exchange.Complete(kernel.ClassSuccess)
 	}
 	var encoded bytes.Buffer
@@ -238,10 +260,13 @@ func (s surface) relayStreamFrame(ctx context.Context, sw *fault.StreamWriter, e
 	}
 	if observation.Failed {
 		sw.MarkTerminalDelivered()
+	} else if observation.Native.Valid() {
+		st.deliveredChunk = true
 	}
 	x.Delivered(s.kernel.Entry.Now())
 	if st.terminal {
 		resp.Exchange.Delivery(usage.ClientTerminal)
+		st.completed = true
 	} else {
 		resp.Exchange.Delivery(usage.ClientPartial)
 	}

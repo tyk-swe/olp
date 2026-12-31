@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/shopspring/decimal"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -244,6 +246,358 @@ func attemptUsageFactsJoin(includeCacheWrite bool) string {
 		WHERE true`
 }
 
+type batchSender interface {
+	SendBatch(context.Context, *pgx.Batch) pgx.BatchResults
+}
+
+type traceRequestTotals struct {
+	count             int64
+	errors            int64
+	minStart          *time.Time
+	maxEnd            *time.Time
+	inputTokens       int64
+	outputTokens      int64
+	cachedInputTokens int64
+	estimatedCost     *string
+	charge            *string
+	currency          *string
+	unpriced          bool
+}
+
+type traceSpanTotals struct {
+	count        int64
+	errors       int64
+	minNanos     *string
+	maxNanos     *string
+	inputTokens  int64
+	outputTokens int64
+}
+
+const traceURLTemplateQuery = `SELECT replace(NULLIF(value, ''), '{trace_id}', $1) FROM olp.settings WHERE key = 'trace_url_template'`
+
+func buildTraceRequestTotalsQuery(reqFilters RequestFilters) filterQuery {
+	var q filterQuery
+	q.push(`SELECT COUNT(*)::bigint,
+		COALESCE(SUM(CASE WHEN r.status_code >= 400 OR r.error_class IS NOT NULL THEN 1 ELSE 0 END), 0)::bigint,
+		MIN(r.started_at),
+		MAX(COALESCE(r.completed_at, r.started_at + (COALESCE(r.total_latency_ms, 0) * interval '1 millisecond'))),
+		COALESCE(SUM(u.input_tokens), 0)::bigint,
+		COALESCE(SUM(u.output_tokens), 0)::bigint,
+		COALESCE(SUM(u.cached_input_tokens), 0)::bigint,
+		SUM(u.estimated_cost)::text,
+		SUM(u.charge)::text,
+		btrim(MAX(u.currency)),
+		COALESCE(BOOL_OR(u.unpriced), false)` + attemptUsageFactsJoin(false))
+	reqFilters.push(&q)
+	return q
+}
+
+func buildTraceSpanTotalsQuery(traceID []byte, projects ProjectScope, projectID *string, includeTokens bool) filterQuery {
+	var q filterQuery
+	if includeTokens {
+		q.push(`SELECT COUNT(*)::bigint,
+			COALESCE(SUM(CASE WHEN s.status = 2 THEN 1 ELSE 0 END), 0)::bigint,
+			MIN(s.started_nanos)::text,
+			MAX(s.ended_nanos)::text,
+			COALESCE(SUM(CASE WHEN (s.attributes->>'gen_ai.usage.input_tokens') ~ '^[0-9]+$' THEN (s.attributes->>'gen_ai.usage.input_tokens')::bigint ELSE 0 END), 0)::bigint,
+			COALESCE(SUM(CASE WHEN (s.attributes->>'gen_ai.usage.output_tokens') ~ '^[0-9]+$' THEN (s.attributes->>'gen_ai.usage.output_tokens')::bigint ELSE 0 END), 0)::bigint
+			FROM olp.trace_spans s`)
+	} else {
+		q.push(`SELECT COUNT(*)::bigint,
+			COALESCE(SUM(CASE WHEN s.status = 2 THEN 1 ELSE 0 END), 0)::bigint,
+			MIN(s.started_nanos)::text,
+			MAX(s.ended_nanos)::text
+			FROM olp.trace_spans s`)
+	}
+	buildTraceSpanFilter(&q, traceID, projects, projectID)
+	return q
+}
+
+func scanTraceRequestTotals(row pgx.Row) (traceRequestTotals, error) {
+	var t traceRequestTotals
+	if err := row.Scan(
+		&t.count,
+		&t.errors,
+		&t.minStart,
+		&t.maxEnd,
+		&t.inputTokens,
+		&t.outputTokens,
+		&t.cachedInputTokens,
+		&t.estimatedCost,
+		&t.charge,
+		&t.currency,
+		&t.unpriced,
+	); err != nil {
+		return traceRequestTotals{}, fmt.Errorf("read trace request totals: %w", err)
+	}
+	return t, nil
+}
+
+func scanTraceSpanTotals(row pgx.Row, includeTokens bool) (traceSpanTotals, error) {
+	var t traceSpanTotals
+	var err error
+	if includeTokens {
+		err = row.Scan(
+			&t.count,
+			&t.errors,
+			&t.minNanos,
+			&t.maxNanos,
+			&t.inputTokens,
+			&t.outputTokens,
+		)
+	} else {
+		err = row.Scan(
+			&t.count,
+			&t.errors,
+			&t.minNanos,
+			&t.maxNanos,
+		)
+	}
+	if err != nil {
+		return traceSpanTotals{}, fmt.Errorf("read trace span totals: %w", err)
+	}
+	return t, nil
+}
+
+func scanTraceRequests(rows pgx.Rows, limit int) ([]RequestListItem, bool, error) {
+	defer rows.Close()
+	requests := []RequestListItem{}
+	for rows.Next() {
+		var item RequestListItem
+		if err := rows.Scan(item.scanTargets()...); err != nil {
+			return nil, false, fmt.Errorf("read trace requests: %w", err)
+		}
+		item.normalize()
+		requests = append(requests, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, fmt.Errorf("read trace requests: %w", err)
+	}
+	truncated := len(requests) > limit
+	if truncated {
+		requests = requests[:limit]
+	}
+	return requests, truncated, nil
+}
+
+func scanTraceSpans(rows pgx.Rows, limit int) ([]TraceSpanItem, bool, error) {
+	defer rows.Close()
+	spans := []TraceSpanItem{}
+	for rows.Next() {
+		var (
+			span     TraceSpanItem
+			attrsRaw []byte
+		)
+		if err := rows.Scan(
+			&span.ID, &span.ProjectID, &span.APIKeyID,
+			&span.TraceID, &span.SpanID, &span.ParentSpanID,
+			&span.RunID, &span.AttemptID,
+			&span.StartedNanos, &span.EndedNanos,
+			&span.Category, &span.Status, &attrsRaw, &span.ReceivedAt,
+		); err != nil {
+			return nil, false, fmt.Errorf("read trace spans: %w", err)
+		}
+		span.ReceivedAt = span.ReceivedAt.UTC()
+		span.DurationMS = spanDurationMS(span.StartedNanos, span.EndedNanos)
+		if err := span.decodeAttributes(attrsRaw); err != nil {
+			return nil, false, fmt.Errorf("read trace spans: invalid attributes: %w", err)
+		}
+		spans = append(spans, span)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, fmt.Errorf("read trace spans: %w", err)
+	}
+	truncated := len(spans) > limit
+	if truncated {
+		spans = spans[:limit]
+	}
+	return spans, truncated, nil
+}
+
+func formatDecimalPreserveScale(d decimal.Decimal) string {
+	if exp := d.Exponent(); exp < 0 {
+		return d.StringFixed(-exp)
+	}
+	return d.String()
+}
+
+func summarizeTraceRequests(requests []RequestListItem) (traceRequestTotals, error) {
+	var (
+		t            traceRequestTotals
+		costSum      decimal.Decimal
+		hasCost      bool
+		chargeSum    decimal.Decimal
+		hasCharge    bool
+		minStartTime time.Time
+		maxEndTime   time.Time
+		hasTimes     bool
+	)
+	t.count = int64(len(requests))
+	for _, item := range requests {
+		if (item.StatusCode != nil && *item.StatusCode >= 400) || item.ErrorClass != nil {
+			t.errors++
+		}
+		start := item.StartedAt.UTC()
+		var end time.Time
+		if item.CompletedAt != nil {
+			end = item.CompletedAt.UTC()
+		} else {
+			var latencyMS int64
+			if item.TotalLatencyMS != nil {
+				latencyMS = *item.TotalLatencyMS
+			}
+			end = start.Add(time.Duration(latencyMS) * time.Millisecond)
+		}
+		if !hasTimes {
+			minStartTime = start
+			maxEndTime = end
+			hasTimes = true
+		} else {
+			if start.Before(minStartTime) {
+				minStartTime = start
+			}
+			if end.After(maxEndTime) {
+				maxEndTime = end
+			}
+		}
+		if item.InputTokens != nil {
+			t.inputTokens += *item.InputTokens
+		}
+		if item.OutputTokens != nil {
+			t.outputTokens += *item.OutputTokens
+		}
+		if item.CachedInputTokens != nil {
+			t.cachedInputTokens += *item.CachedInputTokens
+		}
+		if item.EstimatedCost != nil {
+			d, err := decimal.NewFromString(*item.EstimatedCost)
+			if err != nil {
+				return traceRequestTotals{}, fmt.Errorf("parse request estimated_cost %q: %w", *item.EstimatedCost, err)
+			}
+			if !hasCost {
+				costSum = d
+				hasCost = true
+			} else {
+				costSum = costSum.Add(d)
+			}
+		}
+		if item.Charge != nil {
+			d, err := decimal.NewFromString(*item.Charge)
+			if err != nil {
+				return traceRequestTotals{}, fmt.Errorf("parse request charge %q: %w", *item.Charge, err)
+			}
+			if !hasCharge {
+				chargeSum = d
+				hasCharge = true
+			} else {
+				chargeSum = chargeSum.Add(d)
+			}
+		}
+		if item.Currency != nil {
+			c := strings.Trim(*item.Currency, " ")
+			if t.currency == nil || c > *t.currency {
+				cc := c
+				t.currency = &cc
+			}
+		}
+		if item.Unpriced != nil && *item.Unpriced {
+			t.unpriced = true
+		}
+	}
+	if hasTimes {
+		t.minStart = &minStartTime
+		t.maxEnd = &maxEndTime
+	}
+	if hasCost {
+		s := formatDecimalPreserveScale(costSum)
+		t.estimatedCost = &s
+	}
+	if hasCharge {
+		s := formatDecimalPreserveScale(chargeSum)
+		t.charge = &s
+	}
+	return t, nil
+}
+
+func isDigitsOnly(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func extractSpanTokenTotal(attrs map[string]any, key string) int64 {
+	raw, ok := attrs[key]
+	if !ok || raw == nil {
+		return 0
+	}
+	var s string
+	switch v := raw.(type) {
+	case json.Number:
+		s = v.String()
+	case string:
+		s = v
+	case int64:
+		if v < 0 {
+			return 0
+		}
+		return v
+	case int:
+		if v < 0 {
+			return 0
+		}
+		return int64(v)
+	default:
+		return 0
+	}
+	if !isDigitsOnly(s) {
+		return 0
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+func summarizeTraceSpans(spans []TraceSpanItem, includeTokens bool) traceSpanTotals {
+	var (
+		t           traceSpanTotals
+		minNanosVal *big.Int
+		maxNanosVal *big.Int
+	)
+	t.count = int64(len(spans))
+	for _, span := range spans {
+		if span.Status == 2 {
+			t.errors++
+		}
+		if v, ok := new(big.Int).SetString(strings.TrimSpace(span.StartedNanos), 10); ok {
+			if minNanosVal == nil || v.Cmp(minNanosVal) < 0 {
+				minNanosVal = v
+				s := span.StartedNanos
+				t.minNanos = &s
+			}
+		}
+		if v, ok := new(big.Int).SetString(strings.TrimSpace(span.EndedNanos), 10); ok {
+			if maxNanosVal == nil || v.Cmp(maxNanosVal) > 0 {
+				maxNanosVal = v
+				s := span.EndedNanos
+				t.maxNanos = &s
+			}
+		}
+		if includeTokens {
+			t.inputTokens += extractSpanTokenTotal(span.Attributes, "gen_ai.usage.input_tokens")
+			t.outputTokens += extractSpanTokenTotal(span.Attributes, "gen_ai.usage.output_tokens")
+		}
+	}
+	return t
+}
+
 // ReadTrace returns correlated gateway requests, ingested OTLP spans, and
 // server-computed totals for one OpenTelemetry trace within the caller's
 // authorized project scope. Returns pgx.ErrNoRows when no authorized requests
@@ -261,123 +615,12 @@ func ReadTrace(ctx context.Context, q database.Queryer, traceID []byte, opts Tra
 		ProjectID: opts.ProjectID,
 	}
 
-	// 1. Aggregate request totals across all matching authorized requests.
-	var reqTotalsQuery filterQuery
-	reqTotalsQuery.push(`SELECT COUNT(*)::bigint,
-		COALESCE(SUM(CASE WHEN r.status_code >= 400 OR r.error_class IS NOT NULL THEN 1 ELSE 0 END), 0)::bigint,
-		MIN(r.started_at),
-		MAX(COALESCE(r.completed_at, r.started_at + (COALESCE(r.total_latency_ms, 0) * interval '1 millisecond'))),
-		COALESCE(SUM(u.input_tokens), 0)::bigint,
-		COALESCE(SUM(u.output_tokens), 0)::bigint,
-		COALESCE(SUM(u.cached_input_tokens), 0)::bigint,
-		SUM(u.estimated_cost)::text,
-		SUM(u.charge)::text,
-		btrim(MAX(u.currency)),
-		COALESCE(BOOL_OR(u.unpriced), false)` + attemptUsageFactsJoin(false))
-	reqFilters.push(&reqTotalsQuery)
-
-	var (
-		totals      TraceTotals
-		reqErrors   int64
-		reqMinStart *time.Time
-		reqMaxEnd   *time.Time
-	)
-	if err := q.QueryRow(ctx, reqTotalsQuery.sql(), reqTotalsQuery.args...).Scan(
-		&totals.RequestCount,
-		&reqErrors,
-		&reqMinStart,
-		&reqMaxEnd,
-		&totals.InputTokens,
-		&totals.OutputTokens,
-		&totals.CachedInputTokens,
-		&totals.EstimatedCost,
-		&totals.Charge,
-		&totals.Currency,
-		&totals.Unpriced,
-	); err != nil {
-		return TraceResponse{}, fmt.Errorf("read trace request totals: %w", err)
-	}
-
-	// 2. Aggregate span totals across all matching authorized spans.
-	var spanTotalsQuery filterQuery
-	spanTotalsQuery.push(`SELECT COUNT(*)::bigint,
-		COALESCE(SUM(CASE WHEN s.status = 2 THEN 1 ELSE 0 END), 0)::bigint,
-		MIN(s.started_nanos)::text,
-		MAX(s.ended_nanos)::text,
-		COALESCE(SUM(CASE WHEN (s.attributes->>'gen_ai.usage.input_tokens') ~ '^[0-9]+$' THEN (s.attributes->>'gen_ai.usage.input_tokens')::bigint ELSE 0 END), 0)::bigint,
-		COALESCE(SUM(CASE WHEN (s.attributes->>'gen_ai.usage.output_tokens') ~ '^[0-9]+$' THEN (s.attributes->>'gen_ai.usage.output_tokens')::bigint ELSE 0 END), 0)::bigint
-		FROM olp.trace_spans s`)
-	buildTraceSpanFilter(&spanTotalsQuery, traceID, opts.Projects, opts.ProjectID)
-
-	var (
-		spanErrors       int64
-		spanMinNanos     *string
-		spanMaxNanos     *string
-		spanInputTokens  int64
-		spanOutputTokens int64
-	)
-	if err := q.QueryRow(ctx, spanTotalsQuery.sql(), spanTotalsQuery.args...).Scan(
-		&totals.SpanCount,
-		&spanErrors,
-		&spanMinNanos,
-		&spanMaxNanos,
-		&spanInputTokens,
-		&spanOutputTokens,
-	); err != nil {
-		return TraceResponse{}, fmt.Errorf("read trace span totals: %w", err)
-	}
-
-	if totals.RequestCount == 0 && totals.SpanCount == 0 {
-		return TraceResponse{}, pgx.ErrNoRows
-	}
-
-	totals.ErrorCount = reqErrors + spanErrors
-	totals.TotalDurationMS = computeWallDurationMS(reqMinStart, reqMaxEnd, spanMinNanos, spanMaxNanos)
-	// When no gateway request token totals exist (OTLP-only trace), fall back to span token attributes.
-	if totals.RequestCount == 0 {
-		totals.InputTokens = spanInputTokens
-		totals.OutputTokens = spanOutputTokens
-	}
-
-	// 3. Read external trace_url template if configured.
-	var traceURL *string
-	if err := q.QueryRow(ctx,
-		`SELECT replace(NULLIF(value, ''), '{trace_id}', $1) FROM olp.settings WHERE key = 'trace_url_template'`,
-		traceHex,
-	).Scan(&traceURL); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return TraceResponse{}, fmt.Errorf("read trace url template: %w", err)
-	}
-
-	// 4. Read bounded correlated gateway requests in chronological order.
+	// 1. Build bounded correlated gateway requests and OTLP spans queries.
 	var reqListQuery filterQuery
 	reqListQuery.push(requestListColumns + " WHERE true")
 	reqFilters.push(&reqListQuery)
 	reqListQuery.push(" ORDER BY r.started_at ASC, r.id ASC LIMIT " + reqListQuery.bind(int64(reqLimit)+1))
 
-	reqRows, err := q.Query(ctx, reqListQuery.sql(), reqListQuery.args...)
-	if err != nil {
-		return TraceResponse{}, fmt.Errorf("read trace requests: %w", err)
-	}
-	defer reqRows.Close()
-
-	requests := []RequestListItem{}
-	for reqRows.Next() {
-		var item RequestListItem
-		if err = reqRows.Scan(item.scanTargets()...); err != nil {
-			return TraceResponse{}, fmt.Errorf("read trace requests: %w", err)
-		}
-		item.normalize()
-		requests = append(requests, item)
-	}
-	if err = reqRows.Err(); err != nil {
-		return TraceResponse{}, fmt.Errorf("read trace requests: %w", err)
-	}
-	requestsTruncated := len(requests) > reqLimit
-	if requestsTruncated {
-		requests = requests[:reqLimit]
-	}
-
-	// 5. Read bounded OTLP spans in chronological order using trace_spans_trace_id_started_nanos_idx.
 	var spanListQuery filterQuery
 	spanListQuery.push(`SELECT s.id::text, s.project_id::text, s.api_key_id::text,
 		encode(s.trace_id, 'hex'), encode(s.span_id, 'hex'), encode(s.parent_span_id, 'hex'),
@@ -388,40 +631,163 @@ func ReadTrace(ctx context.Context, q database.Queryer, traceID []byte, opts Tra
 	buildTraceSpanFilter(&spanListQuery, traceID, opts.Projects, opts.ProjectID)
 	spanListQuery.push(" ORDER BY s.started_nanos ASC, s.id ASC LIMIT " + spanListQuery.bind(int64(spanLimit)+1))
 
-	spanRows, err := q.Query(ctx, spanListQuery.sql(), spanListQuery.args...)
-	if err != nil {
-		return TraceResponse{}, fmt.Errorf("read trace spans: %w", err)
-	}
-	defer spanRows.Close()
+	var (
+		requests          []RequestListItem
+		requestsTruncated bool
+		spans             []TraceSpanItem
+		spansTruncated    bool
+		traceURL          *string
+	)
 
-	spans := []TraceSpanItem{}
-	for spanRows.Next() {
-		var (
-			span     TraceSpanItem
-			attrsRaw []byte
-		)
-		if err = spanRows.Scan(
-			&span.ID, &span.ProjectID, &span.APIKeyID,
-			&span.TraceID, &span.SpanID, &span.ParentSpanID,
-			&span.RunID, &span.AttemptID,
-			&span.StartedNanos, &span.EndedNanos,
-			&span.Category, &span.Status, &attrsRaw, &span.ReceivedAt,
-		); err != nil {
+	sender, canBatch := q.(batchSender)
+	if canBatch {
+		var batch pgx.Batch
+		batch.Queue(reqListQuery.sql(), reqListQuery.args...)
+		batch.Queue(spanListQuery.sql(), spanListQuery.args...)
+		batch.Queue(traceURLTemplateQuery, traceHex)
+
+		br := sender.SendBatch(ctx, &batch)
+		defer func() { _ = br.Close() }()
+
+		reqRows, err := br.Query()
+		if err != nil {
+			return TraceResponse{}, fmt.Errorf("read trace requests: %w", err)
+		}
+		requests, requestsTruncated, err = scanTraceRequests(reqRows, reqLimit)
+		if err != nil {
+			return TraceResponse{}, err
+		}
+
+		spanRows, err := br.Query()
+		if err != nil {
 			return TraceResponse{}, fmt.Errorf("read trace spans: %w", err)
 		}
-		span.ReceivedAt = span.ReceivedAt.UTC()
-		span.DurationMS = spanDurationMS(span.StartedNanos, span.EndedNanos)
-		if err = span.decodeAttributes(attrsRaw); err != nil {
-			return TraceResponse{}, fmt.Errorf("read trace spans: invalid attributes: %w", err)
+		spans, spansTruncated, err = scanTraceSpans(spanRows, spanLimit)
+		if err != nil {
+			return TraceResponse{}, err
 		}
-		spans = append(spans, span)
+
+		if err = br.QueryRow().Scan(&traceURL); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return TraceResponse{}, fmt.Errorf("read trace url template: %w", err)
+		}
+		if err = br.Close(); err != nil {
+			return TraceResponse{}, fmt.Errorf("read trace batch: %w", err)
+		}
+	} else {
+		reqRows, err := q.Query(ctx, reqListQuery.sql(), reqListQuery.args...)
+		if err != nil {
+			return TraceResponse{}, fmt.Errorf("read trace requests: %w", err)
+		}
+		requests, requestsTruncated, err = scanTraceRequests(reqRows, reqLimit)
+		if err != nil {
+			return TraceResponse{}, err
+		}
+
+		spanRows, err := q.Query(ctx, spanListQuery.sql(), spanListQuery.args...)
+		if err != nil {
+			return TraceResponse{}, fmt.Errorf("read trace spans: %w", err)
+		}
+		spans, spansTruncated, err = scanTraceSpans(spanRows, spanLimit)
+		if err != nil {
+			return TraceResponse{}, err
+		}
+
+		if len(requests) == 0 && len(spans) == 0 {
+			return TraceResponse{}, pgx.ErrNoRows
+		}
+
+		if err = q.QueryRow(ctx, traceURLTemplateQuery, traceHex).Scan(&traceURL); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return TraceResponse{}, fmt.Errorf("read trace url template: %w", err)
+		}
 	}
-	if err = spanRows.Err(); err != nil {
-		return TraceResponse{}, fmt.Errorf("read trace spans: %w", err)
+
+	if len(requests) == 0 && len(spans) == 0 {
+		return TraceResponse{}, pgx.ErrNoRows
 	}
-	spansTruncated := len(spans) > spanLimit
-	if spansTruncated {
-		spans = spans[:spanLimit]
+
+	// 2. Derive totals in memory for non-truncated sides; run fallback aggregate
+	// queries only for truncated sides.
+	includeSpanTokens := len(requests) == 0
+	var (
+		reqTotals  traceRequestTotals
+		spanTotals traceSpanTotals
+		err        error
+	)
+
+	if requestsTruncated && spansTruncated {
+		reqTotalsQuery := buildTraceRequestTotalsQuery(reqFilters)
+		spanTotalsQuery := buildTraceSpanTotalsQuery(traceID, opts.Projects, opts.ProjectID, includeSpanTokens)
+		if canBatch {
+			var batch pgx.Batch
+			batch.Queue(reqTotalsQuery.sql(), reqTotalsQuery.args...)
+			batch.Queue(spanTotalsQuery.sql(), spanTotalsQuery.args...)
+
+			br := sender.SendBatch(ctx, &batch)
+			defer func() { _ = br.Close() }()
+
+			reqTotals, err = scanTraceRequestTotals(br.QueryRow())
+			if err != nil {
+				return TraceResponse{}, err
+			}
+			spanTotals, err = scanTraceSpanTotals(br.QueryRow(), includeSpanTokens)
+			if err != nil {
+				return TraceResponse{}, err
+			}
+			if err = br.Close(); err != nil {
+				return TraceResponse{}, fmt.Errorf("read trace totals batch: %w", err)
+			}
+		} else {
+			reqTotals, err = scanTraceRequestTotals(q.QueryRow(ctx, reqTotalsQuery.sql(), reqTotalsQuery.args...))
+			if err != nil {
+				return TraceResponse{}, err
+			}
+			spanTotals, err = scanTraceSpanTotals(q.QueryRow(ctx, spanTotalsQuery.sql(), spanTotalsQuery.args...), includeSpanTokens)
+			if err != nil {
+				return TraceResponse{}, err
+			}
+		}
+	} else {
+		if requestsTruncated {
+			reqTotalsQuery := buildTraceRequestTotalsQuery(reqFilters)
+			reqTotals, err = scanTraceRequestTotals(q.QueryRow(ctx, reqTotalsQuery.sql(), reqTotalsQuery.args...))
+			if err != nil {
+				return TraceResponse{}, err
+			}
+		} else {
+			reqTotals, err = summarizeTraceRequests(requests)
+			if err != nil {
+				return TraceResponse{}, fmt.Errorf("summarize trace requests: %w", err)
+			}
+		}
+
+		if spansTruncated {
+			spanTotalsQuery := buildTraceSpanTotalsQuery(traceID, opts.Projects, opts.ProjectID, includeSpanTokens)
+			spanTotals, err = scanTraceSpanTotals(q.QueryRow(ctx, spanTotalsQuery.sql(), spanTotalsQuery.args...), includeSpanTokens)
+			if err != nil {
+				return TraceResponse{}, err
+			}
+		} else {
+			spanTotals = summarizeTraceSpans(spans, includeSpanTokens)
+		}
+	}
+
+	totals := TraceTotals{
+		RequestCount:      reqTotals.count,
+		SpanCount:         spanTotals.count,
+		ErrorCount:        reqTotals.errors + spanTotals.errors,
+		TotalDurationMS:   computeWallDurationMS(reqTotals.minStart, reqTotals.maxEnd, spanTotals.minNanos, spanTotals.maxNanos),
+		InputTokens:       reqTotals.inputTokens,
+		OutputTokens:      reqTotals.outputTokens,
+		CachedInputTokens: reqTotals.cachedInputTokens,
+		EstimatedCost:     reqTotals.estimatedCost,
+		Charge:            reqTotals.charge,
+		Currency:          reqTotals.currency,
+		Unpriced:          reqTotals.unpriced,
+	}
+	// When no gateway request token totals exist (OTLP-only trace), fall back to span token attributes.
+	if totals.RequestCount == 0 {
+		totals.InputTokens = spanTotals.inputTokens
+		totals.OutputTokens = spanTotals.outputTokens
 	}
 
 	return TraceResponse{

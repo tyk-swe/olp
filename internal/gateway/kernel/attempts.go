@@ -323,7 +323,7 @@ func (r routeRun[Result]) failed(provider *routing.Provider, slot routing.Slot, 
 		if failure.class != classPolicy {
 			s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.Plan.Leg.grantGeneration, failure.healthFailure(callerCredential))
 		}
-		out := AttemptOutcome[Result]{Err: failure.Fault(), Committed: failure.committed, Cancelled: failure.class == ClassCancelled}
+		out := AttemptOutcome[Result]{Err: failure.FaultForSurface(x.Identity.clientSurface()), Committed: failure.committed, Cancelled: failure.class == ClassCancelled}
 		if failure.class == classContentFilter && !failure.committed {
 			// A content filter refuses the request on every target of the
 			// route; only a fallback route can serve it.
@@ -360,7 +360,7 @@ func (r routeRun[Result]) exhausted(seen routeEvidence) (AttemptOutcome[Result],
 	}
 	switch {
 	case seen.last != nil:
-		return AttemptOutcome[Result]{Err: seen.last.Fault()}, trigger
+		return AttemptOutcome[Result]{Err: seen.last.FaultForSurface(r.call.Identity.clientSurface())}, trigger
 	case seen.unmeterable:
 		// Every eligible target had a quota that could not be consulted.
 		return AttemptOutcome[Result]{Err: quota.LimitsUnavailable()}, trigger

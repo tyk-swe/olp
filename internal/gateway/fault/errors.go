@@ -14,6 +14,10 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/staging"
 )
 
+// StatusOverloaded is the HTTP status code Anthropic uses for transient
+// upstream overload (overloaded_error).
+const StatusOverloaded = 529
+
 // Error is an OpenAI-shaped error returned to inference clients.
 type Error struct {
 	Status     int
@@ -46,6 +50,19 @@ func (e *Error) body() []byte {
 	return data
 }
 
+// SurfaceStatus returns the HTTP status code emitted for this error on the
+// given client surface. Upstream overload status 529 is preserved on the
+// Anthropic surface and projected to HTTP 503 on all other surfaces.
+func (e *Error) SurfaceStatus(surface string) int {
+	if e == nil {
+		return 0
+	}
+	if e.Status == StatusOverloaded && surface != "anthropic" {
+		return http.StatusServiceUnavailable
+	}
+	return e.Status
+}
+
 func WriteError(w http.ResponseWriter, e *Error) { WriteSurfaceError(w, e, "openai") }
 func WriteSurfaceError(w http.ResponseWriter, e *Error, surface string) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(ResponseWriteTimeout))
@@ -60,7 +77,7 @@ func WriteSurfaceError(w http.ResponseWriter, e *Error, surface string) {
 		h.Set("X-Amzn-Errortype", bedrockErrorType(e))
 	}
 	setRateLimitHeaders(h, surface, e.Rate)
-	w.WriteHeader(e.Status)
+	w.WriteHeader(e.SurfaceStatus(surface))
 	_, _ = w.Write(e.SurfaceBody(surface))
 }
 
@@ -151,15 +168,16 @@ func (e *Error) SurfaceBody(surface string) []byte {
 			kind = "rate_limit_error"
 		case 500, 502, 504:
 			kind = "api_error"
-		case 503:
+		case 503, StatusOverloaded:
 			kind = "overloaded_error"
 		}
 		b, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]any{"type": kind, "message": e.Message, "code": e.Code, "param": e.Param}})
 		return b
 	}
 	if surface == "gemini" {
+		httpStatus := e.SurfaceStatus(surface)
 		status := "INTERNAL"
-		switch e.Status {
+		switch httpStatus {
 		case 400, 413, 415, 422:
 			status = "INVALID_ARGUMENT"
 		case 401:
@@ -185,7 +203,7 @@ func (e *Error) SurfaceBody(surface string) []byte {
 		if e.Param != nil && *e.Param != "" {
 			detail["metadata"] = map[string]string{"field": *e.Param}
 		}
-		b, _ := json.Marshal(map[string]any{"error": map[string]any{"code": e.Status, "message": e.Message, "status": status, "details": []any{detail}}})
+		b, _ := json.Marshal(map[string]any{"error": map[string]any{"code": httpStatus, "message": e.Message, "status": status, "details": []any{detail}}})
 		return b
 	}
 	if surface == "bedrock" {
@@ -278,6 +296,7 @@ var bedrockExceptionByCode = map[string]string{
 	"upstream_rate_limit":            "ThrottlingException",
 	"request_admission_overloaded":   "ServiceUnavailableException",
 	"supply_budget_exhausted":        "ServiceUnavailableException",
+	"upstream_overloaded":            "ServiceUnavailableException",
 	"upstream_unavailable":           "ServiceUnavailableException",
 	"media_admission_overloaded":     "ServiceUnavailableException",
 	"media_spool_unavailable":        "ServiceUnavailableException",
@@ -302,20 +321,25 @@ var bedrockExceptionByCode = map[string]string{
 	"modelTimeoutException":          "ModelTimeoutException",
 }
 
-// isCanonicalBedrockException reports whether code is already an AWS Smithy
+// IsCanonicalBedrockException reports whether code is already an AWS Smithy
 // PascalCase exception name (such as ValidationException or ThrottlingException)
 // rather than an internal snake_case gateway fault code.
-func isCanonicalBedrockException(code string) bool {
+func IsCanonicalBedrockException(code string) bool {
 	if code == "" || code[0] < 'A' || code[0] > 'Z' {
 		return false
 	}
+	hasLower := false
 	for i := 1; i < len(code); i++ {
 		c := code[i]
-		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+		switch {
+		case c >= 'a' && c <= 'z':
+			hasLower = true
+		case (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'):
+		default:
 			return false
 		}
 	}
-	return true
+	return hasLower
 }
 
 // bedrockErrorType maps internal gateway faults to canonical AWS Smithy
@@ -325,7 +349,7 @@ func bedrockErrorType(e *Error) string {
 	if e == nil {
 		return "InternalServerException"
 	}
-	if isCanonicalBedrockException(e.Code) {
+	if IsCanonicalBedrockException(e.Code) {
 		return e.Code
 	}
 	if mapped, ok := bedrockExceptionByCode[e.Code]; ok {
@@ -342,7 +366,7 @@ func bedrockErrorType(e *Error) string {
 		return "ConflictException"
 	case http.StatusTooManyRequests:
 		return "ThrottlingException"
-	case http.StatusServiceUnavailable:
+	case http.StatusServiceUnavailable, StatusOverloaded:
 		return "ServiceUnavailableException"
 	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
 		return "ModelTimeoutException"

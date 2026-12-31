@@ -75,22 +75,10 @@ func WritePolicies(ctx context.Context, tx pgx.Tx, id string, desired Policies) 
 	if err != nil {
 		return "", err
 	}
-	if desired.Budget.Limited() {
-		if err := ledger.EnsureAggregateBudget(ctx, tx, "project", id); err != nil {
-			return "", err
-		}
-	}
-	projAccountID := limits.AggregateBudgetID("project", id)
 	hadProjTotal := current.Budget != nil && current.Budget.TotalCostLimit != nil
 	hasProjTotal := desired.Budget != nil && desired.Budget.TotalCostLimit != nil
-	if !hadProjTotal && hasProjTotal {
-		if err := ledger.AnchorAggregateTotal(ctx, tx, projAccountID, true); err != nil {
-			return "", err
-		}
-	} else if hadProjTotal && !hasProjTotal {
-		if err := ledger.AnchorAggregateTotal(ctx, tx, projAccountID, false); err != nil {
-			return "", err
-		}
+	if err := ledger.SyncAggregateBudgetAccount(ctx, tx, "project", id, desired.Budget.Limited(), hadProjTotal, hasProjTotal); err != nil {
+		return "", err
 	}
 	if err := ensureAttributionBudgetAccounts(ctx, tx, id, current.AttributionBudgets, desired.AttributionBudgets); err != nil {
 		return "", err
@@ -199,24 +187,16 @@ func ensureAttributionBudgetAccounts(ctx context.Context, tx pgx.Tx, project str
 			}
 			prev := current[key][value]
 			accountID := limits.AttributionBudgetID(project, key, value)
-			if prev.TotalCostLimit == nil && policy.TotalCostLimit != nil {
-				if err := ledger.AnchorAggregateTotal(ctx, tx, accountID, true); err != nil {
-					return err
-				}
-			} else if prev.TotalCostLimit != nil && policy.TotalCostLimit == nil {
-				if err := ledger.AnchorAggregateTotal(ctx, tx, accountID, false); err != nil {
-					return err
-				}
+			if err := ledger.SyncAggregateTotalAnchor(ctx, tx, accountID, prev.TotalCostLimit != nil, policy.TotalCostLimit != nil); err != nil {
+				return err
 			}
 		}
 	}
 	for key, values := range current {
 		for value, prev := range values {
-			if prev.TotalCostLimit != nil {
-				if _, ok := desired[key][value]; !ok {
-					if err := ledger.AnchorAggregateTotal(ctx, tx, limits.AttributionBudgetID(project, key, value), false); err != nil {
-						return err
-					}
+			if _, ok := desired[key][value]; !ok {
+				if err := ledger.SyncAggregateTotalAnchor(ctx, tx, limits.AttributionBudgetID(project, key, value), prev.TotalCostLimit != nil, false); err != nil {
+					return err
 				}
 			}
 		}

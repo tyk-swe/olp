@@ -32,7 +32,7 @@ type Authorizer interface {
 }
 
 type Ledger interface {
-	AuthorizeResearch(context.Context, code.Route, string, string) (authority.Authority, code.Account, error)
+	AuthorizeResearch(context.Context, code.Route, string, string, string) (authority.Authority, code.Account, error)
 	ResearchSession(context.Context, string, code.ResearchSessionBinding) (string, error)
 	CreateResearchSession(context.Context, code.ResearchSessionBinding, string) (string, error)
 	DeleteResearchSession(context.Context, string, string) error
