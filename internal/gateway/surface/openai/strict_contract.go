@@ -1,8 +1,6 @@
 package openai
 
 import (
-	"bufio"
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -11,10 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/ingress"
-	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -117,37 +112,6 @@ func (v *strictBatchValidator) Result() (string, int, error) {
 		return "", 0, resources.ErrContract
 	}
 	return v.endpoint, len(v.seen), nil
-}
-
-func (s surface) validateBatchInput(part *staging.Part, model string, provider *routing.Provider, route *routing.Route) (string, int, error) {
-	opened, err := s.openSpool(part.Handle)
-	if err != nil {
-		return "", 0, err
-	}
-	defer func() { _ = opened.File.Close() }()
-	scanner := bufio.NewScanner(opened.File)
-	scanner.Buffer(make([]byte, 64<<10), batches.MaxLineBytes+2)
-	validator := newStrictBatchValidator(model, provider, route)
-	for scanner.Scan() {
-		if len(scanner.Bytes()) > batches.MaxLineBytes {
-			return "", 0, resources.ErrContract
-		}
-		line := bytes.TrimSpace(scanner.Bytes())
-		if len(line) == 0 {
-			continue
-		}
-		doc, err := ingress.ParseObjectRequest(line, oif.Limits{MaxBytes: batches.MaxLineBytes})
-		if err != nil {
-			return "", 0, resources.ErrContract
-		}
-		if err := validator.Add(doc); err != nil {
-			return "", 0, err
-		}
-	}
-	if scanner.Err() != nil || opened.Artifact.ContentLength != part.Size || opened.Artifact.Digest != part.Digest {
-		return "", 0, resources.ErrContract
-	}
-	return validator.Result()
 }
 
 func strictResult(body []byte, expectedID string) (oif.Document, string, error) {

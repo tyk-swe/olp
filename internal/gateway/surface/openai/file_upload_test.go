@@ -192,8 +192,9 @@ func newBatchUploadHarnessWithSlot(t testing.TB, fidelity string, guardrailActio
 			Retained: server.Retained,
 			Log:      log,
 		}, spool, nil),
-		spool:     spool,
-		contracts: resources.NewContractStore(nil, "test-install", &secrets.KeyRing{}),
+		spool:      spool,
+		contracts:  resources.NewContractStore(nil, "test-install", &secrets.KeyRing{}),
+		lineDigest: func(id string) ([]byte, bool) { return []byte(id), true },
 	}
 
 	auth := keyauthority.Authority{
@@ -284,18 +285,15 @@ func TestStrictBatchUploadGuardrailsReconcilesSourceAndAsset(t *testing.T) {
 
 	cases := []struct {
 		name            string
-		snapshotMode    string
 		guardrailAction guardrail.Action
 		headerAction    batch.GuardrailAction
 		wantDropped     int64
-		wantRedacted    int64
 		wantItems       int
 		wantContains    []string
 		wantAbsent      []string
 	}{
 		{
 			name:            "drop_line",
-			snapshotMode:    routing.FidelityStrict,
 			guardrailAction: guardrail.Annotate,
 			headerAction:    batch.GuardrailActionDropLine,
 			wantDropped:     1,
@@ -303,22 +301,12 @@ func TestStrictBatchUploadGuardrailsReconcilesSourceAndAsset(t *testing.T) {
 			wantContains:    []string{"req-1"},
 			wantAbsent:      []string{"req-2", "secret"},
 		},
-		{
-			name:            "redact_line",
-			snapshotMode:    routing.FidelityTransformed,
-			guardrailAction: guardrail.Redact,
-			headerAction:    batch.GuardrailActionRedactLine,
-			wantRedacted:    1,
-			wantItems:       2,
-			wantContains:    []string{"req-1", "req-2"},
-			wantAbsent:      []string{"secret"},
-		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h := newBatchUploadHarness(t, tc.snapshotMode, tc.guardrailAction)
+			h := newBatchUploadHarness(t, routing.FidelityStrict, tc.guardrailAction)
 			form, fields := stageBatchForm(t, h.spool, input)
 			original := fields.file
 
@@ -328,30 +316,31 @@ func TestStrictBatchUploadGuardrailsReconcilesSourceAndAsset(t *testing.T) {
 
 			x := h.entry.SessionCall(httptest.NewRecorder(), req, wire.File, "unary")
 			h.entry.BindAuthority(x, h.auth)
-			strictRoute := h.route
-			strictRoute.Fidelity = routing.RouteFidelity{Mode: routing.FidelityStrict}
-			x.Plan.Leg.BindRoute(&strictRoute, "")
+			route := h.route
+			x.Plan.Leg.BindRoute(&route, "")
 
-			preScanSource, e := readStrictUploadSource(x, req, form, fields)
-			if e != nil {
-				t.Fatalf("initial readStrictUploadSource failed: %+v", e)
-			}
 			form.Disarm()
 			defer h.surface.unstage(original, "original cleanup failed")
 
-			updatedFields, updatedSource, summary, e := h.surface.applyBatchUploadGuardrails(
-				t.Context(), req, x, h.auth, &strictRoute, form, fields, preScanSource,
-			)
+			engine := x.Snapshot().GuardrailEngine(route.Slug, h.auth.ID)
+			prepared, e := h.surface.prepareBatchUpload(t.Context(), x, &route, h.pin, connectors.BatchOpenAI, fields, engine, tc.headerAction)
 			if e != nil {
-				t.Fatalf("applyBatchUploadGuardrails failed: %+v", e)
+				t.Fatalf("prepareBatchUpload failed: %+v", e)
 			}
-			if updatedFields.file == original {
+			if prepared.sending.file == original {
 				t.Fatal("expected guardrail scan to produce a rewritten spool part")
 			}
+			updatedFields := fields
+			updatedFields.file = prepared.sending.file
 			defer h.surface.unstage(updatedFields.file, "scanned cleanup failed")
+			updatedSource, e := readStrictUploadSource(x, req, form, updatedFields)
+			if e != nil {
+				t.Fatalf("readStrictUploadSource failed: %+v", e)
+			}
 
-			if summary == nil || summary.DroppedLines != tc.wantDropped || summary.RedactedLines != tc.wantRedacted {
-				t.Fatalf("summary = %+v, want dropped=%d redacted=%d", summary, tc.wantDropped, tc.wantRedacted)
+			summary := prepared.guardrailSummary
+			if summary == nil || summary.DroppedLines != tc.wantDropped {
+				t.Fatalf("summary = %+v, want dropped=%d", summary, tc.wantDropped)
 			}
 
 			opened, err := h.spool.Open(updatedFields.file.Handle)
@@ -381,7 +370,7 @@ func TestStrictBatchUploadGuardrailsReconcilesSourceAndAsset(t *testing.T) {
 				surface:          h.surface,
 				x:                x,
 				authority:        h.auth,
-				route:            &strictRoute,
+				route:            &route,
 				pin:              h.pin,
 				fields:           updatedFields,
 				source:           updatedSource,
@@ -481,28 +470,23 @@ func TestBatchUploadEmptyInputWithZeroDroppedLinesBypassesGuardrailBlock(t *test
 	t.Parallel()
 
 	h := newBatchUploadHarness(t, routing.FidelityStrict, guardrail.Annotate)
-	_, fields := stageBatchForm(t, h.spool, "")
+	form, fields := stageBatchForm(t, h.spool, "")
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
 	req.Header.Set(kernel.StateRouteHeader, h.route.Slug)
 	req.Header.Set(batch.HeaderBatchGuardrailAction, string(batch.GuardrailActionDropLine))
+	rec := httptest.NewRecorder()
 
-	x := h.entry.SessionCall(httptest.NewRecorder(), req, wire.File, "unary")
+	x := h.entry.SessionCall(rec, req, wire.File, "unary")
 	h.entry.BindAuthority(x, h.auth)
 	route := h.route
 	x.Plan.Leg.BindRoute(&route, "")
 
-	scanned, summary, e := h.surface.scanBatchUploadGuardrails(t.Context(), req, x, h.auth, &route, fields.file)
-	if e != nil {
-		t.Fatalf("scanBatchUploadGuardrails returned error for empty input: %+v", e)
+	h.surface.uploadBatchFile(rec, req, x, h.auth, &route, form, fields)
+
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"target_capability"`) {
+		t.Fatalf("status = %d, want an unqualified batch refusal; body = %s", rec.Code, rec.Body.String())
 	}
-	if scanned != fields.file {
-		t.Fatal("expected original file part to be returned when zero lines were dropped")
-	}
-	if summary == nil || summary.ScannedLines != 0 || summary.DroppedLines != 0 {
-		t.Fatalf("unexpected summary: %+v", summary)
-	}
-	h.surface.unstage(fields.file, "cleanup failed")
 	if remaining := countSpoolFiles(t, h.spoolDir); remaining != 0 {
 		t.Errorf("remaining spool files = %d, want 0", remaining)
 	}
@@ -622,13 +606,19 @@ func TestBatchUploadGuardrailPolicyFloorEnforcement(t *testing.T) {
 			route := h.route
 			x.Plan.Leg.BindRoute(&route, "")
 
-			scanned, summary, e := h.surface.scanBatchUploadGuardrails(t.Context(), req, x, h.auth, &route, fields.file)
+			engine := x.Snapshot().GuardrailEngine(route.Slug, h.auth.ID)
+			action, e := resolveBatchGuardrailAction(req, engine, guardrail.Input)
 			if e != nil {
-				t.Fatalf("header=%q scanBatchUploadGuardrails failed: %+v", hdr, e)
+				t.Fatalf("header=%q resolveBatchGuardrailAction failed: %+v", hdr, e)
 			}
-			if scanned != fields.file {
+			prepared, e := h.surface.prepareBatchUpload(t.Context(), x, &route, h.pin, connectors.BatchOpenAI, fields, engine, action)
+			if e != nil {
+				t.Fatalf("header=%q prepareBatchUpload failed: %+v", hdr, e)
+			}
+			if prepared.sending.file != fields.file {
 				t.Fatalf("header=%q expected original file part to be preserved", hdr)
 			}
+			summary := prepared.guardrailSummary
 			if summary == nil || summary.Action != hdr || summary.FlaggedLines != 1 {
 				t.Fatalf("header=%q unexpected summary: %+v", hdr, summary)
 			}
@@ -727,7 +717,7 @@ func TestGuardedBatchUploadSingleSpoolOpenAndSingleParse(t *testing.T) {
 			wantLineCount:     2,
 		},
 		{
-			name:              "managed Mistral opens once and parses once per line",
+			name:              "managed Mistral omits leading blank lines",
 			fidelity:          routing.FidelityTransformed,
 			guardrailAction:   guardrail.Redact,
 			headerAction:      batch.GuardrailActionRedactLine,
@@ -735,7 +725,7 @@ func TestGuardedBatchUploadSingleSpoolOpenAndSingleParse(t *testing.T) {
 			vendorID:          "mistral",
 			model:             "mistral-small-latest",
 			adapter:           connectors.BatchMistral,
-			input:             strings.ReplaceAll(cleanOpenAI, "gpt-4o", "mistral-small-latest"),
+			input:             "\n \r\n" + strings.ReplaceAll(cleanOpenAI, "gpt-4o", "mistral-small-latest"),
 			wantNewSpoolFiles: 1,
 			wantLineCount:     2,
 		},
@@ -795,7 +785,6 @@ func TestGuardedBatchUploadSingleSpoolOpenAndSingleParse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := newBatchUploadHarness(t, tc.fidelity, tc.guardrailAction)
-			h.surface.lineDigest = func(id string) ([]byte, bool) { return []byte(id), true }
 
 			var spoolOpens atomic.Int32
 			var lineParses atomic.Int32
@@ -854,6 +843,17 @@ func TestGuardedBatchUploadSingleSpoolOpenAndSingleParse(t *testing.T) {
 			newFiles := countSpoolFiles(t, h.spoolDir) - beforeFiles
 			if newFiles != tc.wantNewSpoolFiles {
 				t.Errorf("new spool files = %d, want %d", newFiles, tc.wantNewSpoolFiles)
+			}
+			if tc.adapter.Managed() {
+				opened, err := h.spool.Open(prepared.sending.file.Handle)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = opened.File.Close() }()
+				out, err := io.ReadAll(opened.File)
+				if err != nil || !strings.HasPrefix(string(out), "{") {
+					t.Errorf("translated file = %q, error %v; want it to start with a request", out, err)
+				}
 			}
 			if tc.wantNewSpoolFiles == 0 && prepared.sending.file != original {
 				t.Errorf("expected original spool part to be reused")
@@ -936,7 +936,6 @@ func TestBatchUploadErrorPathsReleaseHoldAndCleanSpool(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := newBatchUploadHarnessWithSlot(t, tc.fidelity, tc.guardrailAction, !tc.disableSlots, nil)
-			h.surface.lineDigest = func(id string) ([]byte, bool) { return []byte(id), true }
 			var holdReleases atomic.Int32
 			h.surface.onHoldRelease = func() {
 				holdReleases.Add(1)

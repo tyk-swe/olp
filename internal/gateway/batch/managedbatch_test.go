@@ -1,6 +1,7 @@
 package batch
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
@@ -49,6 +50,46 @@ func testTarget(adapter connectors.BatchAdapter) LineTarget {
 	}
 }
 
+// translateLines drives LineTranslator over a whole JSONL stream.
+func translateLines(writer *io.PipeWriter, input io.Reader, digest func(string) ([]byte, bool), target LineTarget) (Manifest, error) {
+	fail := func(err error) (Manifest, error) {
+		_ = writer.CloseWithError(err)
+		return Manifest{}, err
+	}
+	defer func() { _ = writer.Close() }()
+	scanner := bufio.NewScanner(input)
+	scanner.Buffer(make([]byte, 64*1024), LineLimit+2)
+	translator := NewLineTranslator(digest, target)
+	for lineNumber := 1; scanner.Scan(); lineNumber++ {
+		if len(scanner.Bytes()) > LineLimit {
+			return fail(BatchLineBoundsError(lineNumber))
+		}
+		raw := bytes.TrimSpace(scanner.Bytes())
+		if len(raw) == 0 {
+			continue
+		}
+		document, err := oif.ParseJSON(raw, oif.Limits{AllowDuplicateKeys: true, MaxBytes: LineLimit})
+		if err != nil || document.Root().Kind() != oif.Object {
+			return fail(BatchLineNotObjectError(lineNumber))
+		}
+		encoded, _, err := translator.TranslateDocument(document, lineNumber)
+		if err != nil {
+			return fail(err)
+		}
+		if _, err := writer.Write(append(encoded, '\n')); err != nil {
+			return fail(err)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return fail(BatchLineBoundsError(translator.count + 1))
+	}
+	manifest, err := translator.Manifest()
+	if err != nil {
+		return fail(err)
+	}
+	return manifest, nil
+}
+
 func translateBatch(t *testing.T, input string, target LineTarget) (Manifest, []byte, error) {
 	t.Helper()
 	reader, writer := io.Pipe()
@@ -61,7 +102,7 @@ func translateBatch(t *testing.T, input string, target LineTarget) (Manifest, []
 		output, err := io.ReadAll(reader)
 		done <- result{output, err}
 	}()
-	manifest, err := TranslateLines(writer, strings.NewReader(input), testDigest, target)
+	manifest, err := translateLines(writer, strings.NewReader(input), testDigest, target)
 	read := <-done
 	if err == nil && read.err != nil {
 		t.Fatal(read.err)
@@ -590,7 +631,7 @@ func BenchmarkTranslateLines(b *testing.B) {
 					_, err := io.Copy(io.Discard, reader)
 					done <- err
 				}()
-				if _, err := TranslateLines(writer, strings.NewReader(payload), testDigest, target); err != nil {
+				if _, err := translateLines(writer, strings.NewReader(payload), testDigest, target); err != nil {
 					b.Fatal(err)
 				}
 				if err := <-done; err != nil {

@@ -1,8 +1,6 @@
 package batch
 
 import (
-	"bufio"
-	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"hash"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -206,7 +203,6 @@ type LineTranslator struct {
 	defaults          protocols.Object
 	hasEndpoint       bool
 	hasDefaults       bool
-	digestUnavailable bool
 	count             int
 }
 
@@ -240,48 +236,6 @@ func BatchLineNotObjectError(lineNumber int) *fault.Error {
 // exceeds supported byte or line-count bounds.
 func BatchLineBoundsError(lineNumber int) *fault.Error {
 	return batchFileError("Batch file line %d exceeds the supported bounds.", lineNumber)
-}
-
-func TranslateLines(writer *io.PipeWriter, input io.Reader, digest func(string) ([]byte, bool), target LineTarget) (Manifest, error) {
-	fail := func(err error) (Manifest, error) {
-		_ = writer.CloseWithError(err)
-		return Manifest{}, err
-	}
-	defer func() { _ = writer.Close() }()
-	scanner := bufio.NewScanner(input)
-	scanner.Buffer(make([]byte, 64*1024), LineLimit+2)
-	translator := NewLineTranslator(digest, target)
-	for lineNumber := 1; scanner.Scan(); lineNumber++ {
-		if len(scanner.Bytes()) > LineLimit {
-			return fail(BatchLineBoundsError(lineNumber))
-		}
-		raw := bytes.TrimSpace(scanner.Bytes())
-		if len(raw) == 0 {
-			continue
-		}
-		if translator.count >= MaxLines {
-			return fail(BatchLineBoundsError(lineNumber))
-		}
-		document, err := oif.ParseJSON(raw, oif.Limits{AllowDuplicateKeys: true, MaxBytes: LineLimit})
-		if err != nil || document.Root().Kind() != oif.Object {
-			return fail(BatchLineNotObjectError(lineNumber))
-		}
-		encoded, _, err := translator.TranslateDocument(document, lineNumber)
-		if err != nil {
-			return fail(err)
-		}
-		if _, err := writer.Write(append(encoded, '\n')); err != nil {
-			return fail(err)
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return fail(BatchLineBoundsError(translator.count + 1))
-	}
-	manifest, err := translator.Manifest()
-	if err != nil {
-		return fail(err)
-	}
-	return manifest, nil
 }
 
 // TranslateDocument validates and translates an already-parsed JSONL object
@@ -357,15 +311,11 @@ func (s *LineTranslator) TranslateDocument(document oif.Document, lineNumber int
 	if s.hasEndpoint && s.endpoint != url {
 		return nil, false, batchFileError("Batch file line %d has an unsupported or mixed endpoint.", lineNumber)
 	}
-	if !s.digestUnavailable {
-		if s.digest == nil {
-			s.digestUnavailable = true
-		} else if customIDDigest, ok := s.digest(customID); !ok {
-			s.digestUnavailable = true
-		} else {
-			_, _ = s.manifestHash.Write(customIDDigest)
-		}
+	customIDDigest, ok := s.digest(customID)
+	if !ok {
+		return nil, false, errors.New("batch digest key is unavailable")
 	}
+	_, _ = s.manifestHash.Write(customIDDigest)
 	if !s.hasEndpoint {
 		s.endpoint = strings.Clone(url)
 		s.hasEndpoint = true
@@ -380,9 +330,6 @@ func (s *LineTranslator) TranslateDocument(document oif.Document, lineNumber int
 func (s *LineTranslator) Manifest() (Manifest, error) {
 	if s.count == 0 {
 		return Manifest{}, fault.InvalidRequest("unsupported_parameter", "The batch file must contain at least one request.", new("file"))
-	}
-	if s.digestUnavailable {
-		return Manifest{}, errors.New("batch digest key is unavailable")
 	}
 	operation, _ := wire.BatchLineOperation(s.endpoint)
 	return Manifest{

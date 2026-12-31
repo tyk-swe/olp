@@ -173,6 +173,11 @@ func (s surface) prepareBatchUpload(
 		var out *bufio.Writer
 		startWriter := func(prefixBytes int64) {
 			if out == nil {
+				// Managed adapters re-encode every request, so the original
+				// prefix holds only blank lines the provider file must omit.
+				if adapter.Managed() {
+					prefixBytes = 0
+				}
 				out = bufio.NewWriterSize(start(prefixBytes), 64<<10)
 			}
 		}

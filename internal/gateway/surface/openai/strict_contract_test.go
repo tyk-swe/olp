@@ -3,11 +3,16 @@ package openai
 import (
 	"encoding/json"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -31,6 +36,29 @@ func stagedInput(t *testing.T, body string) (surface, *staging.Part) {
 	return s, &staging.Part{Handle: artifact.Handle, Size: artifact.ContentLength, Digest: artifact.Digest, Filename: "batch.jsonl", ContentType: artifact.ContentType, Limit: limit}
 }
 
+// qualifyStrictBatch runs the production upload pass for a strict route whose
+// pin serves model through provider.
+func qualifyStrictBatch(t *testing.T, input, model string, provider routing.Provider, operations []string) (strictBatchContract, *fault.Error) {
+	t.Helper()
+	h := newBatchUploadHarness(t, routing.FidelityStrict, guardrail.Annotate)
+	_, fields := stageBatchForm(t, h.spool, "")
+	artifact, err := h.spool.Put(t.Context(), staging.Upload{Filename: "batch.jsonl", ContentType: "application/jsonl", MaximumLength: int64(len(input)), Body: strings.NewReader(input)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields.file = &staging.Part{Handle: artifact.Handle, Size: artifact.ContentLength, Digest: artifact.Digest, Filename: "batch.jsonl", ContentType: artifact.ContentType, Limit: artifact.ContentLength}
+	req := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
+	x := h.entry.SessionCall(httptest.NewRecorder(), req, wire.File, "unary")
+	h.entry.BindAuthority(x, h.auth)
+	route := h.route
+	x.Plan.Leg.BindRoute(&route, "")
+	route.Operations = operations
+	pin := *h.pin
+	pin.Model, pin.Provider = model, provider
+	prepared, e := h.surface.prepareBatchUpload(t.Context(), x, &route, &pin, connectors.BatchOpenAI, fields, nil, "")
+	return prepared.contract, e
+}
+
 func TestStrictBatchQualification(t *testing.T) {
 	t.Parallel()
 	const first = `{"custom_id":"one","method":"POST","url":"/v1/chat/completions","body":{"model":"served","messages":[]}}`
@@ -39,7 +67,7 @@ func TestStrictBatchQualification(t *testing.T) {
 		Identity:     config.Identity[string]{Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1"},
 		Capabilities: []routing.Capability{{Model: "served", Operation: "generation", Surface: "openai", Mode: "unary"}},
 	}
-	route := routing.Route{Operations: []string{"batch", "generation"}}
+	operations := []string{"batch", "generation"}
 	for name, line := range map[string]string{
 		"unique": second, "duplicate": first, "method": strings.Replace(second, "POST", "GET", 1),
 		"model": strings.Replace(second, "served", "foreign", 1), "mixed endpoints": strings.Replace(second, "chat/completions", "completions", 1),
@@ -47,24 +75,19 @@ func TestStrictBatchQualification(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			s, part := stagedInput(t, first+"\n\n"+line+"\n")
-			endpoint, count, err := s.validateBatchInput(part, "served", &provider, &route)
+			input := first + "\n\n" + line + "\n"
+			contract, e := qualifyStrictBatch(t, input, "served", provider, operations)
 			if name != "unique" {
-				if err == nil {
+				if e == nil {
 					t.Errorf("accepted %s", line)
 				}
 				return
 			}
-			if err != nil || endpoint != "/v1/chat/completions" || count != 2 {
-				t.Fatalf("%s count %d %v", endpoint, count, err)
+			if e != nil || contract.endpoint != "/v1/chat/completions" || contract.items != 2 {
+				t.Fatalf("contract %+v %+v", contract, e)
 			}
-			if _, _, err := s.validateBatchInput(part, "served", &provider, &routing.Route{Operations: []string{"batch"}}); err == nil {
+			if _, e := qualifyStrictBatch(t, input, "served", provider, []string{"batch"}); e == nil {
 				t.Error("accepted generation on batch-only route")
-			}
-			for _, stale := range []staging.Part{{Handle: part.Handle, Size: part.Size, Digest: "stale"}, {Handle: part.Handle, Size: part.Size + 1, Digest: part.Digest}} {
-				if _, _, err := s.validateBatchInput(&stale, "served", &provider, &route); err == nil {
-					t.Errorf("accepted stale file %v", stale)
-				}
 			}
 		})
 	}
@@ -110,12 +133,11 @@ func TestStrictBatchUsesCatalogCapabilitiesAndDeploymentName(t *testing.T) {
 		Capabilities: []routing.Capability{{Model: "gpt-4o", Operation: "generation", Surface: "openai", Mode: "unary"}},
 	}
 	provider.Bindings = map[string]connectors.Binding{"gpt-4o": {Deployment: "prod-deploy"}}
-	route := routing.Route{Operations: []string{"batch", "generation"}}
 	for _, model := range []string{"prod-deploy", "gpt-4o", "other"} {
-		s, part := stagedInput(t, `{"custom_id":"one","method":"POST","url":"/chat/completions","body":{"model":"`+model+`","messages":[]}}`)
-		_, _, err := s.validateBatchInput(part, "gpt-4o", &provider, &route)
-		if (err == nil) != (model == "prod-deploy") {
-			t.Errorf("item model %q, qualification error = %v", model, err)
+		input := `{"custom_id":"one","method":"POST","url":"/chat/completions","body":{"model":"` + model + `","messages":[]}}`
+		_, e := qualifyStrictBatch(t, input, "gpt-4o", provider, []string{"batch", "generation"})
+		if (e == nil) != (model == "prod-deploy") {
+			t.Errorf("item model %q, qualification error = %+v", model, e)
 		}
 	}
 }
@@ -126,7 +148,6 @@ func TestStrictBatchLineSizeBoundaries(t *testing.T) {
 		Identity:     config.Identity[string]{Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1"},
 		Capabilities: []routing.Capability{{Model: "served", Operation: "generation", Surface: "openai", Mode: "unary"}},
 	}
-	route := routing.Route{Operations: []string{"batch", "generation"}}
 	const (
 		prefix = `{"custom_id":"one","method":"POST","url":"/v1/chat/completions","body":{"model":"served","messages":[{"role":"user","content":"`
 		suffix = `"}]}}`
@@ -168,19 +189,18 @@ func TestStrictBatchLineSizeBoundaries(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			s, part := stagedInput(t, tc.input)
-			endpoint, count, err := s.validateBatchInput(part, "served", &provider, &route)
+			contract, e := qualifyStrictBatch(t, tc.input, "served", provider, []string{"batch", "generation"})
 			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("expected error, got endpoint=%q count=%d", endpoint, count)
+				if e == nil {
+					t.Fatalf("expected error, got contract %+v", contract)
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			if e != nil {
+				t.Fatalf("unexpected error: %+v", e)
 			}
-			if endpoint != "/v1/chat/completions" || count != 1 {
-				t.Fatalf("got endpoint=%q count=%d, want /v1/chat/completions and 1", endpoint, count)
+			if contract.endpoint != "/v1/chat/completions" || contract.items != 1 {
+				t.Fatalf("got %+v, want /v1/chat/completions and 1", contract)
 			}
 		})
 	}

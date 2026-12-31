@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -21,7 +19,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
-	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -226,67 +223,6 @@ func (s surface) unstage(part *staging.Part, warning string) {
 	if err := s.spool.Remove(part.Handle); err != nil {
 		s.kernel.Log.Warn(warning, "error", err)
 	}
-}
-
-func (s surface) applyBatchUploadGuardrails(ctx context.Context, r *http.Request, x *kernel.Run, authority keyauthority.Authority, route *routing.Route, form *staging.Form, fields uploadFields, source strictUploadSource) (uploadFields, strictUploadSource, *batch.GuardrailSummary, *fault.Error) {
-	scannedFile, guardrailSummary, e := s.scanBatchUploadGuardrails(ctx, r, x, authority, route, fields.file)
-	if e != nil {
-		return fields, source, nil, e
-	}
-	if scannedFile != fields.file {
-		fields.file = scannedFile
-		source, e = readStrictUploadSource(x, r, form, fields)
-		if e != nil {
-			s.unstage(scannedFile, "guardrail-scanned batch spool cleanup failed")
-			return fields, source, nil, e
-		}
-	}
-	return fields, source, guardrailSummary, nil
-}
-
-func (s surface) scanBatchUploadGuardrails(ctx context.Context, r *http.Request, x *kernel.Run, authority keyauthority.Authority, route *routing.Route, file *staging.Part) (*staging.Part, *batch.GuardrailSummary, *fault.Error) {
-	engine := x.Snapshot().GuardrailEngine(route.Slug, authority.ID)
-	action, e := resolveBatchGuardrailAction(r, engine, guardrail.Input)
-	if e != nil {
-		return nil, nil, e
-	}
-	if engine == nil || !engine.HasPhase(guardrail.Input) {
-		return file, nil, nil
-	}
-	var summary batch.GuardrailSummary
-	panicFault := fault.ServerError(http.StatusInternalServerError, "internal_error", "The batch file could not be scanned by guardrails.")
-	artifact, openFailed, spoolErr, scanErr := s.transformSpool(ctx, file, file.Limit, file.ContentType, "batch input guardrail scan", panicFault, func(in io.Reader, start startSpool) error {
-		var err error
-		summary, err = batch.ScanJSONLInput(ctx, in, nil, engine, batch.ScanOptions{
-			StartRewrite: func(n int64) io.Writer { return start(n) },
-			Route:        route.Slug,
-			Action:       action,
-		})
-		return err
-	})
-	if openFailed {
-		return nil, nil, fault.ServerError(http.StatusInternalServerError, "media_content_unavailable", "The uploaded batch file could not be read.")
-	}
-	if errors.Is(scanErr, guardrails.ErrBlocked) {
-		return nil, nil, fault.Guardrail(guardrails.ErrBlocked)
-	}
-	if spoolErr != nil || scanErr != nil {
-		if failure, ok := errors.AsType[*fault.Error](scanErr); ok {
-			return nil, nil, failure
-		}
-		return nil, nil, fault.InvalidRequest("invalid_request", "The batch file could not be scanned by guardrails.", new("file"))
-	}
-	if summary.DroppedLines == 0 && summary.RedactedLines == 0 {
-		return file, &summary, nil
-	}
-	if summary.DroppedLines > 0 && (summary.ScannedLines <= summary.DroppedLines || artifact.ContentLength == 0) {
-		_ = s.spool.Remove(artifact.Handle)
-		return nil, nil, fault.Guardrail(guardrails.ErrBlocked)
-	}
-	return &staging.Part{
-		Handle: artifact.Handle, Digest: artifact.Digest, Filename: file.Filename,
-		ContentType: artifact.ContentType, Size: artifact.ContentLength, Limit: file.Limit,
-	}, &summary, nil
 }
 
 func malformedFileObject() *fault.Error {
