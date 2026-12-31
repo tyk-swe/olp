@@ -33,7 +33,7 @@ export const createEvalDataset = async (input: EvalDatasetWrite, requestId: stri
 export const listEvalDatasetItems = async (datasetId: string, signal?: AbortSignal) =>
   unwrap(
     await apiClient.GET('/api/v1/evals/datasets/{dataset_id}/items', {
-      params: { path: { dataset_id: datasetId }, query: { limit: 200 } },
+      params: { path: { dataset_id: datasetId } },
       signal
     })
   );
