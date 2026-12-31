@@ -13,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
@@ -50,37 +49,34 @@ func ApplyInstallationBudget(ctx context.Context, tx pgx.Tx, p authz.Principal, 
 	return true, nil
 }
 
-func SetInstallationBudget(ctx context.Context, tx pgx.Tx, id string, policy *authority.BudgetPolicy) (string, error) {
+func SetAggregateBudget(ctx context.Context, tx pgx.Tx, level, id string, policy *authority.BudgetPolicy, readSQL string, update func(encoded []byte, etag string) error) (string, error) {
 	var current *authority.BudgetPolicy
-	if err := tx.QueryRow(ctx, "SELECT budget_policy FROM olp.installation WHERE id=$1", id).Scan(&current); err != nil {
+	if err := tx.QueryRow(ctx, readSQL, id).Scan(&current); err != nil {
 		return "", err
 	}
-	if policy.Limited() {
-		if err := ledger.EnsureAggregateBudget(ctx, tx, "installation", id); err != nil {
-			return "", err
-		}
-	}
-	accountID := limits.AggregateBudgetID("installation", id)
 	hadTotal := current != nil && current.TotalCostLimit != nil
 	hasTotal := policy != nil && policy.TotalCostLimit != nil
-	if !hadTotal && hasTotal {
-		if err := ledger.AnchorAggregateTotal(ctx, tx, accountID, true); err != nil {
-			return "", err
-		}
-	} else if hadTotal && !hasTotal {
-		if err := ledger.AnchorAggregateTotal(ctx, tx, accountID, false); err != nil {
-			return "", err
-		}
+	if err := ledger.SyncAggregateBudgetAccount(ctx, tx, level, id, policy.Limited(), hadTotal, hasTotal); err != nil {
+		return "", err
 	}
 	encoded, err := json.Marshal(policy)
 	if err != nil {
 		return "", err
 	}
 	etag := ids.New()
-	if err := database.SetInstallationBudgetPolicy(ctx, tx, id, encoded, etag); err != nil {
+	if err := update(encoded, etag); err != nil {
 		return "", err
 	}
 	return etag, nil
+}
+
+func SetInstallationBudget(ctx context.Context, tx pgx.Tx, id string, policy *authority.BudgetPolicy) (string, error) {
+	return SetAggregateBudget(ctx, tx, "installation", id, policy,
+		"SELECT budget_policy FROM olp.installation WHERE id=$1",
+		func(encoded []byte, etag string) error {
+			return database.SetInstallationBudgetPolicy(ctx, tx, id, encoded, etag)
+		},
+	)
 }
 
 func ApplyBudgetTimeZone(ctx context.Context, tx pgx.Tx, p authz.Principal, desired *string) error {

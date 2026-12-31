@@ -47,6 +47,26 @@ func AnchorAggregateTotal(ctx context.Context, tx pgx.Tx, accountID string, enab
 	return err
 }
 
+// SyncAggregateTotalAnchor sets or clears total_anchor_at only when the
+// lifetime total limit transitions between disabled and enabled.
+func SyncAggregateTotalAnchor(ctx context.Context, tx pgx.Tx, accountID string, hadTotal, hasTotal bool) error {
+	if hadTotal == hasTotal {
+		return nil
+	}
+	return AnchorAggregateTotal(ctx, tx, accountID, hasTotal)
+}
+
+// SyncAggregateBudgetAccount provisions the aggregate budget account when
+// limited is true and reconciles its total_anchor_at transition.
+func SyncAggregateBudgetAccount(ctx context.Context, tx pgx.Tx, level, subject string, limited, hadTotal, hasTotal bool) error {
+	if limited {
+		if err := EnsureAggregateBudget(ctx, tx, level, subject); err != nil {
+			return err
+		}
+	}
+	return SyncAggregateTotalAnchor(ctx, tx, limits.AggregateBudgetID(level, subject), hadTotal, hasTotal)
+}
+
 func EnsureEndUserAccounts(ctx context.Context, tx pgx.Tx, keyID string, projectID *string, digest string) error {
 	if _, err := tx.Exec(ctx, `INSERT INTO olp.end_user_accounts (id,api_key_id,project_id,end_user_digest) VALUES ($1,$2,NULL,$3) ON CONFLICT (id) DO NOTHING`, limits.EndUserKeyID(keyID, digest), keyID, digest); err != nil {
 		return err
