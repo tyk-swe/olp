@@ -92,6 +92,13 @@ func (r Runner) VerifyCost(ctx context.Context, c CostCaps) error {
 	return r.decided(ctx, r.costCall(c, "verify", "", 0), c.Owner.Basis)
 }
 
+func (r Runner) VerifyCostCall(c CostCaps) Call {
+	return Call{
+		call:   r.costCall(c, "verify", "", 0),
+		decode: func(value any) error { return decodeCost(value, c.Owner.Basis) },
+	}
+}
+
 func (r Runner) CheckCost(ctx context.Context, c CostCaps) error {
 	return r.decided(ctx, r.costCall(c, "check", "", 0), c.Owner.Basis)
 }
@@ -218,6 +225,22 @@ func decodeInstalled(value any) (limits.Installed, error) {
 	default:
 		return limits.Installed{}, limits.ErrUnexpectedResponse
 	}
+}
+
+func (r Runner) InstallSnapshotCall(s limits.Snapshot, durable *Durable) (Call, error) {
+	if err := s.Validate(); err != nil {
+		return Call{}, err
+	}
+	if durable != nil && (durable.Version < 0 || durable.Version > limits.MaxCounter || !limits.ValidDecimal(durable.Open)) {
+		return Call{}, &limits.InvalidRequestError{Reason: "a durable projection needs a version and an open amount"}
+	}
+	return Call{
+		call: r.snapshotCall(s, durable),
+		decode: func(value any) error {
+			_, err := decodeInstalled(value)
+			return err
+		},
+	}, nil
 }
 
 func (r Runner) InstallSnapshot(ctx context.Context, s limits.Snapshot, durable *Durable) (limits.Installed, error) {
