@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/batch"
@@ -56,16 +57,40 @@ type RetainedHooks struct {
 }
 
 type surface struct {
-	kernel     Dependencies
-	pinned     *resourcehttp.Service
-	store      *resources.Store
-	contracts  *resources.ContractStore
-	lifecycle  *resources.LifecycleStore
-	gemini     *resources.GeminiStore
-	spool      *staging.Spool
-	batches    *batches.Store
-	lineDigest func(string) ([]byte, bool)
-	retained   RetainedHooks
+	kernel         Dependencies
+	pinned         *resourcehttp.Service
+	store          *resources.Store
+	contracts      *resources.ContractStore
+	lifecycle      *resources.LifecycleStore
+	gemini         *resources.GeminiStore
+	spool          *staging.Spool
+	batches        *batches.Store
+	lineDigest     func(string) ([]byte, bool)
+	retained       RetainedHooks
+	onSpoolOpen    func(staging.Handle)
+	parseBatchLine func([]byte, oif.Limits) (oif.Document, error)
+	onHoldRelease  func()
+}
+
+func (s surface) openSpool(handle staging.Handle) (*staging.Opened, error) {
+	if s.onSpoolOpen != nil {
+		s.onSpoolOpen(handle)
+	}
+	return s.spool.Open(handle)
+}
+
+func (s surface) parseBatchDocument(data []byte, limits oif.Limits) (oif.Document, error) {
+	if s.parseBatchLine != nil {
+		return s.parseBatchLine(data, limits)
+	}
+	return oif.ParseJSON(data, limits)
+}
+
+func (s surface) batchLineDigest() func(string) ([]byte, bool) {
+	if s.lineDigest != nil {
+		return s.lineDigest
+	}
+	return batch.LineDigest(s.kernel.Digester)
 }
 
 func New(k Dependencies, stores Stores, hooks RetainedHooks) *surface {

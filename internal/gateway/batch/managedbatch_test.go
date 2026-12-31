@@ -1,6 +1,7 @@
 package batch
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
@@ -49,6 +50,46 @@ func testTarget(adapter connectors.BatchAdapter) LineTarget {
 	}
 }
 
+// translateLines drives LineTranslator over a whole JSONL stream.
+func translateLines(writer *io.PipeWriter, input io.Reader, digest func(string) ([]byte, bool), target LineTarget) (Manifest, error) {
+	fail := func(err error) (Manifest, error) {
+		_ = writer.CloseWithError(err)
+		return Manifest{}, err
+	}
+	defer func() { _ = writer.Close() }()
+	scanner := bufio.NewScanner(input)
+	scanner.Buffer(make([]byte, 64*1024), LineLimit+2)
+	translator := NewLineTranslator(digest, target)
+	for lineNumber := 1; scanner.Scan(); lineNumber++ {
+		if len(scanner.Bytes()) > LineLimit {
+			return fail(BatchLineBoundsError(lineNumber))
+		}
+		raw := bytes.TrimSpace(scanner.Bytes())
+		if len(raw) == 0 {
+			continue
+		}
+		document, err := oif.ParseJSON(raw, oif.Limits{AllowDuplicateKeys: true, MaxBytes: LineLimit})
+		if err != nil || document.Root().Kind() != oif.Object {
+			return fail(BatchLineNotObjectError(lineNumber))
+		}
+		encoded, _, err := translator.TranslateDocument(document, lineNumber)
+		if err != nil {
+			return fail(err)
+		}
+		if _, err := writer.Write(append(encoded, '\n')); err != nil {
+			return fail(err)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return fail(BatchLineBoundsError(translator.count + 1))
+	}
+	manifest, err := translator.Manifest()
+	if err != nil {
+		return fail(err)
+	}
+	return manifest, nil
+}
+
 func translateBatch(t *testing.T, input string, target LineTarget) (Manifest, []byte, error) {
 	t.Helper()
 	reader, writer := io.Pipe()
@@ -61,7 +102,7 @@ func translateBatch(t *testing.T, input string, target LineTarget) (Manifest, []
 		output, err := io.ReadAll(reader)
 		done <- result{output, err}
 	}()
-	manifest, err := TranslateLines(writer, strings.NewReader(input), testDigest, target)
+	manifest, err := translateLines(writer, strings.NewReader(input), testDigest, target)
 	read := <-done
 	if err == nil && read.err != nil {
 		t.Fatal(read.err)
@@ -590,7 +631,7 @@ func BenchmarkTranslateLines(b *testing.B) {
 					_, err := io.Copy(io.Discard, reader)
 					done <- err
 				}()
-				if _, err := TranslateLines(writer, strings.NewReader(payload), testDigest, target); err != nil {
+				if _, err := translateLines(writer, strings.NewReader(payload), testDigest, target); err != nil {
 					b.Fatal(err)
 				}
 				if err := <-done; err != nil {
@@ -599,4 +640,71 @@ func BenchmarkTranslateLines(b *testing.B) {
 			}
 		})
 	}
+}
+
+func TestLineTranslatorTranslateDocument(t *testing.T) {
+	t.Parallel()
+	parse := func(line string) oif.Document {
+		t.Helper()
+		doc, err := oif.ParseJSON([]byte(line), oif.Limits{AllowDuplicateKeys: true, MaxBytes: LineLimit})
+		if err != nil {
+			t.Fatalf("ParseJSON failed: %v", err)
+		}
+		return doc
+	}
+
+	t.Run("openai matching model reports changed=false and alias reports changed=true", func(t *testing.T) {
+		t.Parallel()
+		target := testTargetForAdapter(connectors.BatchOpenAI)
+		tr := NewLineTranslator(testDigest, target)
+
+		sameModel := fmt.Sprintf(`{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":%q,"messages":[{"role":"user","content":"hi"}]}}`, target.Model)
+		encoded, changed, err := tr.TranslateDocument(parse(sameModel), 1)
+		if err != nil {
+			t.Fatalf("TranslateDocument line 1 failed: %v", err)
+		}
+		if changed {
+			t.Fatalf("expected changed=false when body.model already matches upstream model")
+		}
+		if string(encoded) != sameModel {
+			t.Fatalf("encoded = %s, want %s", encoded, sameModel)
+		}
+
+		aliasModel := fmt.Sprintf(`{"custom_id":"req-2","method":"POST","url":"/v1/chat/completions","body":{"model":%q,"messages":[{"role":"user","content":"hi"}]}}`, target.Route.Slug)
+		encoded, changed, err = tr.TranslateDocument(parse(aliasModel), 2)
+		if err != nil {
+			t.Fatalf("TranslateDocument line 2 failed: %v", err)
+		}
+		if !changed {
+			t.Fatalf("expected changed=true when body.model is rewritten from route slug to upstream model")
+		}
+		if !strings.Contains(string(encoded), fmt.Sprintf(`"model":%q`, target.Model)) {
+			t.Fatalf("expected rewritten model %q in %s", target.Model, encoded)
+		}
+
+		manifest, err := tr.Manifest()
+		if err != nil {
+			t.Fatalf("Manifest failed: %v", err)
+		}
+		if manifest.LineCount != 2 || manifest.Endpoint != "/v1/chat/completions" || manifest.ManifestDigest == "" {
+			t.Fatalf("unexpected manifest: %+v", manifest)
+		}
+	})
+
+	t.Run("duplicate custom_id and mixed endpoint are rejected", func(t *testing.T) {
+		t.Parallel()
+		target := testTargetForAdapter(connectors.BatchOpenAI)
+		tr := NewLineTranslator(testDigest, target)
+		line1 := fmt.Sprintf(`{"custom_id":"dup","method":"POST","url":"/v1/chat/completions","body":{"model":%q,"messages":[{"role":"user","content":"hi"}]}}`, target.Model)
+		if _, _, err := tr.TranslateDocument(parse(line1), 1); err != nil {
+			t.Fatalf("line 1 failed: %v", err)
+		}
+		if _, _, err := tr.TranslateDocument(parse(line1), 2); err == nil {
+			t.Fatal("expected duplicate custom_id error")
+		}
+		mixed := fmt.Sprintf(`{"custom_id":"other","method":"POST","url":"/v1/embeddings","body":{"model":%q,"input":"hi"}}`, target.Model)
+		if _, _, err := tr.TranslateDocument(parse(mixed), 3); err == nil {
+			t.Fatal("expected mixed endpoint error")
+		}
+	})
 }
