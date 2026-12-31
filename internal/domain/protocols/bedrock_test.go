@@ -85,6 +85,152 @@ func TestObserveBedrockEventNonEventFrames(t *testing.T) {
 	})
 }
 
+func bedrockChunkMessage(t *testing.T, nativeJSON string) eventstream.Message {
+	t.Helper()
+	payload, err := json.Marshal(map[string][]byte{"bytes": []byte(nativeJSON)})
+	if err != nil {
+		t.Fatalf("marshal chunk envelope: %v", err)
+	}
+	msg := eventstream.Message{Payload: payload}
+	msg.Headers.Set(":message-type", eventstream.StringValue("event"))
+	msg.Headers.Set(":event-type", eventstream.StringValue("chunk"))
+	return msg
+}
+
+func TestObserveBedrockEventInvocationMetricsAndGenericUsage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("invocationMetrics with input and output marks terminal and authoritative", func(t *testing.T) {
+		t.Parallel()
+		msg := bedrockChunkMessage(t, `{"generation":"","stop_reason":"stop","amazon-bedrock-invocationMetrics":{"inputTokenCount":12,"outputTokenCount":8,"invocationLatency":150}}`)
+		obs, err := ObserveBedrockEvent(&msg, 4096)
+		if err != nil {
+			t.Fatalf("ObserveBedrockEvent returned error: %v", err)
+		}
+		if !obs.Terminal {
+			t.Fatalf("Terminal = false, want true")
+		}
+		if !obs.Usage.Authoritative || obs.Usage.Value == nil {
+			t.Fatalf("Usage = %+v, want Authoritative=true and non-nil Value", obs.Usage)
+		}
+		if obs.Usage.Value.InputTokens != 12 || obs.Usage.Value.OutputTokens != 8 || obs.Usage.Value.TotalTokens != 20 {
+			t.Fatalf("Usage.Value = %+v, want in=12 out=8 total=20", obs.Usage.Value)
+		}
+	})
+
+	t.Run("invocationMetrics with input only marks terminal and non-authoritative", func(t *testing.T) {
+		t.Parallel()
+		msg := bedrockChunkMessage(t, `{"amazon-bedrock-invocationMetrics":{"inputTokenCount":5}}`)
+		obs, err := ObserveBedrockEvent(&msg, 4096)
+		if err != nil {
+			t.Fatalf("ObserveBedrockEvent returned error: %v", err)
+		}
+		if !obs.Terminal || obs.Usage.Authoritative || obs.Usage.Value == nil || obs.Usage.Value.InputTokens != 5 {
+			t.Fatalf("got Terminal=%v Usage=%+v", obs.Terminal, obs.Usage)
+		}
+	})
+
+	t.Run("empty invocationMetrics does not mark terminal", func(t *testing.T) {
+		t.Parallel()
+		msg := bedrockChunkMessage(t, `{"generation":"hi","amazon-bedrock-invocationMetrics":{}}`)
+		obs, err := ObserveBedrockEvent(&msg, 4096)
+		if err != nil {
+			t.Fatalf("ObserveBedrockEvent returned error: %v", err)
+		}
+		if obs.Terminal || obs.Usage.Value != nil {
+			t.Fatalf("got Terminal=%v Usage=%+v, want false/nil", obs.Terminal, obs.Usage)
+		}
+	})
+
+	t.Run("generic fallback usage without invocationMetrics", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name      string
+			native    string
+			wantIn    int64
+			wantOut   int64
+			wantTotal int64
+		}{
+			{
+				name:      "Llama intermediate chunk with null prompt_token_count",
+				native:    `{"generation":"Hi","prompt_token_count":null,"generation_token_count":2,"stop_reason":null}`,
+				wantIn:    0,
+				wantOut:   2,
+				wantTotal: 2,
+			},
+			{
+				name:      "Llama final chunk",
+				native:    `{"generation":"","prompt_token_count":11,"generation_token_count":7,"stop_reason":"stop"}`,
+				wantIn:    11,
+				wantOut:   7,
+				wantTotal: 18,
+			},
+			{
+				name:      "Titan chunk with outputTextTokenCount",
+				native:    `{"outputText":"hello","inputTextTokenCount":9,"outputTextTokenCount":4,"completionReason":"FINISH"}`,
+				wantIn:    9,
+				wantOut:   4,
+				wantTotal: 13,
+			},
+			{
+				name:      "Titan chunk with totalOutputTextTokenCount",
+				native:    `{"outputText":"hello","inputTextTokenCount":9,"totalOutputTextTokenCount":6,"completionReason":"FINISH"}`,
+				wantIn:    9,
+				wantOut:   6,
+				wantTotal: 15,
+			},
+			{
+				name:      "Nova metadata usage",
+				native:    `{"metadata":{"usage":{"inputTokens":15,"outputTokens":10,"totalTokens":25}}}`,
+				wantIn:    15,
+				wantOut:   10,
+				wantTotal: 25,
+			},
+			{
+				name:      "generic prompt_tokens and completion_tokens",
+				native:    `{"usage":{"prompt_tokens":6,"completion_tokens":4,"total_tokens":10}}`,
+				wantIn:    6,
+				wantOut:   4,
+				wantTotal: 10,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				msg := bedrockChunkMessage(t, tc.native)
+				obs, err := ObserveBedrockEvent(&msg, 4096)
+				if err != nil {
+					t.Fatalf("ObserveBedrockEvent returned error: %v", err)
+				}
+				if obs.Terminal || obs.Usage.Authoritative {
+					t.Fatalf("got Terminal=%v Authoritative=%v, want false/false", obs.Terminal, obs.Usage.Authoritative)
+				}
+				if obs.Usage.Value == nil || obs.Usage.Value.InputTokens != tc.wantIn || obs.Usage.Value.OutputTokens != tc.wantOut || obs.Usage.Value.TotalTokens != tc.wantTotal {
+					t.Fatalf("Usage.Value = %+v, want in=%d out=%d total=%d", obs.Usage.Value, tc.wantIn, tc.wantOut, tc.wantTotal)
+				}
+			})
+		}
+	})
+
+	t.Run("Converse messageStop and metadata unchanged", func(t *testing.T) {
+		t.Parallel()
+		stopMsg := eventstream.Message{Payload: []byte(`{"stopReason":"end_turn"}`)}
+		stopMsg.Headers.Set(":message-type", eventstream.StringValue("event"))
+		stopMsg.Headers.Set(":event-type", eventstream.StringValue("messageStop"))
+		stopObs, err := ObserveBedrockEvent(&stopMsg, 4096)
+		if err != nil || !stopObs.Terminal {
+			t.Fatalf("messageStop obs=%+v err=%v", stopObs, err)
+		}
+
+		metaMsg := eventstream.Message{Payload: []byte(`{"usage":{"inputTokens":5,"outputTokens":3,"totalTokens":8}}`)}
+		metaMsg.Headers.Set(":message-type", eventstream.StringValue("event"))
+		metaMsg.Headers.Set(":event-type", eventstream.StringValue("metadata"))
+		metaObs, err := ObserveBedrockEvent(&metaMsg, 4096)
+		if err != nil || metaObs.Terminal || !metaObs.Usage.Authoritative || metaObs.Usage.Value == nil || metaObs.Usage.Value.TotalTokens != 8 {
+			t.Fatalf("metadata obs=%+v err=%v", metaObs, err)
+		}
+	})
+}
+
 func encodeTestBedrockFrame(t *testing.T, headers map[string]string, payload []byte) []byte {
 	t.Helper()
 	msg := eventstream.Message{Payload: payload}

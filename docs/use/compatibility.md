@@ -157,7 +157,7 @@ AWS Bedrock Runtime SDK clients target `{gateway}/bedrock` with the published OL
 | Endpoint | Operation | Support |
 | --- | --- | --- |
 | `POST /bedrock/model/{model}/converse`, `/converse-stream` | generation | `bedrock` native only |
-| `POST /bedrock/model/{model}/invoke`, `/invoke-with-response-stream` | bedrock_invoke | `bedrock` transformed only (Claude generation, Titan embeddings, Titan image generation) |
+| `POST /bedrock/model/{model}/invoke`, `/invoke-with-response-stream` | bedrock_invoke | `bedrock` transformed only (`bedrock-invoke` models; Anthropic Claude streams require `message_stop`, while non-Claude streams complete on `amazon-bedrock-invocationMetrics` or clean EOF after at least one chunk; ingress certification probes cover Claude generation, Titan embeddings, and Titan image generation) |
 
 #### Unary error contract
 

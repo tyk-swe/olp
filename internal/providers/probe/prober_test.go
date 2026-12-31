@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aws/smithy-go/eventstream"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 
@@ -290,6 +292,64 @@ func TestProberPreservesHeadersOnHTTPAndWebSocketRejections(t *testing.T) {
 		failure := Classify(err)
 		if failure.Reason != UpstreamRateLimit {
 			t.Fatalf("reason = %q, want %q (detail=%q)", failure.Reason, UpstreamRateLimit, failure.Detail)
+		}
+	})
+}
+
+func TestReadBedrockProbeStreamInvocationMetrics(t *testing.T) {
+	t.Parallel()
+	encodeChunk := func(nativeJSON string) []byte {
+		t.Helper()
+		payload, err := json.Marshal(map[string][]byte{"bytes": []byte(nativeJSON)})
+		if err != nil {
+			t.Fatalf("marshal chunk: %v", err)
+		}
+		msg := eventstream.Message{Payload: payload}
+		msg.Headers.Set(":message-type", eventstream.StringValue("event"))
+		msg.Headers.Set(":event-type", eventstream.StringValue("chunk"))
+		var buf bytes.Buffer
+		if err := eventstream.NewEncoder().Encode(&buf, msg); err != nil {
+			t.Fatalf("encode chunk: %v", err)
+		}
+		return buf.Bytes()
+	}
+
+	t.Run("accepts chunk carrying amazon-bedrock-invocationMetrics", func(t *testing.T) {
+		t.Parallel()
+		stream := bytes.Join([][]byte{
+			encodeChunk(`{"generation":"OK","stop_reason":null}`),
+			encodeChunk(`{"generation":"","stop_reason":"stop","amazon-bedrock-invocationMetrics":{"inputTokenCount":5,"outputTokenCount":2}}`),
+		}, nil)
+		if err := readBedrockProbeStream(stream, bodyLimit, false); err != nil {
+			t.Fatalf("readBedrockProbeStream returned error: %v", err)
+		}
+	})
+
+	t.Run("Claude certification requires message_stop despite invocationMetrics", func(t *testing.T) {
+		t.Parallel()
+		metrics := encodeChunk(`{"type":"content_block_delta","amazon-bedrock-invocationMetrics":{"inputTokenCount":5,"outputTokenCount":2}}`)
+		certify := func(stream []byte) error {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write(stream)
+			}))
+			defer upstream.Close()
+			tuple := connection.Capability{Operation: "bedrock_invoke", Surface: "bedrock", Mode: "streaming"}
+			return prober(loopback).certifyBedrockIngress(t.Context(), bedrockProbeTarget(t, upstream.URL), "anthropic.claude-3-5-sonnet-20241022-v2:0", tuple)
+		}
+		err := certify(metrics)
+		if failure, ok := errors.AsType[*Failure](err); !ok || failure.Reason != ProviderProtocolError {
+			t.Fatalf("metrics without message_stop: err = %v, want ProviderProtocolError", err)
+		}
+		if err := certify(bytes.Join([][]byte{metrics, encodeChunk(`{"type":"message_stop"}`)}, nil)); err != nil {
+			t.Fatalf("metrics with message_stop: %v", err)
+		}
+	})
+
+	t.Run("rejects stream without terminal event", func(t *testing.T) {
+		t.Parallel()
+		stream := encodeChunk(`{"generation":"OK","stop_reason":null}`)
+		if err := readBedrockProbeStream(stream, bodyLimit, false); err == nil {
+			t.Fatal("expected error when probe stream lacks terminal event")
 		}
 	})
 }
