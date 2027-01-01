@@ -272,15 +272,24 @@ func responseRetrievalQuery(raw string) (url.Values, bool, *fault.Error) {
 	for name, values := range query {
 		switch name {
 		case "stream":
+			if len(values) != 1 {
+				return nil, false, fault.InvalidRequest("invalid_request", name+" must not be repeated.", nil)
+			}
 			if values[0] != "true" && values[0] != "false" {
 				return nil, false, fault.InvalidRequest("invalid_request", "stream must be true or false.", nil)
 			}
 			stream = values[0] == "true"
 		case "starting_after":
+			if len(values) != 1 {
+				return nil, false, fault.InvalidRequest("invalid_request", name+" must not be repeated.", nil)
+			}
 			if _, err := strconv.ParseUint(values[0], 10, 63); err != nil {
 				return nil, false, fault.InvalidRequest("invalid_request", "starting_after must be a non-negative event sequence.", nil)
 			}
 		case "include_obfuscation":
+			if len(values) != 1 {
+				return nil, false, fault.InvalidRequest("invalid_request", name+" must not be repeated.", nil)
+			}
 			if values[0] != "true" && values[0] != "false" {
 				return nil, false, fault.InvalidRequest("invalid_request", "include_obfuscation must be true or false.", nil)
 			}
