@@ -63,23 +63,7 @@ func (p *BudgetPolicy) NormalizedAttribution() (*BudgetPolicy, error) {
 }
 
 func (p BudgetPolicy) admissionLimits() AdmissionLimits {
-	return AdmissionLimits{
-		RequestsPerMinute:         p.RequestsPerMinute,
-		TokensPerMinute:           p.TokensPerMinute,
-		MaxConcurrency:            p.MaxConcurrency,
-		DailyCostLimit:            p.DailyCostLimit,
-		MonthlyCostLimit:          p.MonthlyCostLimit,
-		WeeklyCostLimit:           p.WeeklyCostLimit,
-		TotalCostLimit:            p.TotalCostLimit,
-		BudgetDuration:            p.BudgetDuration,
-		CostBasis:                 p.CostBasis,
-		EnforcementMode:           p.EnforcementMode,
-		ThrottlePercent:           p.ThrottlePercent,
-		ThrottleRequestsPerMinute: p.ThrottleRequestsPerMinute,
-		ThrottleTokensPerMinute:   p.ThrottleTokensPerMinute,
-		RolloverOverspend:         p.RolloverOverspend,
-		RolloverUnusedCap:         p.RolloverUnusedCap,
-	}
+	return AdmissionLimits(p)
 }
 
 func (p *BudgetPolicy) normalized(allowRates bool) (*BudgetPolicy, error) {
