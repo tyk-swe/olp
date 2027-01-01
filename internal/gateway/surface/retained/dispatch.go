@@ -1,9 +1,11 @@
 package retained
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -188,7 +190,8 @@ func (c retainedExchange) deliverContent(w http.ResponseWriter, a retainedAnswer
 	_ = pinned.ObserveRetainedUsage(native.Exchange, oif.Document{}, false)
 	native.Exchange.Complete(kernel.ClassSuccess)
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
-	w.Header().Set("Content-Type", "application/octet-stream")
+	contentType := cmp.Or(strings.TrimSpace(native.Header.Get("Content-Type")), "application/octet-stream")
+	w.Header().Set("Content-Type", contentType)
 	x.ResponseHeaders(w.Header(), false)
 	w.WriteHeader(native.StatusCode)
 	n, writeErr := w.Write(response)

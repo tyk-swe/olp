@@ -21,10 +21,11 @@ import (
 const profile = "gemini-interactions"
 
 type interactionsSurface struct {
-	kernel    resourcehttp.SurfaceDependencies
-	store     *resources.ContractStore
-	resolver  *resources.Resolver
-	admission snapshotInstaller
+	kernel         resourcehttp.SurfaceDependencies
+	store          *resources.ContractStore
+	resolver       *resources.Resolver
+	admission      snapshotInstaller
+	deleteContract func(context.Context, string, string) error
 }
 
 func (s interactionsSurface) register(mux *http.ServeMux, collection string) {
