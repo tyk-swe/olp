@@ -29,11 +29,14 @@ func (p *ToolProjection) startBlock(root oif.Value) ([]byte, error) {
 		}
 		b.text.WriteString(valueText(member(block, "text")))
 	case "thinking":
-		if !onlyMembers(block, "type thinking signature") || member(block, "thinking").Kind() != oif.String || member(block, "signature").Kind() != oif.String {
+		sig := member(block, "signature")
+		if !onlyMembers(block, "type thinking signature") || member(block, "thinking").Kind() != oif.String || (sig.Kind() != oif.Absent && sig.Kind() != oif.String) {
 			return nil, guardFailure("/content", "thinking_block")
 		}
 		b.text.WriteString(valueText(member(block, "thinking")))
-		b.signature.WriteString(valueText(member(block, "signature")))
+		if sig.Kind() == oif.String {
+			b.signature.WriteString(valueText(sig))
+		}
 	case "redacted_thinking":
 		if !onlyMembers(block, "type data") || member(block, "data").Kind() != oif.String {
 			return nil, guardFailure("/content", "opaque_reasoning_block")
