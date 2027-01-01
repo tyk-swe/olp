@@ -133,7 +133,8 @@
 
   const memberships = createQuery(() => ({
     ...projectQueries.memberships(),
-    enabled: access.allows('GET /api/v1/project-memberships')
+    enabled: access.allows('GET /api/v1/project-memberships'),
+    notifyOnChangeProps: 'all'
   }));
 
   const searchQuery = $derived(page.url.searchParams.get('q')?.trim() || undefined);
@@ -596,7 +597,7 @@
 
 {#if creatingPersonal}
   <PersonalApiKeyDialog
-    projects={memberships.data ?? []}
+    {memberships}
     onClose={() => (creatingPersonal = false)}
     onCreated={(secret, policy) => {
       creatingPersonal = false;
