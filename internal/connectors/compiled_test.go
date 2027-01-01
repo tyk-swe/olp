@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -387,6 +388,63 @@ func TestWithSemanticHeaderAndTransformedCallerHeaders(t *testing.T) {
 	if got := req.Header.Get("Anthropic-Version"); got != anthropicMessagesRevision {
 		t.Fatalf("Anthropic-Version = %q", got)
 	}
+
+	t.Run("bedrock_anthropic_invoke_parity", func(t *testing.T) {
+		t.Parallel()
+		bedrockBase := Config{
+			Kind:            KindBedrock,
+			VendorID:        "anthropic",
+			AuthMode:        AuthStatic,
+			ProfileID:       "bedrock-anthropic-invoke",
+			ProfileRevision: ProfileRevision,
+			CloudRegion:     "us-east-1",
+			Endpoint:        "https://bedrock-runtime.us-east-1.amazonaws.com",
+			SemanticHeaders: map[string]string{"Anthropic-Beta": "prompt-caching-2024-07-31"},
+		}
+		bedrockCP, err := bedrockBase.CompileProfile()
+		if err != nil {
+			t.Fatalf("CompileProfile failed: %v", err)
+		}
+		bedrockCompiled := bedrockBase.WithCompiledProfile(bedrockCP)
+		if !bedrockBase.TakesAnthropicBeta() || !bedrockCompiled.TakesAnthropicBeta() {
+			t.Fatalf("TakesAnthropicBeta parity failed: uncompiled=%v compiled=%v", bedrockBase.TakesAnthropicBeta(), bedrockCompiled.TakesAnthropicBeta())
+		}
+
+		caller := http.Header{"Anthropic-Beta": []string{"interleaved-thinking-2025-05-14"}}
+		mergedUncompiled := bedrockBase.WithTransformedCallerHeaders(wire.Anthropic, wire.Anthropic, caller)
+		mergedCompiled := bedrockCompiled.WithTransformedCallerHeaders(wire.Anthropic, wire.Anthropic, caller)
+		if mergedCompiled.compiled != bedrockCP {
+			t.Fatal("valid WithTransformedCallerHeaders did not preserve CompiledProfile pointer for bedrock-anthropic-invoke")
+		}
+
+		reqUncompiled, _ := http.NewRequest(http.MethodPost, "https://bedrock-runtime.us-east-1.amazonaws.com/model/claude/invoke", nil)
+		reqCompiled, _ := http.NewRequest(http.MethodPost, "https://bedrock-runtime.us-east-1.amazonaws.com/model/claude/invoke", nil)
+		if err := mergedUncompiled.ApplySemantic(reqUncompiled); err != nil {
+			t.Fatalf("uncompiled ApplySemantic failed: %v", err)
+		}
+		if err := mergedCompiled.ApplySemantic(reqCompiled); err != nil {
+			t.Fatalf("compiled ApplySemantic failed: %v", err)
+		}
+		if reqUncompiled.Header.Get("Anthropic-Beta") != "" || reqCompiled.Header.Get("Anthropic-Beta") != "" {
+			t.Fatalf("bedrock-anthropic-invoke leaked Anthropic-Beta HTTP header: uncompiled=%q compiled=%q", reqUncompiled.Header.Get("Anthropic-Beta"), reqCompiled.Header.Get("Anthropic-Beta"))
+		}
+		if !reflect.DeepEqual(reqCompiled.Header, reqUncompiled.Header) {
+			t.Fatalf("ApplySemantic header mismatch: compiled=%v uncompiled=%v", reqCompiled.Header, reqUncompiled.Header)
+		}
+
+		doc, err := oif.ParseJSON([]byte(`{"model":"claude","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`), oif.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wrappedUncompiled, changedU, errU := mergedUncompiled.WrapDocument(doc, wire.Anthropic)
+		wrappedCompiled, changedC, errC := mergedCompiled.WrapDocument(doc, wire.Anthropic)
+		if errU != nil || errC != nil || !changedU || !changedC {
+			t.Fatalf("WrapDocument parity failed: uncompiled=(%v,%v) compiled=(%v,%v)", changedU, errU, changedC, errC)
+		}
+		if wrappedCompiled.Raw() != wrappedUncompiled.Raw() {
+			t.Fatalf("WrapDocument body mismatch:\ncompiled:   %s\nuncompiled: %s", wrappedCompiled.Raw(), wrappedUncompiled.Raw())
+		}
+	})
 
 	// Invalid header cases must be rejected with exact error parity.
 	invalidCases := []struct {

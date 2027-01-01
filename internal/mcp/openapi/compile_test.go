@@ -883,3 +883,325 @@ func TestBodyFlatteningRestrictions(t *testing.T) {
 		})
 	}
 }
+
+func TestCompileNullableSchemas(t *testing.T) {
+	const spec = `{
+		"openapi": "3.0.3",
+		"info": {"title": "Nullable API", "version": "1.0.0"},
+		"servers": [{"url": "https://api.example.com"}],
+		"components": {
+			"schemas": {
+				"Address": {
+					"type": "object",
+					"required": ["city"],
+					"properties": {
+						"city": {"type": "string", "minLength": 1}
+					},
+					"additionalProperties": false
+				}
+			}
+		},
+		"paths": {
+			"/records": {
+				"post": {
+					"operationId": "create_record",
+					"parameters": [
+						{
+							"name": "status",
+							"in": "query",
+							"description": "Param fallback description",
+							"schema": {
+								"type": "string",
+								"enum": ["draft", "published"],
+								"nullable": true,
+								"description": "Schema status description",
+								"default": "draft"
+							}
+						},
+						{
+							"name": "kind",
+							"in": "query",
+							"description": "Kind param description",
+							"schema": {
+								"type": "string",
+								"enum": ["a", "b"],
+								"nullable": true
+							}
+						}
+					],
+					"requestBody": {
+						"required": true,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"address": {
+											"allOf": [{"$ref": "#/components/schemas/Address"}],
+											"nullable": true,
+											"description": "Optional shipping address"
+										},
+										"contact": {
+											"oneOf": [
+												{"type": "string", "minLength": 3},
+												{"type": "integer", "minimum": 1}
+											],
+											"nullable": true
+										},
+										"contactWithNullableBranch": {
+											"oneOf": [
+												{"type": "string", "nullable": true},
+												{"type": "integer"}
+											],
+											"nullable": true
+										},
+										"tag": {
+											"anyOf": [
+												{"type": "string", "minLength": 2},
+												{"type": "boolean"}
+											],
+											"nullable": true
+										},
+										"tier": {
+											"type": "string",
+											"enum": ["free", "pro"],
+											"nullable": true
+										},
+										"version": {
+											"type": "integer",
+											"const": 2,
+											"nullable": true
+										},
+										"implicitObj": {
+											"nullable": true,
+											"required": ["label"],
+											"properties": {
+												"label": {"type": "string"}
+											},
+											"additionalProperties": false
+										},
+										"note": {
+											"type": "string",
+											"nullable": true
+										}
+									},
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"responses": {"200": {"description": "OK"}}
+				}
+			},
+			"/nullable-body": {
+				"post": {
+					"operationId": "set_nullable_body",
+					"requestBody": {
+						"required": true,
+						"description": "Nullable request body",
+						"content": {
+							"application/json": {
+								"schema": {
+									"nullable": true,
+									"required": ["name"],
+									"properties": {
+										"name": {"type": "string"}
+									},
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"responses": {"200": {"description": "OK"}}
+				}
+			}
+		}
+	}`
+
+	compiled, err := CompileBytes([]byte(spec), permissivePolicy(), Options{})
+	if err != nil {
+		t.Fatalf("CompileBytes failed: %v", err)
+	}
+	if len(compiled.Binding.Operations) != 2 {
+		t.Fatalf("got %d operations, want 2", len(compiled.Binding.Operations))
+	}
+
+	opsByName := make(map[string]routing.MCPOpenAPIOperation, len(compiled.Binding.Operations))
+	for _, op := range compiled.Binding.Operations {
+		opsByName[op.ToolName] = op
+	}
+
+	createOp := opsByName["create_record"]
+	if err := routing.ValidateToolSchema(createOp.InputSchema); err != nil {
+		t.Fatalf("create_record schema invalid: %v", err)
+	}
+
+	// Verify lifted description and default on wrapped enum parameter schemas,
+	// and parameter description fallback when schema has no description.
+	var parsedSchema map[string]any
+	if err := json.Unmarshal(createOp.InputSchema, &parsedSchema); err != nil {
+		t.Fatalf("unmarshal InputSchema: %v", err)
+	}
+	props := parsedSchema["properties"].(map[string]any)
+	statusProp := props["status"].(map[string]any)
+	if statusProp["description"] != "Schema status description" {
+		t.Errorf("status description = %v, want %q", statusProp["description"], "Schema status description")
+	}
+	if statusProp["default"] != "draft" {
+		t.Errorf("status default = %v, want %q", statusProp["default"], "draft")
+	}
+	statusAnyOf, ok := statusProp["anyOf"].([]any)
+	if !ok || len(statusAnyOf) != 2 {
+		t.Fatalf("status anyOf = %#v, want 2 branches", statusProp["anyOf"])
+	}
+	innerStatus := statusAnyOf[0].(map[string]any)
+	if _, hasDesc := innerStatus["description"]; hasDesc {
+		t.Errorf("expected description lifted out of inner enum schema, still present: %#v", innerStatus)
+	}
+	if _, hasDef := innerStatus["default"]; hasDef {
+		t.Errorf("expected default lifted out of inner enum schema, still present: %#v", innerStatus)
+	}
+
+	kindProp := props["kind"].(map[string]any)
+	if kindProp["description"] != "Kind param description" {
+		t.Errorf("kind description = %v, want %q", kindProp["description"], "Kind param description")
+	}
+
+	validArgs := []struct {
+		name string
+		raw  string
+	}{
+		{"all null values", `{"status":null,"kind":null,"address":null,"contact":null,"contactWithNullableBranch":null,"tag":null,"tier":null,"version":null,"implicitObj":null,"note":null}`},
+		{"valid non-null values", `{"status":"published","kind":"a","address":{"city":"London"},"contact":"abc","contactWithNullableBranch":"ok","tag":"hi","tier":"pro","version":2,"implicitObj":{"label":"x"},"note":"hello"}`},
+		{"valid alternate combinator branches", `{"contact":42,"contactWithNullableBranch":7,"tag":true}`},
+	}
+	for _, tc := range validArgs {
+		if err := routing.ValidateToolArguments(createOp.InputSchema, json.RawMessage(tc.raw)); err != nil {
+			t.Errorf("%s: valid args %s rejected: %v (schema: %s)", tc.name, tc.raw, err, createOp.InputSchema)
+		}
+	}
+
+	invalidArgs := []struct {
+		name string
+		raw  string
+	}{
+		{"invalid enum", `{"tier":"enterprise"}`},
+		{"invalid status enum", `{"status":"archived"}`},
+		{"invalid const", `{"version":3}`},
+		{"invalid allOf $ref missing required field", `{"address":{}}`},
+		{"invalid allOf $ref empty city", `{"address":{"city":""}}`},
+		{"invalid oneOf too short string", `{"contact":"ab"}`},
+		{"invalid oneOf wrong type", `{"contact":true}`},
+		{"invalid oneOf with nullable branch wrong type", `{"contactWithNullableBranch":true}`},
+		{"invalid anyOf too short string", `{"tag":"x"}`},
+		{"invalid anyOf wrong type", `{"tag":123}`},
+		{"invalid implicit object missing required", `{"implicitObj":{}}`},
+		{"invalid implicit object wrong type", `{"implicitObj":"not-an-object"}`},
+		{"invalid single-type wrong type", `{"note":123}`},
+	}
+	for _, tc := range invalidArgs {
+		if err := routing.ValidateToolArguments(createOp.InputSchema, json.RawMessage(tc.raw)); err == nil {
+			t.Errorf("%s: invalid args %s accepted (schema: %s)", tc.name, tc.raw, createOp.InputSchema)
+		}
+	}
+
+	// Verify nullable implicit-object request body is not flattened and accepts null or object.
+	nullableBodyOp := opsByName["set_nullable_body"]
+	if nullableBodyOp.BodyIsRoot {
+		t.Fatalf("nullable request body should not be flattened to root")
+	}
+	if nullableBodyOp.BodyProperty != "body" {
+		t.Fatalf("BodyProperty = %q, want %q", nullableBodyOp.BodyProperty, "body")
+	}
+	for _, raw := range []string{`{"body":null}`, `{"body":{"name":"alice"}}`} {
+		if err := routing.ValidateToolArguments(nullableBodyOp.InputSchema, json.RawMessage(raw)); err != nil {
+			t.Errorf("valid nullable body args %s rejected: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{`{"body":{}}`, `{"body":"wrong"}`, `{}`} {
+		if err := routing.ValidateToolArguments(nullableBodyOp.InputSchema, json.RawMessage(raw)); err == nil {
+			t.Errorf("invalid nullable body args %s accepted", raw)
+		}
+	}
+}
+
+func TestCompileNullableMultiTypeSchemas(t *testing.T) {
+	const spec = `{
+		"openapi": "3.1.0",
+		"info": {"title": "Multi-type Nullable API", "version": "1.0.0"},
+		"servers": [{"url": "https://api.example.com"}],
+		"paths": {
+			"/items": {
+				"post": {
+					"operationId": "create_item",
+					"requestBody": {
+						"required": true,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"multi": {
+											"type": ["string", "integer"],
+											"nullable": true
+										},
+										"alreadyNullable": {
+											"type": ["string", "null"],
+											"nullable": true
+										},
+										"multiEnum": {
+											"type": ["string", "integer"],
+											"enum": ["auto", 1],
+											"nullable": true
+										}
+									},
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"responses": {"200": {"description": "OK"}}
+				}
+			}
+		}
+	}`
+
+	compiled, err := CompileBytes([]byte(spec), permissivePolicy(), Options{})
+	if err != nil {
+		t.Fatalf("CompileBytes failed: %v", err)
+	}
+	op := compiled.Binding.Operations[0]
+	if err := routing.ValidateToolSchema(op.InputSchema); err != nil {
+		t.Fatalf("schema invalid: %v", err)
+	}
+
+	var parsedSchema map[string]any
+	if err := json.Unmarshal(op.InputSchema, &parsedSchema); err != nil {
+		t.Fatalf("unmarshal InputSchema: %v", err)
+	}
+	props := parsedSchema["properties"].(map[string]any)
+	alreadyNullableTypes := props["alreadyNullable"].(map[string]any)["type"].([]any)
+	if len(alreadyNullableTypes) != 2 {
+		t.Fatalf("alreadyNullable type = %v, want 2 unique entries without duplicate null", alreadyNullableTypes)
+	}
+
+	for _, raw := range []string{
+		`{"multi":null,"alreadyNullable":null,"multiEnum":null}`,
+		`{"multi":"abc","alreadyNullable":"def","multiEnum":"auto"}`,
+		`{"multi":42,"multiEnum":1}`,
+	} {
+		if err := routing.ValidateToolArguments(op.InputSchema, json.RawMessage(raw)); err != nil {
+			t.Errorf("valid args %s rejected: %v (schema: %s)", raw, err, op.InputSchema)
+		}
+	}
+	for _, raw := range []string{
+		`{"multi":true}`,
+		`{"alreadyNullable":42}`,
+		`{"multiEnum":"other"}`,
+		`{"multiEnum":2}`,
+	} {
+		if err := routing.ValidateToolArguments(op.InputSchema, json.RawMessage(raw)); err == nil {
+			t.Errorf("invalid args %s accepted (schema: %s)", raw, op.InputSchema)
+		}
+	}
+}

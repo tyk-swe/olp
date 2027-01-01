@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/url"
 	"strings"
@@ -86,7 +87,7 @@ func (a Adapter) ExchangeGrant(ctx context.Context, exchange abi.GrantExchange) 
 	if !validToken(code) {
 		return abi.Grant{}, invalid()
 	}
-	return a.issue(ctx, tokenRequest{GrantType: "authorization_code", ClientID: ClientID, RedirectURI: RedirectURI, Code: code, State: state.State, CodeVerifier: state.Verifier})
+	return a.issue(ctx, tokenRequest{GrantType: "authorization_code", ClientID: ClientID, RedirectURI: RedirectURI, Code: code, State: state.State, CodeVerifier: state.Verifier}, nil)
 }
 
 func callback(input string) (string, string) {
@@ -105,7 +106,7 @@ func (a Adapter) RefreshGrant(ctx context.Context, refresh abi.GrantRefresh) (ab
 	if refresh.Profile != ProfileID || !validToken(refresh.RefreshToken) {
 		return abi.Grant{}, invalid()
 	}
-	grant, err := a.issue(ctx, tokenRequest{GrantType: "refresh_token", ClientID: ClientID, RefreshToken: refresh.RefreshToken})
+	grant, err := a.issue(ctx, tokenRequest{GrantType: "refresh_token", ClientID: ClientID, RefreshToken: refresh.RefreshToken}, refresh.Facts)
 	if err != nil {
 		return abi.Grant{}, err
 	}
@@ -157,7 +158,7 @@ const (
 	claudeOAuthAccept    = "application/json, text/plain, */*"
 )
 
-func (a Adapter) issue(ctx context.Context, request tokenRequest) (abi.Grant, error) {
+func (a Adapter) issue(ctx context.Context, request tokenRequest, existingFacts map[string]string) (abi.Grant, error) {
 	body, err := json.Marshal(request)
 	if err != nil {
 		return abi.Grant{}, invalid()
@@ -191,6 +192,9 @@ func (a Adapter) issue(ctx context.Context, request tokenRequest) (abi.Grant, er
 		},
 	})
 	if err != nil {
+		if existingPrincipal := Principal(existingFacts); existingPrincipal != "" && isTransientError(err) {
+			return abi.Grant{AccessToken: tokens.AccessToken, RefreshToken: tokens.RefreshToken, ExpiresIn: tokens.ExpiresIn, Principal: existingPrincipal, Facts: maps.Clone(existingFacts)}, nil
+		}
 		return abi.Grant{}, err
 	}
 
@@ -223,7 +227,7 @@ func authorizationCall[T tokenResponse | profile](ctx context.Context, a Adapter
 		return output, &abi.Error{Code: abi.CodeHTTPFailed, Message: "Claude authorization request did not complete."}
 	}
 	if response.Status != 200 {
-		code := responseCode(response.Status, response.Body)
+		code := responseCode(response.Status, response.Header, response.Body)
 		return output, &abi.Error{Code: code, Message: "Claude authorization endpoint refused the request."}
 	}
 	if _, err := oif.ParseJSON(response.Body, oif.Limits{MaxBytes: 64 << 10, MaxDepth: 16, MaxNodes: 1024}); err != nil {
@@ -235,9 +239,12 @@ func authorizationCall[T tokenResponse | profile](ctx context.Context, a Adapter
 	return output, nil
 }
 
-func responseCode(status int, body []byte) string {
+func responseCode(status int, headers map[string][]string, body []byte) string {
 	if status == 401 {
 		return abi.CodeInvalidGrant
+	}
+	if status == 429 || (status >= 500 && status <= 599) || isCloudflareAuthChallenge(status, headers, body) {
+		return abi.CodeSlowDown
 	}
 	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: 64 << 10, MaxDepth: 16, MaxNodes: 1024})
 	if err != nil {
@@ -250,6 +257,35 @@ func responseCode(status int, body []byte) string {
 		}
 	}
 	return "claude_authorization_failed"
+}
+
+func isTransientError(err error) bool {
+	reported, ok := errors.AsType[*abi.Error](err)
+	return ok && (reported.Code == abi.CodeSlowDown || reported.Code == abi.CodeHTTPFailed)
+}
+
+func isCloudflareAuthChallenge(status int, headers map[string][]string, body []byte) bool {
+	if status != 403 && status != 429 {
+		return false
+	}
+	for name, values := range headers {
+		if strings.EqualFold(name, "Cf-Mitigated") && len(values) == 1 && strings.TrimSpace(values[0]) != "" {
+			return true
+		}
+	}
+	lower := strings.ToLower(string(body))
+	if strings.Contains(lower, "challenge-platform") ||
+		strings.Contains(lower, "__cf_chl_") ||
+		strings.Contains(lower, "cf-browser-verification") {
+		return true
+	}
+	if strings.Contains(lower, "cloudflare") && (strings.Contains(lower, "just a moment") ||
+		strings.Contains(lower, "attention required") ||
+		strings.Contains(lower, "enable javascript and cookies") ||
+		(status == 429 && strings.Contains(lower, "error 1015"))) {
+		return true
+	}
+	return false
 }
 
 func invalid() error {

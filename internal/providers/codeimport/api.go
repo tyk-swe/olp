@@ -104,7 +104,7 @@ func (s *API) importCredentialsAs(r *http.Request, p authz.Principal, adapter co
 	}
 	refresh := credentials.refreshWithOptions(cfg.Options.PluginOptions)
 	grant, err := s.plugins.RefreshGrant(r.Context(), cfg.ProfileRevision, refresh, client, credentials.secrets)
-	if err != nil || grants.ValidateTokenMaterial(grant.AccessToken, grant.RefreshToken, grant.ExpiresIn) != nil || !credentials.matches(grant) || slot.CredentialID != nil && slot.Principal != grant.Principal {
+	if err != nil || grants.ValidateTokenMaterial(grant.AccessToken, grant.RefreshToken, grant.ExpiresIn) != nil || !credentials.matches(r.Context(), client, grant) || slot.CredentialID != nil && slot.Principal != grant.Principal {
 		if auditErr := s.providers.AuditFailedGrantEnrollment(r, id); auditErr != nil {
 			return httpkit.Reply{}, auditErr
 		}
@@ -152,7 +152,7 @@ func (s *API) stageCredentialImport(request *http.Request, current providers.Gra
 type importedCredential struct {
 	refresh abi.GrantRefresh
 	secrets []string
-	matches func(abi.Grant) bool
+	matches func(context.Context, *http.Client, abi.Grant) bool
 }
 
 func (c importedCredential) refreshWithOptions(options map[string]string) abi.GrantRefresh {
@@ -161,6 +161,7 @@ func (c importedCredential) refreshWithOptions(options map[string]string) abi.Gr
 
 type verifiableCredentialImport interface {
 	Verify(ctx context.Context, client *http.Client) (abi.GrantRefresh, error)
+	VerifyWithAccessToken(ctx context.Context, client *http.Client, accessToken string) (abi.GrantRefresh, error)
 	Secrets() []string
 }
 
@@ -172,8 +173,15 @@ func verifyCredentialImport(ctx context.Context, client *http.Client, credential
 	return importedCredential{
 		refresh: refresh,
 		secrets: credentials.Secrets(),
-		matches: func(grant abi.Grant) bool {
-			return grant.Principal == principal(refresh.Facts) && maps.Equal(grant.Facts, refresh.Facts)
+		matches: func(ctx context.Context, client *http.Client, grant abi.Grant) bool {
+			if grant.Principal == "" || grant.Principal != principal(refresh.Facts) || !maps.Equal(grant.Facts, refresh.Facts) {
+				return false
+			}
+			verified, err := credentials.VerifyWithAccessToken(ctx, client, grant.AccessToken)
+			if err != nil {
+				return false
+			}
+			return principal(verified.Facts) != "" && principal(verified.Facts) == principal(refresh.Facts) && maps.Equal(verified.Facts, refresh.Facts)
 		},
 	}, nil
 }
@@ -185,7 +193,9 @@ func prepareCredentialImport(ctx context.Context, adapter code.Adapter, input, c
 		if err != nil {
 			return importedCredential{}, err
 		}
-		return importedCredential{refresh: credentials.RefreshRequest(), secrets: credentials.Secrets(), matches: credentials.Matches}, nil
+		return importedCredential{refresh: credentials.RefreshRequest(), secrets: credentials.Secrets(), matches: func(_ context.Context, _ *http.Client, grant abi.Grant) bool {
+			return credentials.Matches(grant)
+		}}, nil
 	case code.AdapterClaude:
 		credentials, err := claude.ParseCredentialImport(input, time.Now())
 		if err != nil {

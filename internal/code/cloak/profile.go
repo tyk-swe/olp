@@ -196,6 +196,10 @@ var crossClientPrefixes = []string{
 	"x-helicone-",
 }
 
+func SanitizeCrossClientHeaders(src http.Header, target Profile) http.Header {
+	return sanitizeCrossClientHeaders(src, target)
+}
+
 func sanitizeCrossClientHeaders(src http.Header, target Profile) http.Header {
 	out := make(http.Header, len(src))
 	for k, vs := range src {
@@ -248,6 +252,7 @@ func keepHeaderForTarget(lower string, target Profile) bool {
 		return strings.HasPrefix(lower, "x-goog-")
 	case ProfileOpenCodeCLI:
 		return strings.HasPrefix(lower, "x-opencode-") ||
+			strings.HasPrefix(lower, "anthropic-") ||
 			lower == "b3" || lower == "traceparent" ||
 			lower == "x-session-affinity" || lower == "x-session-id"
 	case ProfileKimiCode:

@@ -88,10 +88,6 @@ func (r Runner) ReserveCostCall(c CostCaps, amount, leaseID string, ttl time.Dur
 	}
 }
 
-func (r Runner) VerifyCost(ctx context.Context, c CostCaps) error {
-	return r.decided(ctx, r.costCall(c, "verify", "", 0), c.Owner.Basis)
-}
-
 func (r Runner) VerifyCostCall(c CostCaps) Call {
 	return Call{
 		call:   r.costCall(c, "verify", "", 0),
