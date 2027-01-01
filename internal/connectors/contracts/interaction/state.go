@@ -66,7 +66,7 @@ func retainsProviderState(root oif.Value, encodedWire wire.Format, queued bool) 
 }
 
 func inspectStateReferences(root oif.Value, context Context) (referenced, retains, unsupported bool, err error) {
-	for _, name := range [...]string{"previous_response_id", "conversation", "cachedContent"} {
+	for _, name := range [...]string{"previous_response_id", "conversation"} {
 		value, present := root.Lookup(name)
 		if !present || value.Kind() == oif.Null {
 			continue
@@ -82,6 +82,15 @@ func inspectStateReferences(root oif.Value, context Context) (referenced, retain
 			return false, false, false, incompatible("resource_affinity", "/"+name, "resolved_resource_affinity", "Provider resources require resolved historical serving authority.")
 		}
 	}
+	for _, cache := range wire.GeminiCacheReferences(root) {
+		referenced = true
+		if !pointerReferenceResolved(cache.Pointer, cache.Value, context.ResolvedResources) {
+			unsupported = true
+		}
+		if context.RequiredServing == nil {
+			return false, false, false, incompatible("resource_affinity", cache.Pointer, "resolved_resource_affinity", "Provider resources require resolved historical serving authority.")
+		}
+	}
 	return referenced, retains, unsupported, nil
 }
 
@@ -92,6 +101,10 @@ func stateReferenceResolved(name string, value oif.Value, resolved map[string]st
 		pointer += "/id"
 		target, _ = value.Lookup("id")
 	}
+	return pointerReferenceResolved(pointer, target, resolved)
+}
+
+func pointerReferenceResolved(pointer string, target oif.Value, resolved map[string]string) bool {
 	id, valid := target.Text()
 	return valid && resolved[pointer] != "" && resolved[pointer] == id
 }
@@ -194,8 +207,9 @@ func isDeclaredClientTool(tool oif.Value, index int, encodedWire wire.Format, re
 		return kind == "function", nil
 	case wire.Anthropic:
 		return (kind == "" || kind == "custom") && member(tool, "name").Kind() == oif.String, nil
-	case wire.Gemini:
-		return member(tool, "functionDeclarations").Kind() == oif.Array, nil
+	case wire.Gemini, wire.GeminiStream:
+		return member(tool, "functionDeclarations").Kind() == oif.Array ||
+			member(tool, "function_declarations").Kind() == oif.Array, nil
 	default:
 		return false, nil
 	}
@@ -261,7 +275,7 @@ func hasToolHistory(value oif.Value) bool {
 
 func isToolHistoryMember(m oif.Member) bool {
 	switch m.Name {
-	case "tool_calls", "function_call", "functionCall", "functionResponse", "toolUse", "toolResult":
+	case "tool_calls", "function_call", "functionCall", "functionResponse", "function_response", "toolUse", "toolResult":
 		return true
 	case "type":
 		switch valueText(m.Value) {

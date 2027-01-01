@@ -335,3 +335,152 @@ func TestServiceBindReportsFirstFailingPointerInDocumentOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceBindRewritesSnakeCaseCachedContent(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	cacheLocal := resources.LocalID("context_cache", uuid.MustParse("0195b6e8-4f20-7c10-a91b-123456789a19"))
+	cacheRes := testBindResource("context_cache", cacheLocal, "cachedContents/up-cache-snake", "gemini-route", "slot-1", "gemini-2.5-pro", now)
+	cacheRes.Metadata = json.RawMessage(`{"model":"models/gemini-2.5-pro","total_token_count":256,"no_cached_tools":true}`)
+
+	var gotLookups []resources.LocalLookup
+	svc := &Service{
+		now: func() time.Time { return now },
+		getManyFn: func(_ context.Context, _ string, lookups []resources.LocalLookup) ([]*resources.Resource, []error, error) {
+			gotLookups = append(gotLookups, lookups...)
+			return []*resources.Resource{cacheRes}, []error{nil}, nil
+		},
+	}
+
+	bindings, failure := svc.Bind(t.Context(), GenerationRequest{
+		Parsed:             testBindRequest(t, wire.Gemini, "gemini-route", `{"cached_content":"cachedContents/`+cacheLocal+`","contents":[]}`),
+		KeyID:              "key-1",
+		AllowProviderState: true,
+	}, func(_ context.Context, _ *resources.Resource, _ *DurableDocument) (GenerationTarget, *fault.Error) {
+		return testBindTarget("gemini", "gemini-2.5-pro"), nil
+	})
+	if failure != nil {
+		t.Fatalf("Bind failed: %+v", failure)
+	}
+	wantLookups := []resources.LocalLookup{{Kind: "context_cache", LocalID: cacheLocal}}
+	if !reflect.DeepEqual(gotLookups, wantLookups) {
+		t.Fatalf("got lookups = %+v, want %+v", gotLookups, wantLookups)
+	}
+	if bindings.Resolved()["/cached_content"] != "cachedContents/up-cache-snake" || bindings.CacheInput != 256 {
+		t.Fatalf("unexpected cache bindings: resolved=%+v cacheInput=%d", bindings.Resolved(), bindings.CacheInput)
+	}
+	rewritten, present := bindings.Parsed.OIF().Document().Lookup("/cached_content")
+	if text, ok := rewritten.Text(); !present || !ok || text != "cachedContents/up-cache-snake" {
+		t.Fatalf("rewritten /cached_content = %q (present=%t, ok=%t), want cachedContents/up-cache-snake", text, present, ok)
+	}
+	if _, hasCamel := bindings.Parsed.OIF().Document().Lookup("/cachedContent"); hasCamel {
+		t.Fatalf("unexpected camelCase /cachedContent key created during rewrite")
+	}
+}
+
+func TestGeminiInRequestAndBindRejectUnauthorizedAliasesAndNestedRefs(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	svc := &Service{
+		now: func() time.Time { return now },
+		getManyFn: func(_ context.Context, _ string, lookups []resources.LocalLookup) ([]*resources.Resource, []error, error) {
+			return make([]*resources.Resource, len(lookups)), make([]error, len(lookups)), nil
+		},
+	}
+
+	fileRejectCases := []struct {
+		name   string
+		family wire.Format
+		raw    string
+		want   map[string]string
+	}{
+		{
+			name:   "snake_case file_data file_uri",
+			family: wire.Gemini,
+			raw:    `{"contents":[{"role":"user","parts":[{"file_data":{"file_uri":"files/123"}}]}]}`,
+			want:   map[string]string{"/contents/0/parts/0/file_data/file_uri": "files/123"},
+		},
+		{
+			name:   "snake_case system_instruction file_data",
+			family: wire.GeminiStream,
+			raw:    `{"system_instruction":{"parts":[{"file_data":{"file_uri":"gs://bucket/sys.txt"}}]},"contents":[]}`,
+			want:   map[string]string{"/system_instruction/parts/0/file_data/file_uri": "gs://bucket/sys.txt"},
+		},
+		{
+			name:   "nested functionResponse.parts",
+			family: wire.Gemini,
+			raw:    `{"contents":[{"role":"user","parts":[{"functionResponse":{"name":"tool","parts":[{"fileData":{"fileUri":"files/nested-1"}}]}}]}]}`,
+			want:   map[string]string{"/contents/0/parts/0/functionResponse/parts/0/fileData/fileUri": "files/nested-1"},
+		},
+		{
+			name:   "nested function_response.parts",
+			family: wire.GeminiStream,
+			raw:    `{"contents":[{"role":"user","parts":[{"function_response":{"name":"tool","parts":[{"file_data":{"file_uri":"https://generativelanguage.googleapis.com/v1beta/files/nested-2"}}]}}]}]}`,
+			want:   map[string]string{"/contents/0/parts/0/function_response/parts/0/file_data/file_uri": "https://generativelanguage.googleapis.com/v1beta/files/nested-2"},
+		},
+		{
+			name:   "malformed URI fails closed",
+			family: wire.Gemini,
+			raw:    `{"contents":[{"role":"user","parts":[{"file_data":{"file_uri":"://malformed"}}]}]}`,
+			want:   map[string]string{"/contents/0/parts/0/file_data/file_uri": "://malformed"},
+		},
+	}
+
+	for _, tc := range fileRejectCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := testBindRequest(t, tc.family, "gemini-route", tc.raw)
+			if got := GeminiFileURIs(req.OIF().Document().Root()); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("GeminiFileURIs = %v, want %v", got, tc.want)
+			}
+			if _, err := InRequest(req.OIF().Document(), tc.family, false); err == nil {
+				t.Fatalf("InRequest(allowProviderState=false) succeeded, want error")
+			}
+			if _, failure := svc.Bind(t.Context(), GenerationRequest{
+				Parsed:             req,
+				KeyID:              "key-1",
+				AllowProviderState: false,
+			}, nil); failure == nil || failure.Code != "invalid_resource_reference" {
+				t.Fatalf("Bind(allowProviderState=false) failure = %+v, want invalid_resource_reference", failure)
+			}
+		})
+	}
+
+	t.Run("unauthorized cached_content rejected at Bind", func(t *testing.T) {
+		t.Parallel()
+		req := testBindRequest(t, wire.Gemini, "gemini-route", `{"cached_content":"cachedContents/abc","contents":[]}`)
+		refs, err := InRequest(req.OIF().Document(), wire.Gemini, false)
+		if err != nil {
+			t.Fatalf("InRequest error = %v", err)
+		}
+		want := []Reference{{Pointer: "/cached_content", Kind: "context_cache", ID: "cachedContents/abc"}}
+		if !reflect.DeepEqual(refs, want) {
+			t.Fatalf("InRequest = %+v, want %+v", refs, want)
+		}
+		if _, failure := svc.Bind(t.Context(), GenerationRequest{
+			Parsed:             req,
+			KeyID:              "key-1",
+			AllowProviderState: false,
+		}, nil); failure == nil || failure.Code != "provider_state_forbidden" {
+			t.Fatalf("Bind(allowProviderState=false) failure = %+v, want provider_state_forbidden", failure)
+		}
+	})
+
+	t.Run("both cachedContent and cached_content returned in order", func(t *testing.T) {
+		t.Parallel()
+		req := testBindRequest(t, wire.Gemini, "gemini-route", `{"cachedContent":"cachedContents/a","cached_content":"cachedContents/b","contents":[]}`)
+		refs, err := InRequest(req.OIF().Document(), wire.Gemini, true)
+		if err != nil {
+			t.Fatalf("InRequest error = %v", err)
+		}
+		want := []Reference{
+			{Pointer: "/cachedContent", Kind: "context_cache", ID: "cachedContents/a"},
+			{Pointer: "/cached_content", Kind: "context_cache", ID: "cachedContents/b"},
+		}
+		if !reflect.DeepEqual(refs, want) {
+			t.Fatalf("InRequest = %+v, want %+v", refs, want)
+		}
+	})
+}

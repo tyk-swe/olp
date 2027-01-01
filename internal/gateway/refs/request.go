@@ -2,10 +2,8 @@ package refs
 
 import (
 	"errors"
-	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -19,11 +17,23 @@ var errContainer = errors.New("container execution is outside the container life
 func InRequest(source oif.Document, family wire.Format, allowProviderState bool) ([]Reference, error) {
 	switch family {
 	case wire.Gemini, wire.GeminiStream:
-		if !allowProviderState && len(GeminiFileURIs(source.Root())) > 0 {
-			return nil, errors.New("Provider-managed Gemini files require allow_provider_state.")
+		inspected := wire.InspectGeminiReferences(source.Root())
+		if !allowProviderState {
+			for _, file := range inspected.Files {
+				if uri, ok := file.Value.Chars(); ok && wire.IsProviderManagedGeminiURI(uri) {
+					return nil, errors.New("Provider-managed Gemini files require allow_provider_state.")
+				}
+			}
 		}
-		cache, _ := source.Root().Lookup("cachedContent")
-		return named("/cachedContent", "context_cache", cache)
+		var out []Reference
+		for _, cache := range inspected.Caches {
+			refs, err := named(cache.Pointer, "context_cache", cache.Value)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, refs...)
+		}
+		return out, nil
 	case wire.Responses:
 		return responsesReferences(source.Root(), allowProviderState)
 	}
@@ -43,35 +53,12 @@ func named(pointer, kind string, value oif.Value) ([]Reference, error) {
 
 func GeminiFileURIs(root oif.Value) map[string]string {
 	files := make(map[string]string)
-	collect := func(content oif.Value, path string) {
-		parts, _ := content.Lookup("parts")
-		for index, part := range parts.Elements() {
-			data, _ := part.Lookup("fileData")
-			uri, ok := wire.FieldString(data, "fileUri")
-			if ok && providerManaged(uri) {
-				files[path+"/parts/"+strconv.Itoa(index)+"/fileData/fileUri"] = uri
-			}
+	for _, file := range wire.InspectGeminiReferences(root).Files {
+		if uri, ok := file.Value.Text(); ok && wire.IsProviderManagedGeminiURI(uri) {
+			files[file.Pointer] = uri
 		}
 	}
-	contents, _ := root.Lookup("contents")
-	for index, content := range contents.Elements() {
-		collect(content, "/contents/"+strconv.Itoa(index))
-	}
-	system, _ := root.Lookup("systemInstruction")
-	collect(system, "/systemInstruction")
 	return files
-}
-
-func providerManaged(uri string) bool {
-	if strings.HasPrefix(strings.TrimPrefix(uri, "/"), "files/") {
-		return true
-	}
-	parsed, _ := url.Parse(uri)
-	if parsed == nil {
-		return false
-	}
-	return strings.EqualFold(strings.TrimSuffix(parsed.Hostname(), "."), "generativelanguage.googleapis.com") ||
-		strings.EqualFold(parsed.Scheme, "gs") || strings.EqualFold(parsed.Scheme, "s3")
 }
 
 func responsesReferences(root oif.Value, allowProviderState bool) ([]Reference, error) {

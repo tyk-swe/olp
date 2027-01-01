@@ -1,9 +1,7 @@
 package interaction
 
 import (
-	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -36,6 +34,9 @@ func (c assetChecker) requireIfPresent(parent oif.Value, field, path string) err
 func checkAssetResources(document oif.Document, encodedWire wire.Format, resolved map[string]string) error {
 	checker := assetChecker{document: document, resolved: resolved}
 	root := document.Root()
+	if encodedWire == wire.Gemini || encodedWire == wire.GeminiStream {
+		return checker.checkGeminiAssets(root)
+	}
 	if encodedWire == wire.Responses {
 		if err := checker.checkResponsesToolAssets(root); err != nil {
 			return err
@@ -127,8 +128,6 @@ func (c assetChecker) checkAssetPart(part oif.Value, at string, encodedWire wire
 		return c.checkOpenAIAssetPart(part, at)
 	case wire.Anthropic:
 		return c.checkAnthropicAssetPart(part, at, encodedWire)
-	case wire.Gemini, wire.GeminiStream:
-		return c.checkGeminiAssetPart(part, at)
 	case wire.Bedrock:
 		return c.checkBedrockAssetPart(part, at, encodedWire)
 	default:
@@ -165,23 +164,17 @@ func (c assetChecker) checkAnthropicAssetPart(part oif.Value, at string, encoded
 	return nil
 }
 
-func (c assetChecker) checkGeminiAssetPart(part oif.Value, at string) error {
-	uri := valueText(member(member(part, "fileData"), "fileUri"))
-	if uri == "" || !isProviderManagedGeminiURI(uri) {
-		return nil
+func (c assetChecker) checkGeminiAssets(root oif.Value) error {
+	for _, file := range wire.InspectGeminiReferences(root).Files {
+		uri, ok := file.Value.Chars()
+		if !ok || !wire.IsProviderManagedGeminiURI(uri) {
+			continue
+		}
+		if err := c.requireResolved(file.Pointer); err != nil {
+			return err
+		}
 	}
-	return c.requireResolved(at + "/fileData/fileUri")
-}
-
-func isProviderManagedGeminiURI(uri string) bool {
-	parsed, err := url.Parse(uri)
-	if err != nil {
-		return true
-	}
-	return strings.HasPrefix(strings.TrimPrefix(uri, "/"), "files/") ||
-		strings.EqualFold(strings.TrimSuffix(parsed.Hostname(), "."), "generativelanguage.googleapis.com") ||
-		strings.EqualFold(parsed.Scheme, "gs") ||
-		strings.EqualFold(parsed.Scheme, "s3")
+	return nil
 }
 
 func (c assetChecker) checkBedrockAssetPart(part oif.Value, at string, encodedWire wire.Format) error {
