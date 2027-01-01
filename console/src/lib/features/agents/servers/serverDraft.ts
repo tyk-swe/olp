@@ -1,6 +1,6 @@
 import { isSha256Hex, validated, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
-import type { MCPOpenAPIOperation, MCPServer, MCPServerUpdate } from './serverApi.js';
+import type { MCPOpenAPIOperation, MCPServer, MCPServerCatalogEntry, MCPServerUpdate } from './serverApi.js';
 import {
   serverPricingForm,
   validateServerPricing,
@@ -137,6 +137,23 @@ export function serverDraft(server: MCPServer | null): ServerDraft {
           perKeyCallsPerMinute: '60',
           perKeyMaxConcurrency: '8'
         }
+  };
+}
+
+export function serverDraftFromCatalog(entry: MCPServerCatalogEntry): ServerDraft {
+  const base = serverDraft(null);
+  const oauth = entry.auth_mode === 'oauth' ? entry.oauth : undefined;
+  return {
+    ...base,
+    name: entry.display_name,
+    transport: entry.transport,
+    endpoint: entry.endpoint,
+    oauth: Boolean(oauth),
+    audience: oauth?.audience ?? '',
+    scopes: oauth?.default_scopes.join(' ') ?? '',
+    authorizationEndpoint: oauth?.authorization_endpoint ?? '',
+    tokenEndpoint: oauth?.token_endpoint ?? '',
+    deviceEndpoint: oauth?.device_authorization_endpoint ?? ''
   };
 }
 

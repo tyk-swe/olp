@@ -12521,6 +12521,46 @@
         }
       }
     },
+    "/api/v1/mcp-servers/catalog": {
+      "get": {
+        "operationId": "list_mcp_server_catalog",
+        "tags": [
+          "mcp-servers"
+        ],
+        "summary": "list mcp server catalog",
+        "description": "Curated, read-only templates for common remote MCP servers bundled with OLP.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Curated remote MCP server templates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerCatalogResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          }
+        }
+      }
+    },
     "/api/v1/mcp-servers/openapi-preview": {
       "post": {
         "operationId": "preview_openapi_mcp_spec",
@@ -58048,6 +58088,109 @@
           "description",
           "input_schema"
         ]
+      },
+      "MCPServerCatalogEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slug",
+          "display_name",
+          "description",
+          "category",
+          "transport",
+          "endpoint",
+          "auth_mode",
+          "documentation_url"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "streamable_http"
+            ]
+          },
+          "endpoint": {
+            "type": "string",
+            "format": "uri"
+          },
+          "auth_mode": {
+            "type": "string",
+            "enum": [
+              "oauth",
+              "bearer",
+              "none"
+            ]
+          },
+          "oauth": {
+            "$ref": "#/components/schemas/MCPServerCatalogOAuth"
+          },
+          "documentation_url": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "MCPServerCatalogOAuth": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "token_endpoint",
+          "default_scopes"
+        ],
+        "properties": {
+          "authorization_endpoint": {
+            "type": "string",
+            "format": "uri"
+          },
+          "token_endpoint": {
+            "type": "string",
+            "format": "uri"
+          },
+          "device_authorization_endpoint": {
+            "type": "string",
+            "format": "uri"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "default_scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "MCPServerCatalogResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "items"
+        ],
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MCPServerCatalogEntry"
+            }
+          }
+        }
       },
       "MCPServerListResponse": {
         "type": "object",

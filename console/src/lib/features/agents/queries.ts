@@ -9,12 +9,18 @@ import {
   listTasks
 } from '#lib/features/agents/activity/activityApi.js';
 import { getInvestigation, listInvestigations } from '#lib/features/agents/investigations/investigationApi.js';
-import { listServers } from '#lib/features/agents/servers/serverApi.js';
+import { listServerCatalog, listServers } from '#lib/features/agents/servers/serverApi.js';
 
 const liveQuery = { staleTime: 0, gcTime: 0, retry: false } as const;
 
 export const agentQueries = {
   servers: () => queryOptions({ queryKey: agentKeys.servers(), queryFn: ({ signal }) => listServers(signal) }),
+  serverCatalog: () =>
+    queryOptions({
+      queryKey: agentKeys.serverCatalog(),
+      queryFn: ({ signal }) => listServerCatalog(signal),
+      staleTime: Infinity
+    }),
   delegations: (project: string, cursor?: string, delegationID?: string) =>
     queryOptions({
       ...liveQuery,
@@ -75,6 +81,7 @@ export const agentKeys = {
   call: (id: string) => ['mcp-tool-call', id] as const,
   grants: () => ['mcp-grants'] as const,
   mcpExecutables: () => ['mcp-executables'] as const,
+  serverCatalog: () => ['mcp-server-catalog'] as const,
   servers: () => servers,
   delegationOptions: (keyID: string) => ['agent-delegation-options', keyID] as const,
   runs: (project: string, cursor?: string) => ['agent-runs', project, cursor ?? ''] as const,

@@ -143,6 +143,7 @@
     "GET /api/v1/management-tokens/{management_token_id}": "Y-------------",
     "GET /api/v1/mcp-executables": "Y-------------",
     "GET /api/v1/mcp-servers": "YYYYYYYYYYYY--",
+    "GET /api/v1/mcp-servers/catalog": "YYYYYYYYYYYY--",
     "GET /api/v1/mcp-servers/{server_id}": "YYYYYYYYYYYY--",
     "GET /api/v1/mcp-servers/{server_id}/revisions/{revision_id}": "YYYYYYYYYYYY--",
     "GET /api/v1/mcp-tool-calls": "YYYYYYYYYYYY--",
