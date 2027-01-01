@@ -26674,6 +26674,355 @@
         ]
       }
     },
+    "/api/v1/request-exports": {
+      "get": {
+        "summary": "List async request export jobs",
+        "description": "Lists asynchronous request log export jobs created by the caller, newest first.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "listRequestExports",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Async request export jobs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestExportJobListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create async request export job",
+        "description": "Queues a background export job producing a gzip-compressed CSV or JSONL artifact up to 50,000 rows.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "createRequestExport",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequestExportRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Export job queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestExportJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/api/v1/request-exports/field-restrictions": {
+      "get": {
+        "summary": "Get export field restrictions",
+        "description": "Returns installation-wide denied export fields, whether the caller can export captured payload fields, and the available fields for each export format.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "getRequestExportFieldRestrictions",
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Export field restrictions and format schemas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportFieldRestrictionsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/request-exports/{export_id}": {
+      "get": {
+        "summary": "Get async request export job",
+        "description": "Returns the status, progress, and artifact metadata for an async request export job.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "getRequestExport",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestExportId"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Export job details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestExportJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete async request export job",
+        "description": "Deletes a non-running async request export job and removes its stored artifact.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "deleteRequestExport",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestExportId"
+          }
+        ],
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Export job deleted."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/request-exports/{export_id}/cancel": {
+      "post": {
+        "summary": "Cancel async request export job",
+        "description": "Cancels a queued or running async request export job and cleans up any partial artifact.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "cancelRequestExport",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestExportId"
+          }
+        ],
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated export job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestExportJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/request-exports/{export_id}/download": {
+      "get": {
+        "summary": "Download completed request export artifact",
+        "description": "Streams the gzip-compressed CSV or JSONL export artifact for a completed async export job.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "downloadRequestExport",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestExportId"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Gzip-compressed export artifact.",
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "description": "Export artifact has expired or is no longer available."
+          }
+        }
+      }
+    },
     "/api/v1/request-metadata/gateway-epochs": {
       "get": {
         "operationId": "list_request_metadata_gateway_epochs",
@@ -27159,6 +27508,9 @@
           },
           {
             "$ref": "#/components/parameters/RequestHasPayload"
+          },
+          {
+            "$ref": "#/components/parameters/RequestExportFields"
           }
         ],
         "responses": {
@@ -27221,6 +27573,9 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/RequestExportFields"
           },
           {
             "$ref": "#/components/parameters/RouteQuery"
@@ -30775,6 +31130,116 @@
           {
             "managementToken": [
               "read",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/export": {
+      "get": {
+        "operationId": "get_export_settings",
+        "summary": "Get installation export field controls",
+        "description": "Returns installation-wide denied export fields and the catalog of available export fields.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportSettingsResponse"
+                }
+              }
+            },
+            "description": "Export settings"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "settings",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "settings",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "update_export_settings",
+        "summary": "Update installation export field controls",
+        "description": "Updates installation-wide denied fields that are blocked across all synchronous and asynchronous request log exports.",
+        "parameters": [
+          {
+            "description": "Optional ETag for optimistic concurrency",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExportSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportSettingsResponse"
+                }
+              }
+            },
+            "description": "Updated export settings"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "settings",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "settings",
               "installation"
             ]
           }
@@ -37418,6 +37883,28 @@
       "RateCardIdPath": {
         "name": "rate_card_id",
         "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "RequestExportFields": {
+        "description": "Comma-separated or repeated list of export column/field names to include. Omit to include all permitted fields.",
+        "in": "query",
+        "name": "fields",
+        "required": false,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "RequestExportId": {
+        "description": "Async request export job identifier.",
+        "in": "path",
+        "name": "export_id",
         "required": true,
         "schema": {
           "format": "uuid",
@@ -52019,6 +52506,42 @@
         ],
         "type": "object"
       },
+      "CreateRequestExportRequest": {
+        "type": "object",
+        "required": [
+          "format"
+        ],
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "jsonl"
+            ]
+          },
+          "jsonl_format": {
+            "type": "string",
+            "enum": [
+              "eval_record",
+              "openai_messages"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50000
+          },
+          "filters": {
+            "$ref": "#/components/schemas/RequestExportFilters"
+          }
+        }
+      },
       "CreateRequestFeedbackRequest": {
         "description": "Weighted feedback payload targeting a specific request path parameter.",
         "properties": {
@@ -54350,6 +54873,80 @@
           "estimated_cost",
           "unpriced_requests"
         ]
+      },
+      "ExportFieldRestrictionsResponse": {
+        "type": "object",
+        "required": [
+          "denied_fields",
+          "can_read_payloads",
+          "payload_fields",
+          "formats"
+        ],
+        "properties": {
+          "denied_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "can_read_payloads": {
+            "type": "boolean"
+          },
+          "payload_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "formats": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "ExportSettingsResponse": {
+        "type": "object",
+        "required": [
+          "denied_fields",
+          "available_fields"
+        ],
+        "properties": {
+          "denied_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "available_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "etag": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "updated_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "ExportSink": {
         "type": "object",
@@ -69737,6 +70334,363 @@
           }
         ]
       },
+      "RequestExportAttributionFilter": {
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RequestExportFilters": {
+        "type": "object",
+        "properties": {
+          "route": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "api_key_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status_code": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status_class": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cache_result": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trace_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_class": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attribution_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attribution_value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attributions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestExportAttributionFilter"
+            }
+          },
+          "attribution_match": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_after": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_before": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has_feedback": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "feedback_min": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "feedback_max": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "search": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has_payload": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "guardrail_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guardrail_outcome": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RequestExportJob": {
+        "type": "object",
+        "required": [
+          "id",
+          "format",
+          "filters",
+          "effective_fields",
+          "status",
+          "row_count",
+          "max_rows",
+          "cancel_requested",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "created_by_user_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_token_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "jsonl"
+            ]
+          },
+          "jsonl_format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "eval_record",
+              "openai_messages",
+              null
+            ]
+          },
+          "filters": {
+            "$ref": "#/components/schemas/RequestExportFilters"
+          },
+          "requested_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "effective_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "failed",
+              "cancelled",
+              "expired"
+            ]
+          },
+          "row_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "max_rows": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "cancel_requested": {
+            "type": "boolean"
+          },
+          "artifact_content_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "artifact_filename": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "artifact_bytes": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "artifact_sha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "completed_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        }
+      },
+      "RequestExportJobListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestExportJob"
+            }
+          }
+        }
+      },
       "RequestFeedbackEntry": {
         "description": "One weighted feedback entry attached to a logged request.",
         "properties": {
@@ -77047,6 +78001,20 @@
           "enabled",
           "prices_public"
         ]
+      },
+      "UpdateExportSettingsRequest": {
+        "type": "object",
+        "required": [
+          "denied_fields"
+        ],
+        "properties": {
+          "denied_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "UpdateExportSinkRequest": {
         "type": "object",

@@ -24,8 +24,19 @@ func (s *API) exportRequestsCSV(w http.ResponseWriter, r *http.Request, p authz.
 	if err != nil {
 		return err
 	}
+	requestedFields := reports.ParseFieldsQuery(r.URL.Query()["fields"])
 	tx, err := s.Access.Pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
+		return err
+	}
+	denied, err := reports.LoadDeniedFields(r.Context(), tx)
+	if err != nil {
+		_ = tx.Rollback(r.Context())
+		return err
+	}
+	effectiveFields, err := reports.ResolveExportFields(reports.ExportFormatCSV, "", requestedFields, denied, includeJSONLPayloads(p))
+	if err != nil {
+		_ = tx.Rollback(r.Context())
 		return err
 	}
 	items, err := reports.ReadRequestExport(r.Context(), tx, filters)
@@ -35,7 +46,7 @@ func (s *API) exportRequestsCSV(w http.ResponseWriter, r *http.Request, p authz.
 	if err != nil {
 		return err
 	}
-	data, err := reports.RequestCSV(items)
+	data, err := reports.RequestCSVWithFields(items, effectiveFields)
 	if err != nil {
 		return err
 	}

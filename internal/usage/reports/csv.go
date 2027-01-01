@@ -20,48 +20,148 @@ func csvOptional[T string | bool | int32 | int64](value *T) string {
 }
 
 func RequestCSV(items []RequestExportRow) ([]byte, error) {
+	return RequestCSVWithFields(items, nil)
+}
+
+// RequestCSVWithFields encodes up to 10,000 request rows into a bounded 32 MiB
+// CSV buffer containing only the specified columns (or DefaultCSVFields when
+// fields is empty). Every projected cell is sanitized against spreadsheet
+// formula injection via exportfmt.SanitizeCSVCell.
+func RequestCSVWithFields(items []RequestExportRow, fields []string) ([]byte, error) {
 	if len(items) > 10000 {
 		return nil, problem.Fail(http.StatusUnprocessableEntity, "export_too_large", "Narrow the request filters to at most 10000 requests.")
+	}
+	if len(fields) == 0 {
+		fields = DefaultCSVFields
 	}
 	buffer := exportfmt.BoundedBuffer{Kind: "CSV"}
 	writer := csv.NewWriter(&buffer)
 	writer.UseCRLF = true
-	if err := writer.Write([]string{
-		"request_id", "runtime_generation_id", "api_key_id", "origin", "parent_request_id", "route", "operation", "surface",
-		"started_at", "completed_at", "status_code", "error_class", "total_latency_ms", "first_byte_ms", "attempt_count",
-		"input_tokens", "output_tokens", "cached_input_tokens", "cache_write_input_tokens", "cache_write_5m_input_tokens", "cache_write_1h_input_tokens",
-		"audio_input_tokens", "cached_audio_input_tokens", "audio_output_tokens", "image_input_tokens", "cached_image_input_tokens", "image_output_tokens",
-		"training_tokens", "storage_byte_seconds", "cache_token_seconds", "container_sessions",
-		"estimated_cost", "charge", "currency", "unpriced", "usage_complete", "end_user_digest", "session_id", "payload_captured", "payload_opted_out",
-	}); err != nil {
+	if err := WriteRequestCSVHeader(writer, fields); err != nil {
 		return nil, err
 	}
 	for _, item := range items {
-		completed := ""
-		if item.CompletedAt != nil {
-			completed = item.CompletedAt.UTC().Format(time.RFC3339Nano)
-		}
-		row := []string{
-			item.ID, item.RuntimeGenerationID, csvOptional(item.APIKeyID), item.Origin, csvOptional(item.ParentRequestID), item.Route, item.Operation, item.Surface,
-			item.StartedAt.UTC().Format(time.RFC3339Nano), completed, csvOptional(item.StatusCode), csvOptional(item.ErrorClass),
-			csvOptional(item.TotalLatencyMS), csvOptional(item.FirstByteMS), strconv.FormatInt(int64(item.AttemptCount), 10),
-			csvOptional(item.InputTokens), csvOptional(item.OutputTokens), csvOptional(item.CachedInputTokens), csvOptional(item.CacheWriteInputTokens),
-			csvOptional(item.CacheWrite5MInputTokens), csvOptional(item.CacheWrite1HInputTokens),
-			csvOptional(item.AudioInputTokens), csvOptional(item.CachedAudioInputTokens), csvOptional(item.AudioOutputTokens),
-			csvOptional(item.ImageInputTokens), csvOptional(item.CachedImageInputTokens), csvOptional(item.ImageOutputTokens),
-			csvOptional(item.TrainingTokens), csvOptional(item.StorageByteSeconds), csvOptional(item.CacheTokenSeconds), containerSessionsCSV(item.ContainerSessions),
-			csvOptional(item.EstimatedCost), csvOptional(item.Charge), csvOptional(item.Currency),
-			csvOptional(item.Unpriced), csvOptional(item.UsageComplete), item.EndUserDigest, csvOptional(item.SessionID), strconv.FormatBool(item.PayloadCaptured), strconv.FormatBool(item.PayloadOptedOut),
-		}
-		for i, value := range row {
-			row[i] = exportfmt.SanitizeCSVCell(value)
-		}
-		if err := writer.Write(row); err != nil {
+		if err := WriteRequestCSVRow(writer, item, fields); err != nil {
 			return nil, err
 		}
 	}
 	writer.Flush()
 	return buffer.Bytes(), writer.Error()
+}
+
+// WriteRequestCSVHeader writes the projected CSV header row.
+func WriteRequestCSVHeader(writer *csv.Writer, fields []string) error {
+	if len(fields) == 0 {
+		fields = DefaultCSVFields
+	}
+	header := make([]string, len(fields))
+	for i, field := range fields {
+		header[i] = exportfmt.SanitizeCSVCell(field)
+	}
+	return writer.Write(header)
+}
+
+// WriteRequestCSVRow writes a single projected RequestExportRow to writer with
+// exportfmt.SanitizeCSVCell applied to every column.
+func WriteRequestCSVRow(writer *csv.Writer, item RequestExportRow, fields []string) error {
+	if len(fields) == 0 {
+		fields = DefaultCSVFields
+	}
+	row := make([]string, len(fields))
+	for i, field := range fields {
+		row[i] = exportfmt.SanitizeCSVCell(requestCSVFieldValue(item, field))
+	}
+	return writer.Write(row)
+}
+
+func requestCSVFieldValue(item RequestExportRow, field string) string {
+	switch field {
+	case "request_id":
+		return item.ID
+	case "runtime_generation_id":
+		return item.RuntimeGenerationID
+	case "api_key_id":
+		return csvOptional(item.APIKeyID)
+	case "origin":
+		return item.Origin
+	case "parent_request_id":
+		return csvOptional(item.ParentRequestID)
+	case "route":
+		return item.Route
+	case "operation":
+		return item.Operation
+	case "surface":
+		return item.Surface
+	case "started_at":
+		return item.StartedAt.UTC().Format(time.RFC3339Nano)
+	case "completed_at":
+		if item.CompletedAt == nil {
+			return ""
+		}
+		return item.CompletedAt.UTC().Format(time.RFC3339Nano)
+	case "status_code":
+		return csvOptional(item.StatusCode)
+	case "error_class":
+		return csvOptional(item.ErrorClass)
+	case "total_latency_ms":
+		return csvOptional(item.TotalLatencyMS)
+	case "first_byte_ms":
+		return csvOptional(item.FirstByteMS)
+	case "attempt_count":
+		return strconv.FormatInt(int64(item.AttemptCount), 10)
+	case "input_tokens":
+		return csvOptional(item.InputTokens)
+	case "output_tokens":
+		return csvOptional(item.OutputTokens)
+	case "cached_input_tokens":
+		return csvOptional(item.CachedInputTokens)
+	case "cache_write_input_tokens":
+		return csvOptional(item.CacheWriteInputTokens)
+	case "cache_write_5m_input_tokens":
+		return csvOptional(item.CacheWrite5MInputTokens)
+	case "cache_write_1h_input_tokens":
+		return csvOptional(item.CacheWrite1HInputTokens)
+	case "audio_input_tokens":
+		return csvOptional(item.AudioInputTokens)
+	case "cached_audio_input_tokens":
+		return csvOptional(item.CachedAudioInputTokens)
+	case "audio_output_tokens":
+		return csvOptional(item.AudioOutputTokens)
+	case "image_input_tokens":
+		return csvOptional(item.ImageInputTokens)
+	case "cached_image_input_tokens":
+		return csvOptional(item.CachedImageInputTokens)
+	case "image_output_tokens":
+		return csvOptional(item.ImageOutputTokens)
+	case "training_tokens":
+		return csvOptional(item.TrainingTokens)
+	case "storage_byte_seconds":
+		return csvOptional(item.StorageByteSeconds)
+	case "cache_token_seconds":
+		return csvOptional(item.CacheTokenSeconds)
+	case "container_sessions":
+		return containerSessionsCSV(item.ContainerSessions)
+	case "estimated_cost":
+		return csvOptional(item.EstimatedCost)
+	case "charge":
+		return csvOptional(item.Charge)
+	case "currency":
+		return csvOptional(item.Currency)
+	case "unpriced":
+		return csvOptional(item.Unpriced)
+	case "usage_complete":
+		return csvOptional(item.UsageComplete)
+	case "end_user_digest":
+		return item.EndUserDigest
+	case "session_id":
+		return csvOptional(item.SessionID)
+	case "payload_captured":
+		return strconv.FormatBool(item.PayloadCaptured)
+	case "payload_opted_out":
+		return strconv.FormatBool(item.PayloadOptedOut)
+	default:
+		return ""
+	}
 }
 
 func UsageCSV(filters Filters, dimension Dimension, summary Summary, breakdown Breakdown) ([]byte, error) {

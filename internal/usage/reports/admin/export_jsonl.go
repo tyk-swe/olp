@@ -49,6 +49,7 @@ func (s *API) exportRequestsJSONL(w http.ResponseWriter, r *http.Request, p auth
 	if err != nil {
 		return err
 	}
+	requestedFields := reports.ParseFieldsQuery(r.URL.Query()["fields"])
 	includePayloads := includeJSONLPayloads(p)
 	txOpts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 	if includePayloads {
@@ -61,7 +62,16 @@ func (s *API) exportRequestsJSONL(w http.ResponseWriter, r *http.Request, p auth
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
-	exported, err := reports.ReadRequestJSONLExport(ctx, tx, filters, format, includePayloads)
+	denied, err := reports.LoadDeniedFields(ctx, tx)
+	if err != nil {
+		return err
+	}
+	effectiveFields, err := reports.ResolveExportFields(reports.ExportFormatJSONL, format, requestedFields, denied, includePayloads)
+	if err != nil {
+		return err
+	}
+
+	exported, err := reports.ReadRequestJSONLExportWithFields(ctx, tx, filters, format, includePayloads, effectiveFields)
 	if err != nil {
 		return err
 	}
