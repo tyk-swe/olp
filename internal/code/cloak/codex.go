@@ -25,7 +25,61 @@ const (
 var (
 	gptVersionRe          = regexp.MustCompile(`^gpt-(\d+)(?:\.(\d+))?(?:$|-)`)
 	codexSessionNamespace = uuid.MustParse("c6e4b8a1-3f2d-4c9e-9b5a-1d7f8e2c4a60")
+
+	codexHTTPHeaderOrder = []string{
+		"Host",
+		"Authorization",
+		"Chatgpt-Account-Id",
+		"Originator",
+		"Version",
+		"User-Agent",
+		"Accept",
+		"Accept-Encoding",
+		"Content-Type",
+		"Content-Encoding",
+		"Openai-Beta",
+		"Session-Id",
+		"Thread-Id",
+		"X-Client-Request-Id",
+		"X-Codex-Window-Id",
+		"X-Codex-Turn-State",
+		"Connection",
+		"Content-Length",
+	}
+
+	codexWebSocketHeaderOrder = []string{
+		"Host",
+		"Connection",
+		"Upgrade",
+		"Sec-WebSocket-Version",
+		"Sec-WebSocket-Key",
+		"Sec-WebSocket-Extensions",
+		"Sec-WebSocket-Protocol",
+		"Authorization",
+		"Chatgpt-Account-Id",
+		"Originator",
+		"Version",
+		"User-Agent",
+		"Accept",
+		"Accept-Encoding",
+		"Openai-Beta",
+		"Session-Id",
+		"Thread-Id",
+		"X-Client-Request-Id",
+		"X-Codex-Window-Id",
+	}
 )
+
+func CodexWireHeaderOrder(method, requestTarget string) []string {
+	return codexWireHeaderOrder(method, requestTarget)
+}
+
+func codexWireHeaderOrder(method, _ string) []string {
+	if strings.EqualFold(method, http.MethodGet) {
+		return slices.Clone(codexWebSocketHeaderOrder)
+	}
+	return slices.Clone(codexHTTPHeaderOrder)
+}
 
 func stripCodexHeaders(h http.Header) {
 	delHeaderCI(h, "Origin")
@@ -158,6 +212,7 @@ func (e *Engine) cloakCodex(input RequestInput) (CloakedRequest, error) {
 
 	return CloakedRequest{
 		Headers:        headers,
+		HeaderOrder:    codexWireHeaderOrder,
 		Query:          input.Query,
 		Body:           body,
 		ContentEncoded: contentEncoded,

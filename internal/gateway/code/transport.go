@@ -110,15 +110,7 @@ func (f *Forwarder) codeWebSocketClient(ctx context.Context, rel *release.Releas
 	if err != nil {
 		return nil, err
 	}
-	profile := egress.ProfileHTTP1Strict
-	if attempt.adapter == code.AdapterCodex {
-		profile = egress.ProfileChromeHTTP1
-	}
-	fp := egress.FingerprintConfig{
-		Profile:            profile,
-		DisableCompression: true,
-		RawRedirects:       true,
-	}
+	fp := codeWebSocketFingerprintConfig(attempt.adapter)
 	client, err := f.egress.FingerprintClient(
 		attempt.scopeKey(),
 		fp,
@@ -130,4 +122,18 @@ func (f *Forwarder) codeWebSocketClient(ctx context.Context, rel *release.Releas
 		return nil, code.Refuse(502, "code_connection_invalid")
 	}
 	return client, nil
+}
+
+func codeWebSocketFingerprintConfig(adapter code.Adapter) egress.FingerprintConfig {
+	fp := egress.FingerprintConfig{
+		Profile:            egress.ProfileHTTP1Strict,
+		DisableCompression: true,
+		RawRedirects:       true,
+	}
+	if adapter == code.AdapterCodex {
+		fp.Profile = egress.ProfileChromeHTTP1
+		fp.HeaderOrder = cloak.CodexWireHeaderOrder
+		fp.HeaderOrderKey = "codex-cli"
+	}
+	return fp
 }

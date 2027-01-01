@@ -67,6 +67,26 @@ func rewordAntigravityPrompt(text string, userTurn bool) string {
 	return out
 }
 
+var antigravityHeaderOrder = []string{
+	"Host",
+	"Authorization",
+	"User-Agent",
+	"Content-Type",
+	"Accept",
+	"Accept-Encoding",
+	"X-Goog-User-Project",
+	"Connection",
+	"Content-Length",
+}
+
+func AntigravityWireHeaderOrder(method, requestTarget string) []string {
+	return antigravityWireHeaderOrder(method, requestTarget)
+}
+
+func antigravityWireHeaderOrder(_, _ string) []string {
+	return slices.Clone(antigravityHeaderOrder)
+}
+
 func (e *Engine) cloakAntigravity(input RequestInput) (CloakedRequest, error) {
 	headers := sanitizeCrossClientHeaders(input.Headers, ProfileAntigravity)
 	delHeaderCI(headers, "User-Agent")
@@ -86,9 +106,10 @@ func (e *Engine) cloakAntigravity(input RequestInput) (CloakedRequest, error) {
 		body = shaped
 	}
 	return CloakedRequest{
-		Headers: headers,
-		Query:   input.Query,
-		Body:    body,
+		Headers:     headers,
+		HeaderOrder: antigravityWireHeaderOrder,
+		Query:       input.Query,
+		Body:        body,
 	}, nil
 }
 

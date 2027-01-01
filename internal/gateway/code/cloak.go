@@ -54,7 +54,19 @@ func fingerprintConfig(adapter code.Adapter, profile cloak.Profile, headerOrder 
 		cfg.HeaderOrder = headerOrder
 		cfg.HeaderOrderKey = "claude-code-cli"
 	case profile == cloak.ProfileCodexCLI || adapter == code.AdapterCodex:
-		cfg.Profile = egress.ProfileChromeAuto
+		cfg.Profile = egress.ProfileChromeHTTP1
+		if headerOrder == nil {
+			headerOrder = cloak.CodexWireHeaderOrder
+		}
+		cfg.HeaderOrder = headerOrder
+		cfg.HeaderOrderKey = "codex-cli"
+	case profile == cloak.ProfileAntigravity || adapter == code.AdapterAntigravity:
+		cfg.Profile = egress.ProfileAntigravityHTTP1
+		if headerOrder == nil {
+			headerOrder = cloak.AntigravityWireHeaderOrder
+		}
+		cfg.HeaderOrder = headerOrder
+		cfg.HeaderOrderKey = "antigravity"
 	}
 	return cfg
 }

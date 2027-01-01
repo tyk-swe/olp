@@ -1,21 +1,28 @@
 package code
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/tls"
+	"encoding/pem"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/auth/claude"
+	"github.com/tyk-swe/olp/internal/code/cloak"
 	"github.com/tyk-swe/olp/internal/code/sessions"
 	providerconfig "github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
@@ -237,6 +244,271 @@ func TestClaudeTransformedPreservesAcceptEncodingAndDecodesResponses(t *testing.
 				if !strings.Contains(rec.Body.String(), tc.wantContains) {
 					t.Fatalf("decoded body %q missing %q", rec.Body.String(), tc.wantContains)
 				}
+			}
+		})
+	}
+}
+
+func TestCodexAndAntigravityWireHTTP1UTLSAndHeaderOrder(t *testing.T) {
+	t.Parallel()
+
+	// Reuse httptest's self-signed localhost cert for a raw TLS listener that
+	// advertises both h2 and http/1.1 and captures raw ClientHello metadata
+	// plus the exact wire order of HTTP/1.1 request headers.
+	certSrv := httptest.NewTLSServer(http.NewServeMux())
+	cert := certSrv.TLS.Certificates[0]
+	rootsPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certSrv.Certificate().Raw}))
+	certSrv.Close()
+
+	type capturedWireRequest struct {
+		offeredALPN    []string
+		negotiatedALPN string
+		hasGREASE      bool
+		requestLine    string
+		headerNames    []string
+	}
+
+	isGREASE := func(v uint16) bool {
+		return (v&0x0f0f) == 0x0a0a && (v>>8) == (v&0xff)
+	}
+
+	startWireTLSServer := func(t *testing.T) (string, <-chan capturedWireRequest) {
+		t.Helper()
+		var (
+			mu          sync.Mutex
+			offeredALPN []string
+			hasGREASE   bool
+		)
+		tlsCfg := &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			NextProtos:   []string{"h2", "http/1.1"},
+			GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+				mu.Lock()
+				offeredALPN = slices.Clone(hello.SupportedProtos)
+				hasGREASE = slices.ContainsFunc(hello.CipherSuites, isGREASE)
+				mu.Unlock()
+				return nil, nil
+			},
+		}
+		ln, err := tls.Listen("tcp", "127.0.0.1:0", tlsCfg)
+		if err != nil {
+			t.Fatalf("tls.Listen: %v", err)
+		}
+		t.Cleanup(func() { _ = ln.Close() })
+
+		ch := make(chan capturedWireRequest, 4)
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func(c net.Conn) {
+					defer func() { _ = c.Close() }()
+					tc, ok := c.(*tls.Conn)
+					if !ok {
+						return
+					}
+					if err := tc.Handshake(); err != nil {
+						return
+					}
+					mu.Lock()
+					alpn := slices.Clone(offeredALPN)
+					grease := hasGREASE
+					mu.Unlock()
+
+					br := bufio.NewReader(tc)
+					reqLine, err := br.ReadString('\n')
+					if err != nil {
+						return
+					}
+					var names []string
+					for {
+						line, err := br.ReadString('\n')
+						if err != nil {
+							return
+						}
+						trimmed := strings.TrimRight(line, "\r\n")
+						if trimmed == "" {
+							break
+						}
+						if name, _, ok := strings.Cut(trimmed, ":"); ok {
+							names = append(names, name)
+						}
+					}
+					ch <- capturedWireRequest{
+						offeredALPN:    alpn,
+						negotiatedALPN: tc.ConnectionState().NegotiatedProtocol,
+						hasGREASE:      grease,
+						requestLine:    strings.TrimRight(reqLine, "\r\n"),
+						headerNames:    names,
+					}
+					_, _ = io.WriteString(tc, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+				}(conn)
+			}
+		}()
+		return "https://" + ln.Addr().String(), ch
+	}
+
+	loopback := egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
+	netOpts := &egress.ConnectionOptions{TrustRootsPEM: rootsPEM}
+
+	tests := []struct {
+		name       string
+		fp         egress.FingerprintConfig
+		method     string
+		path       string
+		body       string
+		headers    http.Header
+		wantPrefix []string
+	}{
+		{
+			name:   "codex http responses",
+			fp:     fingerprintConfig(code.AdapterCodex, cloak.ProfileCodexCLI, cloak.CodexWireHeaderOrder, true),
+			method: http.MethodPost,
+			path:   "/responses",
+			body:   `{"model":"gpt-5"}`,
+			headers: http.Header{
+				"X-Codex-Turn-State":  {"ts-1"},
+				"X-Codex-Window-Id":   {"sess-1:0"},
+				"X-Client-Request-Id": {"sess-1"},
+				"Thread-Id":           {"sess-1"},
+				"Session-Id":          {"sess-1"},
+				"Content-Type":        {"application/json"},
+				"Accept-Encoding":     {"zstd,gzip"},
+				"Accept":              {"text/event-stream"},
+				"User-Agent":          {"codex-tui/0.180.0"},
+				"Originator":          {"codex-tui"},
+				"Chatgpt-Account-Id":  {"acct-1"},
+				"Authorization":       {"Bearer codex-token"},
+			},
+			wantPrefix: []string{
+				"Host",
+				"Authorization",
+				"Chatgpt-Account-Id",
+				"Originator",
+				"User-Agent",
+				"Accept",
+				"Accept-Encoding",
+				"Content-Type",
+				"Session-Id",
+				"Thread-Id",
+				"X-Client-Request-Id",
+				"X-Codex-Window-Id",
+				"X-Codex-Turn-State",
+				"Content-Length",
+			},
+		},
+		{
+			name:   "codex websocket upgrade",
+			fp:     codeWebSocketFingerprintConfig(code.AdapterCodex),
+			method: http.MethodGet,
+			path:   "/responses",
+			headers: http.Header{
+				"Session-Id":            {"sess-ws"},
+				"Openai-Beta":           {"responses_websockets=2026-02-06"},
+				"User-Agent":            {"codex-tui/0.180.0"},
+				"Originator":            {"codex-tui"},
+				"Chatgpt-Account-Id":    {"acct-1"},
+				"Authorization":         {"Bearer codex-token"},
+				"Sec-WebSocket-Key":     {"dGhlIHNhbXBsZSBub25jZQ=="},
+				"Sec-WebSocket-Version": {"13"},
+				"Upgrade":               {"websocket"},
+				"Connection":            {"Upgrade"},
+			},
+			wantPrefix: []string{
+				"Host",
+				"Connection",
+				"Upgrade",
+				"Sec-WebSocket-Version",
+				"Sec-WebSocket-Key",
+				"Authorization",
+				"Chatgpt-Account-Id",
+				"Originator",
+				"User-Agent",
+				"Openai-Beta",
+				"Session-Id",
+			},
+		},
+		{
+			name:   "antigravity http streamGenerateContent",
+			fp:     fingerprintConfig(code.AdapterAntigravity, cloak.ProfileAntigravity, cloak.AntigravityWireHeaderOrder, true),
+			method: http.MethodPost,
+			path:   "/v1internal:streamGenerateContent?alt=sse",
+			body:   `{"project":"p"}`,
+			headers: http.Header{
+				"X-Goog-User-Project": {"my-project"},
+				"Accept-Encoding":     {"gzip"},
+				"Accept":              {"text/event-stream"},
+				"Content-Type":        {"application/json"},
+				"User-Agent":          {code.AntigravityUserAgent},
+				"Authorization":       {"Bearer ag-token"},
+			},
+			wantPrefix: []string{
+				"Host",
+				"Authorization",
+				"User-Agent",
+				"Content-Type",
+				"Accept",
+				"Accept-Encoding",
+				"X-Goog-User-Project",
+				"Content-Length",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			baseURL, capturedCh := startWireTLSServer(t)
+
+			client, err := loopback.FingerprintClient(
+				"wire-"+tc.name,
+				tc.fp,
+				egress.WithConnectionOptions(netOpts),
+				egress.WithResponseHeaderTimeout(5*time.Second),
+			)
+			if err != nil {
+				t.Fatalf("FingerprintClient: %v", err)
+			}
+			t.Cleanup(client.CloseIdleConnections)
+
+			var bodyReader io.Reader
+			if tc.body != "" {
+				bodyReader = strings.NewReader(tc.body)
+			}
+			req, err := http.NewRequestWithContext(t.Context(), tc.method, baseURL+tc.path, bodyReader)
+			if err != nil {
+				t.Fatalf("NewRequest: %v", err)
+			}
+			req.Header = tc.headers.Clone()
+
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatalf("client.Do: %v", err)
+			}
+			_, _ = io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+
+			select {
+			case got := <-capturedCh:
+				if !slices.Equal(got.offeredALPN, []string{"http/1.1"}) {
+					t.Fatalf("ClientHello ALPN = %v, want [http/1.1]", got.offeredALPN)
+				}
+				if got.negotiatedALPN != "http/1.1" {
+					t.Fatalf("negotiated ALPN = %q, want http/1.1", got.negotiatedALPN)
+				}
+				if !got.hasGREASE {
+					t.Fatal("ClientHello lacked GREASE cipher suite; expected uTLS Chrome ClientHello instead of stock Go crypto/tls")
+				}
+				if !strings.HasSuffix(got.requestLine, " HTTP/1.1") {
+					t.Fatalf("request line = %q, want HTTP/1.1", got.requestLine)
+				}
+				if !slices.Equal(got.headerNames, tc.wantPrefix) {
+					t.Fatalf("wire header order = %v, want %v", got.headerNames, tc.wantPrefix)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("timed out waiting for wire request capture")
 			}
 		})
 	}

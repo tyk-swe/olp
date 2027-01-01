@@ -84,6 +84,8 @@ func TestFingerprintProfilesRoundTripAndSSRF(t *testing.T) {
 		{"default", ProfileDefault, "HTTP/2.0"},
 		{"claude-node-tls", ProfileClaudeCodeNodeTLS, "HTTP/1.1"},
 		{"chrome-auto-h2", ProfileChromeAuto, "HTTP/2.0"},
+		{"chrome-http1", ProfileChromeHTTP1, "HTTP/1.1"},
+		{"antigravity-http1", ProfileAntigravityHTTP1, "HTTP/1.1"},
 		{"http1-strict", ProfileHTTP1Strict, "HTTP/1.1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -677,5 +679,62 @@ func TestProfileChromeAutoH1FallbackNegotiatesHTTP11AgainstH2Server(t *testing.T
 	_ = resp.Body.Close()
 	if string(body) != "ok" || resp.Header.Get("X-Proto") != "HTTP/1.1" {
 		t.Fatalf("got body=%q proto=%q, want ok / HTTP/1.1", body, resp.Header.Get("X-Proto"))
+	}
+}
+
+func TestHTTP1UTLSProfilesSpecAndConcurrentStreams(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		profile FingerprintProfile
+		specFn  func() *utls.ClientHelloSpec
+	}{
+		{"chrome-http1", ProfileChromeHTTP1, chromeHTTP1ClientHelloSpec},
+		{"antigravity-http1", ProfileAntigravityHTTP1, antigravityHTTP1ClientHelloSpec},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := tc.specFn()
+			if spec == nil {
+				t.Fatal("expected non-nil ClientHelloSpec")
+			}
+			var alpn []string
+			for _, ext := range spec.Extensions {
+				if e, ok := ext.(*utls.ALPNExtension); ok {
+					alpn = e.AlpnProtocols
+				}
+			}
+			if len(alpn) != 1 || alpn[0] != "http/1.1" {
+				t.Fatalf("ALPN = %v, want [http/1.1]", alpn)
+			}
+
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("X-Proto", r.Proto)
+				_, _ = io.WriteString(w, "ok")
+			}))
+			srv.EnableHTTP2 = true
+			srv.StartTLS()
+			t.Cleanup(srv.Close)
+
+			loopback := Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
+			client, err := loopback.FingerprintClient(
+				"concurrent-"+tc.name,
+				FingerprintConfig{Profile: tc.profile},
+				WithConnectionOptions(&ConnectionOptions{TrustRootsPEM: serverTrustRootsPEM(t, srv)}),
+				WithResponseHeaderTimeout(5*time.Second),
+			)
+			if err != nil {
+				t.Fatalf("FingerprintClient: %v", err)
+			}
+			t.Cleanup(client.CloseIdleConnections)
+
+			protos, err := runConcurrentBurst(client, srv.URL+"/stream", 16)
+			if err != nil {
+				t.Fatalf("concurrent HTTP/1.1 burst failed: %v", err)
+			}
+			for i, proto := range protos {
+				if proto != "HTTP/1.1" {
+					t.Fatalf("request %d proto = %q, want HTTP/1.1", i, proto)
+				}
+			}
+		})
 	}
 }
