@@ -72,16 +72,12 @@ func TestRotationChangesBudgetBasis(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := storedKey{name: "budgeted key", policy: []byte(`{"scopes":["inference"],"allowed_routes":[],"daily_cost_limit":"5"}`)}
-	raw, err := key.rebudgeted(input)
+	saved, err := key.rebudgetedPolicy(input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var saved authority.KeyPolicy
-	if err := json.Unmarshal(raw, &saved); err != nil {
-		t.Fatal(err)
-	}
 	if saved.CostBasis != "charge" || saved.DailyCostLimit == nil || *saved.DailyCostLimit != "5" {
-		t.Fatalf("rotated key budget = %s", raw)
+		t.Fatalf("rotated key budget = %+v", saved)
 	}
 }
 

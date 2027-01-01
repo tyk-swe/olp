@@ -189,7 +189,7 @@ func (s *Server) projectMembers(r *http.Request, principal authz.Principal) (htt
 func (s *Server) projectMemberships(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	// The principal already carries its project roles, whether a member's
 	// own or those a management token inherits from its creator.
-	rows, err := s.access.Pool.Query(r.Context(), "SELECT id::text,name FROM olp.projects WHERE $1 OR id=ANY($2::uuid[]) ORDER BY lower(name),id", p.AllProjects, p.ProjectIDs())
+	rows, err := s.access.Pool.Query(r.Context(), "SELECT id::text,name,organization_id::text FROM olp.projects WHERE $1 OR id=ANY($2::uuid[]) ORDER BY lower(name),id", p.AllProjects, p.ProjectIDs())
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -197,14 +197,15 @@ func (s *Server) projectMemberships(r *http.Request, p authz.Principal) (httpkit
 	items := []map[string]any{}
 	for rows.Next() {
 		var id, name string
-		if err = rows.Scan(&id, &name); err != nil {
+		var orgID *string
+		if err = rows.Scan(&id, &name, &orgID); err != nil {
 			return httpkit.Reply{}, err
 		}
 		role := "manager"
 		if !p.AllProjects {
 			role = p.Projects[id]
 		}
-		items = append(items, map[string]any{"id": id, "name": name, "role": role})
+		items = append(items, map[string]any{"id": id, "name": name, "role": role, "organization_id": orgID})
 	}
 	return httpkit.OK(map[string]any{"items": items}), rows.Err()
 }

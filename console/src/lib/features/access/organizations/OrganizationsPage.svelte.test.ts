@@ -22,7 +22,8 @@ it('gives other screens the new name straight after a rename', async () => {
         etag: 'budget-version',
         policy: null,
         usage: { daily: { accrued: '0' }, monthly: { accrued: '0' }, unpriced_attempts: 0 }
-      }
+      },
+      'GET /api/v1/organizations/*/key-guardrails-policy': { etag: 'guardrails-version', policy: null }
     }),
     ['read', 'manage_projects', 'manage_organization']
   );
@@ -60,7 +61,8 @@ it('clears rename and membership drafts when their scope changes', async () => {
         etag: 'budget-version',
         policy: null,
         usage: { daily: { accrued: '0' }, monthly: { accrued: '0' } }
-      }
+      },
+      'GET /api/v1/organizations/*/key-guardrails-policy': { etag: 'guardrails-version', policy: null }
     }),
     ['read', 'manage_projects', 'manage_organization']
   );
@@ -83,4 +85,47 @@ it('clears rename and membership drafts when their scope changes', async () => {
   setFieldValue(select('other-org'), second.id);
   expect(input('input[placeholder="Finance"]').value).toBe('');
   expect(person(0).value).toBe('');
+});
+
+it('lets organization managers save key guardrails with If-Match', async () => {
+  let storedPolicy: Record<string, unknown> | null = null;
+  let receivedIfMatch = '';
+  serve(
+    routes({
+      'GET /api/v1/organizations': { items: [organization] },
+      'GET /api/v1/organizations/*/projects': { items: [] },
+      'GET /api/v1/organizations/*/members': { items: [] },
+      'GET /api/v1/organizations/*/budget': {
+        etag: 'budget-version',
+        policy: null,
+        usage: { daily: { accrued: '0' }, monthly: { accrued: '0' } }
+      },
+      'GET /api/v1/organizations/*/key-guardrails-policy': () => ({ etag: 'guardrails-etag-1', policy: storedPolicy }),
+      'PUT /api/v1/organizations/*/key-guardrails-policy': async (request) => {
+        receivedIfMatch = request.headers.get('if-match') ?? '';
+        const body = (await request.json()) as { policy: Record<string, unknown> | null };
+        storedPolicy = body.policy;
+        return { etag: 'guardrails-etag-2', policy: storedPolicy };
+      }
+    }),
+    ['read', 'manage_projects', 'manage_organization']
+  );
+
+  const { target } = mountWithState(OrganizationsPage, {}, { attach: true });
+  const maxMonthly = await eventually(() => {
+    const label = [...target.querySelectorAll('label')].find((el) => labelText(el) === 'Max monthly cost');
+    expect(label).toBeDefined();
+    return label!.control as HTMLInputElement;
+  });
+  const namePattern = [...target.querySelectorAll('label')].find(
+    (el) => labelText(el) === 'Key name pattern (RE2 regex)'
+  )!.control as HTMLInputElement;
+
+  setFieldValue(maxMonthly, '250');
+  setFieldValue(namePattern, '^svc-');
+  clickButton(target, 'Save guardrails');
+
+  await eventually(() => expect(storedPolicy).not.toBeNull());
+  expect(receivedIfMatch).toBe('"guardrails-etag-1"');
+  expect(storedPolicy).toMatchObject({ monthly_cost_limit: '250', name_pattern: '^svc-' });
 });

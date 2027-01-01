@@ -140,11 +140,24 @@ func (a *API) createAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 }
 
 func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested keyInput, lookup string, personal bool) (httpkit.Reply, access.Event, error) {
+	var orgGuardrails *authority.KeyGuardrailsPolicy
+	now := time.Now()
+	if !personal {
+		var err error
+		orgGuardrails, err = loadOrgKeyGuardrails(r.Context(), tx, requested.ProjectID)
+		if err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		requested = applyOrgKeyDefaults(requested, orgGuardrails, now)
+	}
 	input, err := validateAndNormalizeKey(requested, true)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	if err := input.checkRouteSelection(); err != nil {
+		return httpkit.Reply{}, access.Event{}, err
+	}
+	if err := enforceOrgKeyGuardrails(r.Context(), tx, input.ProjectID, &input, orgGuardrails, now); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	group, err := budgetGroup(r.Context(), tx, input.BudgetGroupID, input.ProjectID)
@@ -271,6 +284,15 @@ func patchKey(r *http.Request, tx pgx.Tx, key storedKey, patch map[string]json.R
 	input, previous, err := key.patched(patch)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
+	}
+	if key.project != nil {
+		orgGuardrails, err := loadOrgKeyGuardrails(r.Context(), tx, key.project)
+		if err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		if err := enforceOrgKeyGuardrails(r.Context(), tx, key.project, &input, orgGuardrails, time.Now()); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
 	}
 	group, err := key.regrouped(r.Context(), tx, patch)
 	if err != nil {
@@ -413,11 +435,24 @@ func (a *API) rotateKey(r *http.Request, tx pgx.Tx, key storedKey, input map[str
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	overlapUntil, err := overlapPreviousSecret(r.Context(), tx, key.id, overlap)
+	rebudgetedPolicy, err := key.rebudgetedPolicy(input)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	policy, err := key.rebudgeted(input)
+	if key.project != nil {
+		orgGuardrails, err := loadOrgKeyGuardrails(r.Context(), tx, key.project)
+		if err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		if err := enforceOrgRotationGuardrails(r.Context(), tx, key.project, &rebudgetedPolicy, orgGuardrails, input); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+	}
+	policy, err := json.Marshal(rebudgetedPolicy)
+	if err != nil {
+		return httpkit.Reply{}, access.Event{}, err
+	}
+	overlapUntil, err := overlapPreviousSecret(r.Context(), tx, key.id, overlap)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
@@ -454,10 +489,10 @@ func overlapPreviousSecret(ctx context.Context, tx pgx.Tx, id string, seconds in
 	return until, err
 }
 
-func (k storedKey) rebudgeted(input map[string]json.RawMessage) ([]byte, error) {
+func (k storedKey) rebudgetedPolicy(input map[string]json.RawMessage) (authority.KeyPolicy, error) {
 	var policy map[string]json.RawMessage
 	if err := json.Unmarshal(k.policy, &policy); err != nil {
-		return nil, err
+		return authority.KeyPolicy{}, err
 	}
 	for field, value := range input {
 		if field != "budget_group_id" && field != "overlap_seconds" {
@@ -466,17 +501,17 @@ func (k storedKey) rebudgeted(input map[string]json.RawMessage) ([]byte, error) 
 	}
 	merged, err := json.Marshal(policy)
 	if err != nil {
-		return nil, err
+		return authority.KeyPolicy{}, err
 	}
 	var normalized authority.KeyPolicy
 	if err := json.Unmarshal(merged, &normalized); err != nil {
-		return nil, problem.Invalid("policy", "Invalid cost budget.")
+		return authority.KeyPolicy{}, problem.Invalid("policy", "Invalid cost budget.")
 	}
 	validated, err := validateAndNormalizeKey(keyInput{Name: k.name, KeyPolicy: normalized}, false)
 	if err != nil {
-		return nil, err
+		return authority.KeyPolicy{}, err
 	}
-	return json.Marshal(validated.KeyPolicy)
+	return validated.KeyPolicy, nil
 }
 
 func endUserTemplate(p *authority.EndUserPolicy) *string {

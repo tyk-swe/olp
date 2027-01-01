@@ -55,13 +55,16 @@ func (a *API) personalAPIKeys(r *http.Request, principal authz.Principal) (httpk
 
 func loadSelfServicePolicy(ctx context.Context, q database.Queryer, projectID string) (*authority.SelfServiceKeysPolicy, error) {
 	var policy *authority.SelfServiceKeysPolicy
-	if err := q.QueryRow(ctx, "SELECT self_service_keys_policy FROM olp.projects WHERE id=$1", projectID).Scan(&policy); err != nil {
+	var org *authority.KeyGuardrailsPolicy
+	if err := q.QueryRow(ctx, `SELECT p.self_service_keys_policy,o.key_guardrails_policy
+ FROM olp.projects p LEFT JOIN olp.organizations o ON o.id=p.organization_id WHERE p.id=$1`, projectID).Scan(&policy, &org); err != nil {
 		return nil, err
 	}
 	if policy == nil || !policy.Enabled {
 		return nil, problem.Fail(403, "self_service_keys_disabled", "Personal self-service API keys are not enabled for this project.")
 	}
-	return policy, nil
+	// The organization may have tightened its guardrails since this policy was saved.
+	return policy, org.ValidateSelfServicePolicy(policy)
 }
 
 func checkPersonalKeyQuota(ctx context.Context, q database.Queryer, projectID, userID string, limit *int) error {
