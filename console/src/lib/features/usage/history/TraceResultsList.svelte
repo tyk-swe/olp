@@ -8,7 +8,11 @@
   import { errorMessage, type CursorPage } from '#lib/management/http.js';
   import { cursorPaginationProps } from '#lib/listing/pagination.js';
   import { formatCost, formatDate, formatInteger, stateTitle } from '#lib/format.js';
-  import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
+  import {
+    requestSearch,
+    traceWaterfallSearch,
+    type RequestListState
+  } from '#lib/features/usage/history/requestListState.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RequestPollInterval, TraceListItem } from '#lib/domain/requests/api.js';
 
@@ -51,7 +55,11 @@
   }
 
   function traceHref(traceId: string): string {
-    return resolve(`traces/${encodeURIComponent(traceId)}`);
+    const search = traceWaterfallSearch({
+      projectId: listState.applied.project_id,
+      returnSearch: requestSearch(listState.applied)
+    });
+    return resolve(`traces/${encodeURIComponent(traceId)}${search ? `?${search}` : ''}`);
   }
 
   function errorBadgeLabel(count: number): string {

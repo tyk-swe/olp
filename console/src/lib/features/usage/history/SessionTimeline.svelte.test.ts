@@ -108,4 +108,48 @@ describe('SessionTimeline', () => {
     clickButton(target, 'Clear session');
     expect(onClear).toHaveBeenCalledTimes(1);
   });
+
+  it('renders Back to sessions link alongside Clear session when backHref is provided', async () => {
+    const onClear = vi.fn();
+    serve(
+      routes({
+        'GET /api/v1/sessions/sess-42/summary': () =>
+          json({
+            session_id: 'sess-42',
+            request_count: 1,
+            error_count: 0,
+            total_latency_ms: 400,
+            avg_latency_ms: 400,
+            max_latency_ms: 400,
+            input_tokens: 100,
+            output_tokens: 50,
+            cached_input_tokens: 0,
+            cache_write_input_tokens: 0,
+            estimated_cost: '0.0010',
+            currency: 'USD',
+            unpriced_count: 0
+          })
+      }),
+      ['read', 'usage']
+    );
+
+    const backHref = '/requests?view=sessions&project_id=proj-1&route=support-chat';
+    const { target, value: component } = mountState(({ target }) =>
+      mount(SessionTimeline, {
+        target,
+        props: { items: pageItems, sessionId: 'sess-42', applied: { session_id: 'sess-42' }, backHref, onClear },
+        context: getAllContexts()
+      })
+    );
+    onTestFinished(() => unmount(component));
+
+    await eventually(() => {
+      expect(target.textContent).toContain('1 request');
+    });
+
+    const backLink = target.querySelector<HTMLAnchorElement>(`.session-actions a[href="${backHref}"]`);
+    expect(backLink?.textContent?.trim()).toBe('Back to sessions');
+    clickButton(target, 'Clear session');
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
 });

@@ -18,6 +18,7 @@ import type { FilteredListState } from '#lib/listing/pagination.js';
 
 export const REQUEST_VIEWS = ['requests', 'traces', 'sessions'] as const;
 export type RequestView = (typeof REQUEST_VIEWS)[number];
+export type RequestReturnView = 'sessions';
 export const STATUS_CLASSES = ['errors', '4xx', '5xx', '2xx'] as const;
 export type StatusClass = (typeof STATUS_CLASSES)[number];
 export const CACHE_RESULTS = ['any_hit', 'hit', 'semantic-hit', 'miss', 'bypass'] as const;
@@ -37,16 +38,18 @@ export type GuardrailOutcomeFilter = (typeof GUARDRAIL_OUTCOMES)[number];
 export const GUARDRAIL_ID = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/;
 export const TRACE_ID = /^[0-9a-f]{32}$/i;
 
-export type RequestQuery = Omit<RequestFilters, 'cursor'> & { view?: RequestView };
+export type RequestQuery = Omit<RequestFilters, 'cursor'> & { view?: RequestView; from?: RequestReturnView };
 
 export function apiRequestFilters(query: RequestQuery): Omit<RequestFilters, 'cursor'> {
   const filters: RequestQuery = { ...query };
   delete filters.view;
+  delete filters.from;
   return filters;
 }
 
 const scalarParams = {
   view: 'view',
+  from: 'from',
   route: 'route',
   providerId: 'provider_id',
   model: 'model',
@@ -93,6 +96,8 @@ export function requestFilters(state: RequestForm, applied?: RequestQuery): Requ
   });
   const view = state.view.trim().toLowerCase();
   query.view = view === 'traces' || view === 'sessions' ? view : undefined;
+  const from = state.from.trim().toLowerCase();
+  query.from = !query.view && query.session_id && from === 'sessions' ? 'sessions' : undefined;
   const code = state.statusCode.trim();
   query.status_code = code ? Number(code) : undefined;
   const statusClass = state.statusClass.trim().toLowerCase();
@@ -220,6 +225,85 @@ export function requestProblem(form: RequestForm, fromUrl = false, applied?: Req
     fromUrl,
     [applied?.started_after, applied?.started_before]
   );
+}
+
+const ALLOWED_REQUEST_SEARCH_KEYS = new Set<string>([
+  ...Object.values(scalarParams),
+  'attribution',
+  'attribution_match'
+]);
+
+const URL_SCHEME_PREFIX = /^[a-z][a-z0-9+.-]*:/i;
+
+export function sessionDrilldownSearch(
+  applied: RequestQuery,
+  sessionId: string,
+  options?: { fromSessions?: boolean }
+): string {
+  const next: RequestQuery = {
+    ...applied,
+    view: undefined,
+    session_id: sessionId,
+    from: options?.fromSessions ? 'sessions' : undefined
+  };
+  if (next.attribution_key === 'session' && next.attribution_value && next.attribution_value !== sessionId) {
+    next.attribution_key = undefined;
+    next.attribution_value = undefined;
+  }
+  if (next.attribution) {
+    const filtered = next.attribution.filter((entry) => {
+      const eq = entry.indexOf('=');
+      if (eq === -1) return true;
+      const key = entry.slice(0, eq).trim();
+      const value = entry.slice(eq + 1).trim();
+      return !(key === 'session' && value && value !== sessionId);
+    });
+    next.attribution = filtered.length > 0 ? filtered : undefined;
+    if (filtered.length <= 1) next.attribution_match = undefined;
+  }
+  return requestSearch(next);
+}
+
+export function sessionsReturnSearch(applied: RequestQuery): string {
+  const next: RequestQuery = { ...applied, view: 'sessions', session_id: undefined, from: undefined };
+  return requestSearch(next);
+}
+
+export function traceWaterfallSearch(options?: { projectId?: string; returnSearch?: string }): string {
+  const params = new URLSearchParams();
+  const projectId = options?.projectId?.trim();
+  if (projectId) params.set('project_id', projectId);
+  const returnSearch = options?.returnSearch?.trim();
+  if (returnSearch) params.set('return', returnSearch);
+  return params.toString();
+}
+
+export function parseRequestsReturnLink(raw: string | null | undefined): { search: string; label: string } | null {
+  if (raw == null) return null;
+  const trimmed = raw.trim().replace(/^\?/, '');
+  if (trimmed === '') {
+    return { search: '', label: 'Back to requests' };
+  }
+  if (
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('\\') ||
+    trimmed.includes('://') ||
+    URL_SCHEME_PREFIX.test(trimmed) ||
+    /[\r\n]/.test(trimmed)
+  ) {
+    return null;
+  }
+  const params = new URLSearchParams(trimmed);
+  for (const key of params.keys()) {
+    if (!ALLOWED_REQUEST_SEARCH_KEYS.has(key)) return null;
+  }
+  const form = readRequestForm(params);
+  if (requestProblem(form, true)) return null;
+  const query = requestFilters(form);
+  const normalized = requestSearch(query);
+  const label =
+    query.view === 'traces' ? 'Back to traces' : query.view === 'sessions' ? 'Back to sessions' : 'Back to requests';
+  return { search: normalized, label };
 }
 
 export const {

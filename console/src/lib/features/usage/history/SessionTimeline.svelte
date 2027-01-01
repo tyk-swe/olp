@@ -19,6 +19,7 @@
     sessionId,
     applied = {},
     pollInterval = false,
+    backHref,
     onClear,
     maxLatencyMs = $bindable<number | null>(null)
   }: {
@@ -26,6 +27,7 @@
     sessionId: string;
     applied?: Omit<RequestFilters, 'cursor'>;
     pollInterval?: RequestPollInterval;
+    backHref?: string;
     onClear?: () => void;
     maxLatencyMs?: number | null;
   } = $props();
@@ -114,9 +116,14 @@
     {/if}
   </div>
 
-  {#if onClear}
+  {#if backHref || onClear}
     <div class="session-actions">
-      <Button small onclick={onClear}>Clear session</Button>
+      {#if backHref}
+        <a class="button button-secondary button-sm" href={backHref}>Back to sessions</a>
+      {/if}
+      {#if onClear}
+        <Button small onclick={onClear}>Clear session</Button>
+      {/if}
     </div>
   {/if}
 </section>
@@ -186,6 +193,10 @@
     white-space: nowrap;
   }
   .session-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
     flex: 0 0 auto;
   }
   @media (max-width: 48rem) {

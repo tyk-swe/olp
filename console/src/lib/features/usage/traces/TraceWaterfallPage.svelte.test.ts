@@ -418,4 +418,73 @@ describe('TraceWaterfallPage', () => {
       metadata: { source: 'trace', request_id: 'req-trace-1', trace_id: TRACE_ID, route: 'support-chat' }
     });
   });
+
+  it('uses validated return query for PageHeader back link, shows project scope badge, and forwards trace_id and project_id in Matching requests', async () => {
+    let requestedTraceUrl = '';
+    serve(
+      (request) => {
+        const url = new URL(request.url);
+        if (url.pathname === `/api/v1/traces/${TRACE_ID}`) {
+          requestedTraceUrl = request.url;
+          return json({
+            trace_id: TRACE_ID,
+            trace_url: null,
+            requests: [],
+            spans: [],
+            totals: {
+              request_count: 0,
+              span_count: 0,
+              error_count: 0,
+              total_duration_ms: 0,
+              input_tokens: 0,
+              output_tokens: 0,
+              cached_input_tokens: 0,
+              estimated_cost: null,
+              charge: null,
+              currency: 'USD',
+              unpriced: false
+            },
+            requests_truncated: false,
+            spans_truncated: false,
+            request_limit: 200,
+            span_limit: 500
+          });
+        }
+        return json({ title: 'not found' }, 404);
+      },
+      ['read', 'usage']
+    );
+
+    currentParams = { traceId: TRACE_ID };
+    currentUrl = new URL(
+      `http://console.test/traces/${TRACE_ID}?project_id=prod-gateway&return=${encodeURIComponent('view=traces&project_id=prod-gateway&status_class=errors')}`
+    );
+
+    const { target } = mountWithState(TraceDetailRoute, {}, { attach: true });
+
+    await eventually(() => {
+      expect(requestedTraceUrl).toContain('project_id=prod-gateway');
+    });
+
+    const backLink = target.querySelector<HTMLAnchorElement>('header a.back');
+    expect(backLink?.textContent?.trim()).toBe('Back to traces');
+    expect(backLink?.getAttribute('href')).toBe('/requests?view=traces&project_id=prod-gateway&status_class=errors');
+
+    expect(target.querySelector('header .meta')?.textContent?.trim()).toBe('Project: prod-gateway');
+
+    const matchingRequests = [...target.querySelectorAll<HTMLAnchorElement>('header .actions a')].find(
+      (link) => link.textContent?.trim() === 'Matching requests'
+    );
+    expect(matchingRequests?.getAttribute('href')).toBe(`/requests?project_id=prod-gateway&trace_id=${TRACE_ID}`);
+
+    // Reject external redirect attempts in return query and fall back to local /requests route.
+    currentUrl = new URL(
+      `http://console.test/traces/${TRACE_ID}?project_id=prod-gateway&return=${encodeURIComponent('https://evil.example/phish')}`
+    );
+    flushSync();
+
+    const safeBackLink = target.querySelector<HTMLAnchorElement>('header a.back');
+    expect(safeBackLink?.textContent?.trim()).toBe('Back to requests');
+    expect(safeBackLink?.getAttribute('href')).toBe('/requests');
+  });
 });
