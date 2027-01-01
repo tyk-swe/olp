@@ -126,6 +126,28 @@ func checkNotGoUserAgent(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// Third-party plans accept the protocol, not the originating client's identity.
+func checkPlanHeaders(w http.ResponseWriter, r *http.Request, clientPrefix string) bool {
+	ua := strings.ToLower(strings.TrimSpace(r.UserAgent()))
+	if ua == "" || strings.HasPrefix(ua, "go-http-client/") || !strings.HasPrefix(ua, clientPrefix) {
+		rejectWire(w, "unexpected plan User-Agent %q", ua)
+		return false
+	}
+	for name := range r.Header {
+		lower := strings.ToLower(name)
+		switch lower {
+		case "originator", "session-id", "session_id", "thread-id", "chatgpt-account-id":
+		default:
+			if !strings.HasPrefix(lower, "x-stainless-") && !strings.HasPrefix(lower, "x-claude-code-") && !strings.HasPrefix(lower, "x-opencode-") && !strings.HasPrefix(lower, "x-codex-") {
+				continue
+			}
+		}
+		rejectWire(w, "unexpected client identity header on plan request: %s", name)
+		return false
+	}
+	return true
+}
+
 func checkClaudeWireHeaders(w http.ResponseWriter, r *http.Request, requireOAuthBeta bool) bool {
 	if got := r.URL.Query().Get("beta"); got != "true" {
 		rejectWire(w, "missing or invalid query parameter beta: got %q, want %q", got, "true")
@@ -144,12 +166,13 @@ func checkClaudeWireHeaders(w http.ResponseWriter, r *http.Request, requireOAuth
 		rejectWire(w, "missing Anthropic-Beta header")
 		return false
 	}
-	if requireOAuthBeta {
-		for _, beta := range []string{"oauth-2025-04-20", "claude-code-20250219"} {
-			if !hasBetaToken(r.Header, beta) {
-				rejectWire(w, "missing required Anthropic-Beta token %q in %q", beta, strings.Join(r.Header.Values("Anthropic-Beta"), ","))
-				return false
-			}
+	if !requireOAuthBeta {
+		return checkPlanHeaders(w, r, "claude-cli/")
+	}
+	for _, beta := range []string{"oauth-2025-04-20", "claude-code-20250219"} {
+		if !hasBetaToken(r.Header, beta) {
+			rejectWire(w, "missing required Anthropic-Beta token %q in %q", beta, strings.Join(r.Header.Values("Anthropic-Beta"), ","))
+			return false
 		}
 	}
 	for _, name := range requiredStainlessHeaders {
@@ -332,7 +355,7 @@ func newVendorMux(codexToken string) *vendorMux {
 		if !checkNotGoUserAgent(w, r) {
 			return
 		}
-		if request.Stream && !checkOpenCodeWireHeaders(w, r, false) {
+		if request.Stream && !checkPlanHeaders(w, r, "opencode/") {
 			return
 		}
 		writeChatResponse(w, request.Stream)
@@ -361,7 +384,7 @@ func newVendorMux(codexToken string) *vendorMux {
 			if !checkNotGoUserAgent(w, r) {
 				return
 			}
-			if request.Stream && !checkCodexWireHeaders(w, r, false) {
+			if request.Stream && !checkPlanHeaders(w, r, "codex") {
 				return
 			}
 		}

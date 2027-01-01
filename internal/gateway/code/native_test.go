@@ -222,6 +222,7 @@ func TestNativeClaudeCodeOAuthForwarding(t *testing.T) {
 				config:       routing.Configuration{Identity: config.Identity[string]{Endpoint: "http://127.0.0.1"}},
 				auth:         code.Authorization{Headers: http.Header{"Authorization": {"Bearer provider"}, "Anthropic-Beta": {claude.OAuthBeta}}},
 			}}
+			f.cloakEngine().SetBetaPassthroughAllowlist([]string{"new-beta", "refused-beta"})
 			f.cloakEngine().RecordBetaRefusal(a.upstreamKey(), http.StatusBadRequest, []byte("unsupported beta header(s): refused-beta"))
 
 			payload, err := buildCodePayload(a, r, in, raw, []byte(body))

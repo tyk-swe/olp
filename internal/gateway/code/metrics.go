@@ -124,7 +124,7 @@ func (f *Forwarder) recordBetaRefusal(attempt *codeAttempt, status int, body []b
 	if len(fresh) == 0 {
 		return
 	}
-	profile := betaProfileLabel(attempt.cloakProfile)
+	profile := betaProfileLabel(attempt.targetCloakProfile())
 	for _, token := range fresh {
 		if f.betaMetrics != nil {
 			f.betaMetrics.incRefusal(profile, betaTokenMetricLabel(token))
