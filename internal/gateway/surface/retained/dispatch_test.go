@@ -212,6 +212,12 @@ func TestDeliverContentPreservesContentType(t *testing.T) {
 			if got := rec.Header().Get("Content-Type"); got != tc.wantContentType {
 				t.Errorf("Content-Type = %q, want %q", got, tc.wantContentType)
 			}
+			if got := rec.Header().Get("Content-Disposition"); got != "attachment" {
+				t.Errorf("Content-Disposition = %q, want attachment", got)
+			}
+			if got := rec.Header().Get("Content-Security-Policy"); got != "default-src 'none'; sandbox" {
+				t.Errorf("Content-Security-Policy = %q, want default-src 'none'; sandbox", got)
+			}
 			if !bytes.Equal(rec.Body.Bytes(), tc.body) {
 				t.Errorf("body = %q, want %q", rec.Body.Bytes(), tc.body)
 			}
