@@ -58,6 +58,7 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { notify } from '#lib/components/toasts.svelte.js';
+  import { confirmAction } from '#lib/components/confirm.js';
   const access = useRole();
   const client = useQueryClient();
   const pagination = $state(emptyCursorHistory());
@@ -102,7 +103,29 @@
     );
     if (!accepted) await focusFormError(form);
   }
+  function openRequestDrawer() {
+    baseline = $state.snapshot(draft);
+    creating = true;
+  }
   async function decideRequest(item: BudgetIncreaseRequest, decision: 'approve' | 'decline') {
+    if (decide.busy) return;
+    const target = projects.name(item.project_id) ?? item.project_id;
+    const windowLabel = budgetWindowLabels[item.window_kind];
+    const confirmed = await confirmAction(
+      decision === 'approve'
+        ? {
+            title: 'Approve this budget increase?',
+            body: `Approve +$${item.amount} (${windowLabel} window) for ${target}?`,
+            confirmLabel: 'Approve increase'
+          }
+        : {
+            title: 'Decline this budget increase?',
+            body: `Decline +$${item.amount} (${windowLabel} window) for ${target}?`,
+            confirmLabel: 'Decline request',
+            danger: true
+          }
+    );
+    if (!confirmed || decide.busy) return;
     await decide.submit(
       { item, decision },
       (input, requestId) =>
@@ -124,15 +147,7 @@
   <div class="section-heading">
     <h2>Increase requests</h2>
     {#if canRequest}<div class="page-actions">
-        <Button
-          variant={canCreate ? 'secondary' : 'primary'}
-          onclick={() => {
-            baseline = $state.snapshot(draft);
-            creating = true;
-          }}
-        >
-          Request increase
-        </Button>
+        <Button variant={canCreate ? 'secondary' : 'primary'} onclick={openRequestDrawer}>Request increase</Button>
       </div>{/if}
   </div>
   {#if !creating}<FormErrorSummary message={decide.error} />{/if}
@@ -192,7 +207,7 @@
   {/if}
   {#snippet emptyAction()}
     {#if canRequest}
-      <Button variant={canCreate ? 'secondary' : 'primary'} onclick={() => (creating = true)}>Request increase</Button>
+      <Button variant={canCreate ? 'secondary' : 'primary'} onclick={openRequestDrawer}>Request increase</Button>
     {/if}
   {/snippet}
   <QueryTable

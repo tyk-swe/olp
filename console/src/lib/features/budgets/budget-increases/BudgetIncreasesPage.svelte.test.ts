@@ -398,3 +398,134 @@ it('falls back to raw IDs without issuing lookup queries or clickable links when
     expect(requestedPaths).not.toContain(forbidden);
   }
 });
+
+it('requires confirmation before approving or declining a pending budget increase request', async () => {
+  const postedPaths: string[] = [];
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'POST') {
+        postedPaths.push(path);
+        return json({}, 200);
+      }
+      if (path === '/api/v1/budget-increase-requests') {
+        return json({
+          items: [
+            {
+              id: 'req-1',
+              project_id: 'proj-1',
+              amount: '40',
+              window_kind: 'week',
+              base_cap: '100',
+              reason: 'Q4 spike',
+              requested_by: 'member',
+              status: 'pending',
+              created_at: '2026-01-01T00:00:00Z'
+            },
+            {
+              id: 'req-2',
+              project_id: 'proj-missing',
+              amount: '15',
+              window_kind: 'month',
+              base_cap: '200',
+              reason: 'Fallback check',
+              requested_by: 'member',
+              status: 'pending',
+              created_at: '2026-01-02T00:00:00Z'
+            }
+          ]
+        });
+      }
+      if (path === '/api/v1/project-memberships') {
+        return json({ items: [{ id: 'proj-1', name: 'Billing Platform' }] });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'keys']
+  );
+
+  const { target } = mountWithState(BudgetIncreasesPage, undefined, { attach: true });
+
+  await eventually(() => {
+    expect(target.textContent).toContain('Billing Platform');
+    expect(target.textContent).toContain('proj-missing');
+  });
+
+  const rowButton = (label: string, projectLabel: string) =>
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find(
+      (btn) => btn.textContent?.includes(label) && btn.textContent?.includes(projectLabel)
+    )!;
+
+  // Canceling Approve sends no POST request.
+  rowButton('Approve', 'Billing Platform').click();
+  await eventually(() => expect(document.querySelector('dialog[open]')).not.toBeNull());
+  const approveDialog = document.querySelector('dialog[open]')!;
+  expect(approveDialog.textContent).toContain('+$40');
+  expect(approveDialog.textContent).toContain('Week');
+  expect(approveDialog.textContent).toContain('Billing Platform');
+  expect(findButton(approveDialog, 'Approve increase')?.className).not.toContain('danger');
+  findButton(approveDialog, 'Cancel')!.click();
+  await eventually(() => expect(document.querySelector('dialog[open]')).toBeNull());
+  expect(postedPaths).toEqual([]);
+
+  // Confirming Approve sends the approve POST request.
+  rowButton('Approve', 'Billing Platform').click();
+  await eventually(() => expect(document.querySelector('dialog[open]')).not.toBeNull());
+  findButton(document.querySelector('dialog[open]')!, 'Approve increase')!.click();
+  await eventually(() => expect(postedPaths).toEqual(['/api/v1/budget-increase-requests/req-1/approve']));
+  await eventually(() => expect(document.querySelector('dialog[open]')).toBeNull());
+
+  // Canceling Decline sends no POST request and falls back to raw project_id when name is unavailable.
+  rowButton('Decline', 'proj-missing').click();
+  await eventually(() => expect(document.querySelector('dialog[open]')).not.toBeNull());
+  const declineDialog = document.querySelector('dialog[open]')!;
+  expect(declineDialog.textContent).toContain('+$15');
+  expect(declineDialog.textContent).toContain('Month');
+  expect(declineDialog.textContent).toContain('proj-missing');
+  expect(findButton(declineDialog, 'Decline request')?.className).toContain('danger');
+  findButton(declineDialog, 'Cancel')!.click();
+  await eventually(() => expect(document.querySelector('dialog[open]')).toBeNull());
+  expect(postedPaths).toEqual(['/api/v1/budget-increase-requests/req-1/approve']);
+
+  // Confirming Decline sends the decline POST request.
+  rowButton('Decline', 'proj-missing').click();
+  await eventually(() => expect(document.querySelector('dialog[open]')).not.toBeNull());
+  findButton(document.querySelector('dialog[open]')!, 'Decline request')!.click();
+  await eventually(() =>
+    expect(postedPaths).toEqual([
+      '/api/v1/budget-increase-requests/req-1/approve',
+      '/api/v1/budget-increase-requests/req-2/decline'
+    ])
+  );
+});
+
+it('snapshots the draft baseline when opening the request drawer from the empty state', async () => {
+  mountPage(() => json({}, 201));
+
+  const requestButtons = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].filter(
+      (btn) => btn.textContent?.trim() === 'Request increase'
+    );
+
+  // Wait for both the toolbar button and the empty-state action button to render.
+  await eventually(() => expect(requestButtons().length).toBe(2));
+
+  // Open from the toolbar, modify the draft, and discard to close (draft retains the modified value).
+  requestButtons()[0]!.click();
+  await eventually(() => expect(document.querySelector('dialog form')).not.toBeNull());
+  const firstDialog = document.querySelector('dialog')!;
+  setFieldValue(findControl(firstDialog, 'Reason'), 'Carry-over draft');
+  findButton(firstDialog, 'Cancel')!.click();
+  await eventually(() => expect(findButton(document, 'Discard changes')).toBeDefined());
+  findButton(document, 'Discard changes')!.click();
+  await eventually(() => expect(document.querySelector('dialog')).toBeNull());
+
+  // Reopen from the empty-state button; baseline should match current draft so Cancel closes immediately.
+  requestButtons()[1]!.click();
+  await eventually(() => expect(document.querySelector('dialog form')).not.toBeNull());
+  const secondDialog = document.querySelector('dialog')!;
+  expect(findControl(secondDialog, 'Reason').value).toBe('Carry-over draft');
+  findButton(secondDialog, 'Cancel')!.click();
+  await eventually(() => expect(document.querySelector('dialog')).toBeNull());
+  expect(findButton(document, 'Discard changes')).toBeUndefined();
+});

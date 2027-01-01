@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FormDialog from '#lib/components/FormDialog.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
@@ -56,6 +57,7 @@
 
   const id = $props.id();
   const egressErrorId = `${id}-egress-error`;
+  const activationNoticeId = `${id}-activation-notice`;
   const saveMutation = useMutation<DefinitionField>();
   const activateMutation = useMutation();
   const busy = $derived(saveMutation.busy || activateMutation.busy);
@@ -214,21 +216,23 @@
     if (!accepted) await focusFormError(form);
   }
 
-  async function activateDefinitionRevision() {
+  async function activateDefinitionRevision(close: () => void) {
     const definition = selected;
-    if (!definition || busy) return;
+    if (!definition || busy || dirty) return;
     saveMutation.dismiss();
+    let activated = false;
     await activateMutation.submit(
       definition,
       (input, requestId) => activateDefinition(input, requestId),
       async (_, current) => {
         if (!current()) return;
+        activated = true;
         notify('Check activated');
-        onClose();
         await refresh(current);
       },
       { key: 'activate', failure: (cause) => errorMessage(cause) }
     );
+    if (activated) close();
   }
 </script>
 
@@ -242,306 +246,318 @@
   {busy}
   {onClose}
 >
-  <form class="form-grid" onsubmit={saveDefinition}>
-    <InputField
-      full
-      label="Name"
-      error={saveMutation.fieldErrors.name}
-      required
-      maxlength={100}
-      bind:value={draft.name}
-    />
-    <SelectField
-      label="Project"
-      error={saveMutation.fieldErrors.project}
-      required
-      disabled={!!selected}
-      placeholder="Choose a project"
-      options={projects.map((value) => ({ value: value.id, label: value.name }))}
-      bind:value={draft.project}
-    />
-    <SelectField
-      label="Type"
-      groups={GUARDRAIL_TYPE_OPTION_GROUPS}
-      disabled={!!selected}
-      value={draft.type}
-      onchange={(event) => handleTypeChange(event.currentTarget.value as Definition['type'])}
-    />
-
-    {#if hasStructuredForm}
-      <section class="settings-card full" aria-labelledby="{id}-settings-heading">
-        {#if draft.type === 'builtin.keywords'}
-          <h3 id="{id}-settings-heading">Keyword check settings</h3>
-          {#if configInvalid}
-            <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
-          {:else}
-            <div class="field-group">
-              <label for="{id}-word-input">Blocked words</label>
-              {#if words.length}
-                <div class="chip-list" bind:this={wordChipsEl}>
-                  {#each words as word (word)}
-                    <span class="chip">
-                      <span>{word}</span>
-                      <button
-                        type="button"
-                        class="chip-remove target-hit-area"
-                        aria-label={`Remove ${word}`}
-                        disabled={busy}
-                        onclick={(event) => removeWord(word, event.currentTarget)}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  {/each}
-                </div>
-              {/if}
-              <div class="chip-add">
-                <input
-                  id="{id}-word-input"
-                  bind:this={wordInputEl}
-                  type="text"
-                  placeholder="Add a word and press Enter"
-                  disabled={busy}
-                  bind:value={newWord}
-                  onkeydown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      addWord();
-                    }
-                  }}
-                />
-                <Button small busy={false} disabled={busy || !newWord.trim()} onclick={addWord}>Add</Button>
-              </div>
-            </div>
-            <CheckField
-              label="Match inside words (substrings)"
-              checked={config?.substrings === true}
-              disabled={busy}
-              onchange={(event) => updateConfig({ substrings: event.currentTarget.checked || undefined })}
-            />
-            <InputField
-              label="Redaction replacement"
-              placeholder="[REDACTED]"
-              value={typeof config?.replacement === 'string' ? config.replacement : ''}
-              disabled={busy}
-              oninput={(event) => updateConfig({ replacement: event.currentTarget.value || undefined })}
-            />
-          {/if}
-        {:else if draft.type === 'builtin.regex'}
-          <h3 id="{id}-settings-heading">Regex check settings</h3>
-          {#if configInvalid}
-            <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
-          {:else}
-            <div class="rule-list" bind:this={ruleListEl}>
-              {#each regexRules as rule, index (index)}
-                <div class="rule-row">
-                  <InputField
-                    label="Rule ID"
-                    class="mono"
-                    value={rule.id}
-                    disabled={busy}
-                    oninput={(event) =>
-                      updateRegexRules(
-                        regexRules.map((item, idx) =>
-                          idx === index ? { ...item, id: event.currentTarget.value } : item
-                        )
-                      )}
-                  />
-                  <InputField
-                    label="Pattern"
-                    class="mono"
-                    value={rule.pattern}
-                    disabled={busy}
-                    oninput={(event) =>
-                      updateRegexRules(
-                        regexRules.map((item, idx) =>
-                          idx === index ? { ...item, pattern: event.currentTarget.value } : item
-                        )
-                      )}
-                  />
-                  <InputField
-                    label="Replacement"
-                    placeholder="[REDACTED]"
-                    value={rule.replacement ?? ''}
-                    disabled={busy}
-                    oninput={(event) =>
-                      updateRegexRules(
-                        regexRules.map((item, idx) =>
-                          idx === index ? { ...item, replacement: event.currentTarget.value || undefined } : item
-                        )
-                      )}
-                  />
-                  <Button
-                    busy={false}
-                    small
-                    variant="quiet"
-                    data-rule-remove
-                    aria-label={`Remove rule ${index + 1}`}
-                    disabled={busy}
-                    onclick={(event) => removeRegexRule(index, event.currentTarget)}
-                  >
-                    Remove
-                  </Button>
-                </div>
-              {/each}
-            </div>
-            <div bind:this={addRuleContainerEl}>
-              <Button small busy={false} disabled={busy} onclick={addRegexRule}>Add rule</Button>
-            </div>
-          {/if}
-        {:else if draft.type === 'builtin.pii' || draft.type === 'builtin.secrets'}
-          <h3 id="{id}-settings-heading">
-            {draft.type === 'builtin.pii' ? 'PII check settings' : 'Secrets check settings'}
-          </h3>
-          {#if configInvalid}
-            <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
-          {:else}
-            <fieldset class="category-grid" disabled={busy}>
-              <legend>Categories (leave all unchecked for all built-in categories)</legend>
-              {#each draft.type === 'builtin.pii' ? PII_CATEGORIES : SECRET_CATEGORIES as category (category)}
-                <CheckField
-                  label={category}
-                  checked={categories.includes(category)}
-                  onchange={(event) => toggleCategory(category, event.currentTarget.checked)}
-                />
-              {/each}
-            </fieldset>
-            <InputField
-              label="Redaction replacement"
-              placeholder="[REDACTED]"
-              value={typeof config?.replacement === 'string' ? config.replacement : ''}
-              disabled={busy}
-              oninput={(event) => updateConfig({ replacement: event.currentTarget.value || undefined })}
-            />
-          {/if}
-        {:else if draft.type === 'builtin.tools'}
-          <h3 id="{id}-settings-heading">Tool check settings</h3>
-          {#if configInvalid}
-            <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
-          {:else}
-            <div class="tool-fields">
-              <InputField
-                label="Allowed tools"
-                placeholder="search, fetch_doc"
-                value={readStringList(config, 'allow').join(', ')}
-                disabled={busy}
-                oninput={(event) => updateConfig({ allow: parseCsv(event.currentTarget.value) })}
-              />
-              <InputField
-                label="Denied tools"
-                placeholder="delete_resource, drop_table"
-                value={readStringList(config, 'deny').join(', ')}
-                disabled={busy}
-                oninput={(event) => updateConfig({ deny: parseCsv(event.currentTarget.value) })}
-              />
-              <InputField
-                label="Privileged tools"
-                placeholder="run_migration"
-                value={readStringList(config, 'privileged').join(', ')}
-                disabled={busy}
-                oninput={(event) => updateConfig({ privileged: parseCsv(event.currentTarget.value) })}
-              />
-              <InputField
-                label="Untrusted tools"
-                placeholder="web_browse"
-                value={readStringList(config, 'untrusted').join(', ')}
-                disabled={busy}
-                oninput={(event) => updateConfig({ untrusted: parseCsv(event.currentTarget.value) })}
-              />
-            </div>
-          {/if}
-        {:else if external}
-          <h3 id="{id}-settings-heading">External endpoint settings</h3>
-          {#if configInvalid}
-            <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
-          {:else}
-            <InputField
-              label="Endpoint URL"
-              type="url"
-              placeholder="https://guardrail.example.com/evaluate"
-              value={typeof config?.endpoint === 'string' ? config.endpoint : ''}
-              disabled={busy}
-              oninput={(event) => updateConfig({ endpoint: event.currentTarget.value.trim() || undefined })}
-            />
-          {/if}
-        {/if}
-      </section>
-    {/if}
-
-    <div class="full">
-      <Advanced label="Edit as JSON" open={!hasStructuredForm || configInvalid} defer={false}>
-        {#if hasStructuredForm}
-          <p class="settings-hint">Optional advanced JSON view synced with the fields above.</p>
-        {/if}
-        <JsonField
-          full
-          label="Configuration (JSON)"
-          rootType="object"
-          required
-          rows={8}
-          {template}
-          disabled={busy}
-          bind:value={draft.configuration}
-        />
-      </Advanced>
-    </div>
-
-    {#if external}
-      <SelectField
+  {#snippet children(close)}
+    <form class="form-grid" onsubmit={saveDefinition}>
+      <InputField
         full
-        label="Credential"
-        placeholder="Use configuration reference"
-        options={credentialOptions}
-        bind:value={draft.credentialID}
+        label="Name"
+        error={saveMutation.fieldErrors.name}
+        required
+        maxlength={100}
+        bind:value={draft.name}
       />
-      <div class="replacement">
-        <Button
-          disabled={!draft.project}
-          aria-expanded={draft.creatingCredential}
-          onclick={() => {
-            draft.creatingCredential = !draft.creatingCredential;
-          }}
-        >
-          Create replacement credential
-        </Button>
-      </div>
+      <SelectField
+        label="Project"
+        error={saveMutation.fieldErrors.project}
+        required
+        disabled={!!selected}
+        placeholder="Choose a project"
+        options={projects.map((value) => ({ value: value.id, label: value.name }))}
+        bind:value={draft.project}
+      />
+      <SelectField
+        label="Type"
+        groups={GUARDRAIL_TYPE_OPTION_GROUPS}
+        disabled={!!selected}
+        value={draft.type}
+        onchange={(event) => handleTypeChange(event.currentTarget.value as Definition['type'])}
+      />
+
+      {#if hasStructuredForm}
+        <section class="settings-card full" aria-labelledby="{id}-settings-heading">
+          {#if draft.type === 'builtin.keywords'}
+            <h3 id="{id}-settings-heading">Keyword check settings</h3>
+            {#if configInvalid}
+              <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
+            {:else}
+              <div class="field-group">
+                <label for="{id}-word-input">Blocked words</label>
+                {#if words.length}
+                  <div class="chip-list" bind:this={wordChipsEl}>
+                    {#each words as word (word)}
+                      <span class="chip">
+                        <span>{word}</span>
+                        <button
+                          type="button"
+                          class="chip-remove target-hit-area"
+                          aria-label={`Remove ${word}`}
+                          disabled={busy}
+                          onclick={(event) => removeWord(word, event.currentTarget)}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    {/each}
+                  </div>
+                {/if}
+                <div class="chip-add">
+                  <input
+                    id="{id}-word-input"
+                    bind:this={wordInputEl}
+                    type="text"
+                    placeholder="Add a word and press Enter"
+                    disabled={busy}
+                    bind:value={newWord}
+                    onkeydown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        addWord();
+                      }
+                    }}
+                  />
+                  <Button small busy={false} disabled={busy || !newWord.trim()} onclick={addWord}>Add</Button>
+                </div>
+              </div>
+              <CheckField
+                label="Match inside words (substrings)"
+                checked={config?.substrings === true}
+                disabled={busy}
+                onchange={(event) => updateConfig({ substrings: event.currentTarget.checked || undefined })}
+              />
+              <InputField
+                label="Redaction replacement"
+                placeholder="[REDACTED]"
+                value={typeof config?.replacement === 'string' ? config.replacement : ''}
+                disabled={busy}
+                oninput={(event) => updateConfig({ replacement: event.currentTarget.value || undefined })}
+              />
+            {/if}
+          {:else if draft.type === 'builtin.regex'}
+            <h3 id="{id}-settings-heading">Regex check settings</h3>
+            {#if configInvalid}
+              <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
+            {:else}
+              <div class="rule-list" bind:this={ruleListEl}>
+                {#each regexRules as rule, index (index)}
+                  <div class="rule-row">
+                    <InputField
+                      label="Rule ID"
+                      class="mono"
+                      value={rule.id}
+                      disabled={busy}
+                      oninput={(event) =>
+                        updateRegexRules(
+                          regexRules.map((item, idx) =>
+                            idx === index ? { ...item, id: event.currentTarget.value } : item
+                          )
+                        )}
+                    />
+                    <InputField
+                      label="Pattern"
+                      class="mono"
+                      value={rule.pattern}
+                      disabled={busy}
+                      oninput={(event) =>
+                        updateRegexRules(
+                          regexRules.map((item, idx) =>
+                            idx === index ? { ...item, pattern: event.currentTarget.value } : item
+                          )
+                        )}
+                    />
+                    <InputField
+                      label="Replacement"
+                      placeholder="[REDACTED]"
+                      value={rule.replacement ?? ''}
+                      disabled={busy}
+                      oninput={(event) =>
+                        updateRegexRules(
+                          regexRules.map((item, idx) =>
+                            idx === index ? { ...item, replacement: event.currentTarget.value || undefined } : item
+                          )
+                        )}
+                    />
+                    <Button
+                      busy={false}
+                      small
+                      variant="quiet"
+                      data-rule-remove
+                      aria-label={`Remove rule ${index + 1}`}
+                      disabled={busy}
+                      onclick={(event) => removeRegexRule(index, event.currentTarget)}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                {/each}
+              </div>
+              <div bind:this={addRuleContainerEl}>
+                <Button small busy={false} disabled={busy} onclick={addRegexRule}>Add rule</Button>
+              </div>
+            {/if}
+          {:else if draft.type === 'builtin.pii' || draft.type === 'builtin.secrets'}
+            <h3 id="{id}-settings-heading">
+              {draft.type === 'builtin.pii' ? 'PII check settings' : 'Secrets check settings'}
+            </h3>
+            {#if configInvalid}
+              <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
+            {:else}
+              <fieldset class="category-grid" disabled={busy}>
+                <legend>Categories (leave all unchecked for all built-in categories)</legend>
+                {#each draft.type === 'builtin.pii' ? PII_CATEGORIES : SECRET_CATEGORIES as category (category)}
+                  <CheckField
+                    label={category}
+                    checked={categories.includes(category)}
+                    onchange={(event) => toggleCategory(category, event.currentTarget.checked)}
+                  />
+                {/each}
+              </fieldset>
+              <InputField
+                label="Redaction replacement"
+                placeholder="[REDACTED]"
+                value={typeof config?.replacement === 'string' ? config.replacement : ''}
+                disabled={busy}
+                oninput={(event) => updateConfig({ replacement: event.currentTarget.value || undefined })}
+              />
+            {/if}
+          {:else if draft.type === 'builtin.tools'}
+            <h3 id="{id}-settings-heading">Tool check settings</h3>
+            {#if configInvalid}
+              <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
+            {:else}
+              <div class="tool-fields">
+                <InputField
+                  label="Allowed tools"
+                  placeholder="search, fetch_doc"
+                  value={readStringList(config, 'allow').join(', ')}
+                  disabled={busy}
+                  oninput={(event) => updateConfig({ allow: parseCsv(event.currentTarget.value) })}
+                />
+                <InputField
+                  label="Denied tools"
+                  placeholder="delete_resource, drop_table"
+                  value={readStringList(config, 'deny').join(', ')}
+                  disabled={busy}
+                  oninput={(event) => updateConfig({ deny: parseCsv(event.currentTarget.value) })}
+                />
+                <InputField
+                  label="Privileged tools"
+                  placeholder="run_migration"
+                  value={readStringList(config, 'privileged').join(', ')}
+                  disabled={busy}
+                  oninput={(event) => updateConfig({ privileged: parseCsv(event.currentTarget.value) })}
+                />
+                <InputField
+                  label="Untrusted tools"
+                  placeholder="web_browse"
+                  value={readStringList(config, 'untrusted').join(', ')}
+                  disabled={busy}
+                  oninput={(event) => updateConfig({ untrusted: parseCsv(event.currentTarget.value) })}
+                />
+              </div>
+            {/if}
+          {:else if external}
+            <h3 id="{id}-settings-heading">External endpoint settings</h3>
+            {#if configInvalid}
+              <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
+            {:else}
+              <InputField
+                label="Endpoint URL"
+                type="url"
+                placeholder="https://guardrail.example.com/evaluate"
+                value={typeof config?.endpoint === 'string' ? config.endpoint : ''}
+                disabled={busy}
+                oninput={(event) => updateConfig({ endpoint: event.currentTarget.value.trim() || undefined })}
+              />
+            {/if}
+          {/if}
+        </section>
+      {/if}
+
       <div class="full">
-        <CheckField
-          required
-          aria-invalid={saveMutation.fieldErrors.egress ? 'true' : undefined}
-          aria-describedby={saveMutation.fieldErrors.egress ? egressErrorId : undefined}
-          bind:checked={draft.egress}
-        >
-          I acknowledge that this guardrail sends inspected content to its configured endpoint.
-        </CheckField>
-        <FieldError id={egressErrorId} message={saveMutation.fieldErrors.egress} />
+        <Advanced label="Edit as JSON" open={!hasStructuredForm || configInvalid} defer={false}>
+          {#if hasStructuredForm}
+            <p class="settings-hint">Optional advanced JSON view synced with the fields above.</p>
+          {/if}
+          <JsonField
+            full
+            label="Configuration (JSON)"
+            rootType="object"
+            required
+            rows={8}
+            {template}
+            disabled={busy}
+            bind:value={draft.configuration}
+          />
+        </Advanced>
       </div>
-    {/if}
-    <InputField
-      label="Timeout (milliseconds)"
-      error={saveMutation.fieldErrors.timeout}
-      type="number"
-      min={1}
-      max={300000}
-      required
-      bind:value={draft.timeout}
-    />
-    <SelectField label="On evaluation error" options={onErrorOptions} bind:value={draft.onError} />
-    <FormErrorSummary full message={error} />
-    <FormActions sticky submit="Save draft" busy={saveMutation.busy} disabled={busy}>
-      {#if selected}<Button busy={activateMutation.busy} disabled={busy} onclick={activateDefinitionRevision}>
-          Activate revision {selected.revision}
-        </Button>{/if}
-    </FormActions>
-  </form>
-  {#if draft.creatingCredential}<CredentialsPanel
-      {projects}
-      projectID={draft.project}
-      oncreated={(id) => {
-        draft.credentialID = id;
-        draft.creatingCredential = false;
-      }}
-    />{/if}
+
+      {#if external}
+        <SelectField
+          full
+          label="Credential"
+          placeholder="Use configuration reference"
+          options={credentialOptions}
+          bind:value={draft.credentialID}
+        />
+        <div class="replacement">
+          <Button
+            disabled={!draft.project}
+            aria-expanded={draft.creatingCredential}
+            onclick={() => {
+              draft.creatingCredential = !draft.creatingCredential;
+            }}
+          >
+            Create replacement credential
+          </Button>
+        </div>
+        <div class="full">
+          <CheckField
+            required
+            aria-invalid={saveMutation.fieldErrors.egress ? 'true' : undefined}
+            aria-describedby={saveMutation.fieldErrors.egress ? egressErrorId : undefined}
+            bind:checked={draft.egress}
+          >
+            I acknowledge that this guardrail sends inspected content to its configured endpoint.
+          </CheckField>
+          <FieldError id={egressErrorId} message={saveMutation.fieldErrors.egress} />
+        </div>
+      {/if}
+      <InputField
+        label="Timeout (milliseconds)"
+        error={saveMutation.fieldErrors.timeout}
+        type="number"
+        min={1}
+        max={300000}
+        required
+        bind:value={draft.timeout}
+      />
+      <SelectField label="On evaluation error" options={onErrorOptions} bind:value={draft.onError} />
+      <FormErrorSummary full message={error} />
+      {#if selected && dirty}
+        <div id={activationNoticeId} class="full">
+          <Callout tone="warning">Unsaved changes. Save the draft to create a new revision before activating.</Callout>
+        </div>
+      {/if}
+      <FormActions sticky submit="Save draft" busy={saveMutation.busy} disabled={busy}>
+        {#if selected}<Button
+            busy={activateMutation.busy}
+            disabled={busy || dirty}
+            aria-describedby={dirty ? activationNoticeId : undefined}
+            onclick={() => activateDefinitionRevision(close)}
+          >
+            Activate revision {selected.revision}
+          </Button>{/if}
+      </FormActions>
+    </form>
+    {#if draft.creatingCredential}<CredentialsPanel
+        {projects}
+        projectID={draft.project}
+        oncreated={(id) => {
+          draft.credentialID = id;
+          draft.creatingCredential = false;
+        }}
+      />{/if}
+  {/snippet}
 </FormDialog>
 
 <style>
