@@ -407,6 +407,49 @@ func ListEvalRunResults(ctx context.Context, q database.Queryer, runID string) (
 	return items, rows.Err()
 }
 
+const evalRunResultsWithInputSQL = `
+		SELECT r.id::text, r.run_id::text, r.item_id::text, r.status, r.output_text, r.expected_output,
+		       r.latency_ms, r.estimated_cost_usd::float8, r.grader_results, r.error_message, r.created_at,
+		       COALESCE(i.input, '')
+		FROM olp.eval_run_results r
+		LEFT JOIN olp.eval_dataset_items i ON i.id = r.item_id
+		WHERE r.run_id = $1
+		ORDER BY r.created_at ASC, r.id ASC`
+
+func scanEvalRunResultWithInput(rows pgx.Rows) (EvalRunResultWithInput, error) {
+	var res EvalRunResultWithInput
+	var gradersRaw []byte
+	if err := rows.Scan(
+		&res.ID, &res.RunID, &res.ItemID, &res.Status, &res.OutputText, &res.ExpectedOutput,
+		&res.LatencyMS, &res.EstimatedCostUSD, &gradersRaw, &res.ErrorMessage, &res.CreatedAt,
+		&res.Input,
+	); err != nil {
+		return EvalRunResultWithInput{}, err
+	}
+	res.GraderResults = []GraderResult{}
+	if len(gradersRaw) > 0 {
+		_ = json.Unmarshal(gradersRaw, &res.GraderResults)
+	}
+	return res, nil
+}
+
+func ListEvalRunResultsWithInput(ctx context.Context, q database.Queryer, runID string) ([]EvalRunResultWithInput, error) {
+	rows, err := q.Query(ctx, evalRunResultsWithInputSQL, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []EvalRunResultWithInput{}
+	for rows.Next() {
+		res, err := scanEvalRunResultWithInput(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, res)
+	}
+	return items, rows.Err()
+}
+
 type pgxExecer interface {
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
 }

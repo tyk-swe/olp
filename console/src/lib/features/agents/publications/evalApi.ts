@@ -18,6 +18,11 @@ export type EvalRun = components['schemas']['EvalRun'];
 export type EvalRunCreate = components['schemas']['EvalRunCreate'];
 export type EvalRunDetail = components['schemas']['EvalRunDetail'];
 export type EvalRunResult = components['schemas']['EvalRunResult'];
+export type EvalRunDiff = components['schemas']['EvalRunDiff'];
+export type EvalRunDiffSummary = components['schemas']['EvalRunDiffSummary'];
+export type EvalRunDiffItem = components['schemas']['EvalRunDiffItem'];
+export type EvalRunDiffGrader = components['schemas']['EvalRunDiffGrader'];
+export type EvalRunDiffStatus = 'all' | 'changed' | 'regressed' | 'improved' | 'unchanged';
 
 export const listEvalDatasets = async (projectId?: string, signal?: AbortSignal) =>
   unwrap(
@@ -95,6 +100,42 @@ export const createEvalRun = async (input: EvalRunCreate, requestId: string) =>
 export const getEvalRun = async (runId: string, signal?: AbortSignal) =>
   unwrap(await apiClient.GET('/api/v1/evals/runs/{run_id}', { params: { path: { run_id: runId } }, signal }));
 
+export const compareEvalRuns = async (
+  runId: string,
+  compareTo: string,
+  status?: EvalRunDiffStatus,
+  signal?: AbortSignal
+): Promise<EvalRunDiff> =>
+  unwrap(
+    await apiClient.GET('/api/v1/evals/runs/{run_id}/diff', {
+      params: {
+        path: { run_id: runId },
+        query: status ? { compare_to: compareTo, status } : { compare_to: compareTo }
+      },
+      signal
+    })
+  );
+
+export const exportEvalRunCsv = async (runId: string, signal?: AbortSignal): Promise<string> =>
+  unwrap(
+    await apiClient.GET('/api/v1/evals/runs/{run_id}/export.csv', {
+      params: { path: { run_id: runId } },
+      signal,
+      parseAs: 'text'
+    })
+  ) as string;
+
+export const exportEvalRunJsonl = async (runId: string, signal?: AbortSignal): Promise<string> => {
+  const fetched = await apiClient.GET('/api/v1/evals/runs/{run_id}/export.jsonl', {
+    params: { path: { run_id: runId } },
+    signal,
+    parseAs: 'text'
+  });
+  ensureOk(fetched);
+  // A run without results yet exports as an empty body, which the client reports as no data.
+  return (fetched.data as string | undefined) ?? '';
+};
+
 export const cancelEvalRun = async (runId: string, requestId: string) =>
   unwrap(
     await apiClient.POST('/api/v1/evals/runs/{run_id}/cancel', {
@@ -109,7 +150,8 @@ export const evalKeys = {
   datasets: (projectId: string) => [...evalRoot, 'datasets', projectId] as const,
   datasetItems: (datasetId: string) => [...evalRoot, 'datasets', datasetId, 'items'] as const,
   runs: (promptId: string) => [...evalRoot, 'runs', promptId] as const,
-  run: (runId: string) => [...evalRoot, 'run', runId] as const
+  run: (runId: string) => [...evalRoot, 'run', runId] as const,
+  runDiff: (runId: string, compareTo: string) => [...evalRoot, 'run-diff', runId, compareTo] as const
 };
 
 export const evalQueries = {
@@ -129,5 +171,10 @@ export const evalQueries = {
       queryFn: ({ signal }) => listEvalRuns({ prompt_id: promptId }, signal)
     }),
   run: (runId: string) =>
-    queryOptions({ queryKey: evalKeys.run(runId), queryFn: ({ signal }) => getEvalRun(runId, signal) })
+    queryOptions({ queryKey: evalKeys.run(runId), queryFn: ({ signal }) => getEvalRun(runId, signal) }),
+  runDiff: (runId: string, compareTo: string) =>
+    queryOptions({
+      queryKey: evalKeys.runDiff(runId, compareTo),
+      queryFn: ({ signal }) => compareEvalRuns(runId, compareTo, 'all', signal)
+    })
 };

@@ -1,9 +1,11 @@
 package evals
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -51,6 +53,9 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.access.Route(mux, "GET /api/v1/evals/runs", s.listRuns)
 	s.access.Route(mux, "POST /api/v1/evals/runs", s.createRun, access.MaxBody(128<<10))
 	s.access.Route(mux, "GET /api/v1/evals/runs/{run_id}", s.getRun)
+	s.access.Route(mux, "GET /api/v1/evals/runs/{run_id}/diff", s.diffRuns)
+	s.access.Stream(mux, "GET /api/v1/evals/runs/{run_id}/export.jsonl", s.exportRunJSONL)
+	s.access.Stream(mux, "GET /api/v1/evals/runs/{run_id}/export.csv", s.exportRunCSV)
 	s.access.Route(mux, "POST /api/v1/evals/runs/{run_id}/cancel", s.cancelRun)
 }
 
@@ -559,12 +564,8 @@ func (s *Server) createRun(r *http.Request, p authz.Principal) (httpkit.Reply, e
 	}, nil
 }
 
-func (s *Server) visibleRun(r *http.Request, p authz.Principal, write bool) (EvalRun, error) {
-	id, err := httpkit.IDParam(r, "run_id")
-	if err != nil {
-		return EvalRun{}, err
-	}
-	run, err := LoadEvalRun(r.Context(), s.access.Pool, id)
+func visibleRunByID(ctx context.Context, q database.Queryer, id string, p authz.Principal, write bool) (EvalRun, error) {
+	run, err := LoadEvalRun(ctx, q, id)
 	if err != nil {
 		return EvalRun{}, err
 	}
@@ -578,6 +579,14 @@ func (s *Server) visibleRun(r *http.Request, p authz.Principal, write bool) (Eva
 	return run, nil
 }
 
+func (s *Server) visibleRun(r *http.Request, p authz.Principal, write bool) (EvalRun, error) {
+	id, err := httpkit.IDParam(r, "run_id")
+	if err != nil {
+		return EvalRun{}, err
+	}
+	return visibleRunByID(r.Context(), s.access.Pool, id, p, write)
+}
+
 func (s *Server) getRun(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	run, err := s.visibleRun(r, p, false)
 	if err != nil {
@@ -588,6 +597,118 @@ func (s *Server) getRun(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 		return httpkit.Reply{}, err
 	}
 	return httpkit.OK(EvalRunDetail{EvalRun: run, Results: results}), nil
+}
+
+func diffRunsWithQueryer(r *http.Request, q database.Queryer, p authz.Principal) (httpkit.Reply, error) {
+	runID, err := httpkit.IDParam(r, "run_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	compareTo := strings.TrimSpace(r.URL.Query().Get("compare_to"))
+	if !ids.Valid(compareTo) {
+		return httpkit.Reply{}, problem.Invalid("compare_to", "Specify a valid comparison run UUID.")
+	}
+	statusFilter, err := ParseDiffStatus(r.URL.Query().Get("status"))
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+
+	baseline, err := visibleRunByID(r.Context(), q, runID, p, false)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	candidate, err := visibleRunByID(r.Context(), q, compareTo, p, false)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+
+	baselineRows, err := ListEvalRunResultsWithInput(r.Context(), q, baseline.ID)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	candidateRows, err := ListEvalRunResultsWithInput(r.Context(), q, candidate.ID)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+
+	return httpkit.OK(ComputeRunDiff(baseline, baselineRows, candidate, candidateRows, statusFilter)), nil
+}
+
+func (s *Server) diffRuns(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	return diffRunsWithQueryer(r, s.access.Pool, p)
+}
+
+func exportRunJSONLWithQueryer(w http.ResponseWriter, r *http.Request, q database.Queryer, p authz.Principal) error {
+	runID, err := httpkit.IDParam(r, "run_id")
+	if err != nil {
+		return err
+	}
+	run, err := visibleRunByID(r.Context(), q, runID, p, false)
+	if err != nil {
+		return err
+	}
+	rows, err := q.Query(r.Context(), evalRunResultsWithInputSQL, run.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	filename := "eval-run-" + run.ID + ".jsonl"
+	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+
+	if err := WriteRunResultsJSONL(w, resultsWithInput(rows)); err != nil {
+		return err
+	}
+	return rows.Err()
+}
+
+// resultsWithInput iterates rows of evalRunResultsWithInputSQL. The caller
+// still checks rows.Err and closes rows.
+func resultsWithInput(rows pgx.Rows) iter.Seq2[EvalRunResultWithInput, error] {
+	return func(yield func(EvalRunResultWithInput, error) bool) {
+		for rows.Next() {
+			res, err := scanEvalRunResultWithInput(rows)
+			if !yield(res, err) || err != nil {
+				return
+			}
+		}
+	}
+}
+
+func (s *Server) exportRunJSONL(w http.ResponseWriter, r *http.Request, p authz.Principal) error {
+	return exportRunJSONLWithQueryer(w, r, s.access.Pool, p)
+}
+
+func exportRunCSVWithQueryer(w http.ResponseWriter, r *http.Request, q database.Queryer, p authz.Principal) error {
+	runID, err := httpkit.IDParam(r, "run_id")
+	if err != nil {
+		return err
+	}
+	run, err := visibleRunByID(r.Context(), q, runID, p, false)
+	if err != nil {
+		return err
+	}
+	rows, err := q.Query(r.Context(), evalRunResultsWithInputSQL, run.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	filename := "eval-run-" + run.ID + ".csv"
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+
+	if err := WriteRunResultsCSV(w, run.Graders, resultsWithInput(rows)); err != nil {
+		return err
+	}
+	return rows.Err()
+}
+
+func (s *Server) exportRunCSV(w http.ResponseWriter, r *http.Request, p authz.Principal) error {
+	return exportRunCSVWithQueryer(w, r, s.access.Pool, p)
 }
 
 func (s *Server) cancelRun(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

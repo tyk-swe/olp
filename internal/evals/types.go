@@ -192,6 +192,89 @@ type EvalRunDetail struct {
 	Results []EvalRunResult `json:"results"`
 }
 
+// EvalRunResultWithInput pairs a persisted run result with the current dataset
+// item input text (when the dataset item still exists).
+type EvalRunResultWithInput struct {
+	EvalRunResult
+	Input string `json:"input"`
+}
+
+const (
+	DiffStatusAll       = "all"
+	DiffStatusChanged   = "changed"
+	DiffStatusRegressed = "regressed"
+	DiffStatusImproved  = "improved"
+	DiffStatusUnchanged = "unchanged"
+
+	DiffClassRegressed = "regressed"
+	DiffClassImproved  = "improved"
+	// DiffClassChanged keeps the pass verdict but differs in status, output,
+	// or grader results.
+	DiffClassChanged       = "changed"
+	DiffClassUnchanged     = "unchanged"
+	DiffClassBaselineOnly  = "baseline_only"
+	DiffClassCandidateOnly = "candidate_only"
+)
+
+type EvalRunDiffSummary struct {
+	TotalItems         int      `json:"total_items"`
+	SharedItems        int      `json:"shared_items"`
+	Regressed          int      `json:"regressed"`
+	Improved           int      `json:"improved"`
+	Unchanged          int      `json:"unchanged"`
+	Changed            int      `json:"changed"`
+	BaselineOnly       int      `json:"baseline_only"`
+	CandidateOnly      int      `json:"candidate_only"`
+	Unmatched          int      `json:"unmatched"`
+	BaselinePassRate   *float64 `json:"baseline_pass_rate,omitempty"`
+	CandidatePassRate  *float64 `json:"candidate_pass_rate,omitempty"`
+	PassRateDelta      *float64 `json:"pass_rate_delta,omitempty"`
+	CostDeltaUSD       float64  `json:"cost_delta_usd"`
+	MeanLatencyDeltaMS *float64 `json:"mean_latency_delta_ms,omitempty"`
+}
+
+type EvalRunDiffGrader struct {
+	Name            string     `json:"name"`
+	Type            GraderType `json:"type"`
+	BaselinePassed  *bool      `json:"baseline_passed,omitempty"`
+	CandidatePassed *bool      `json:"candidate_passed,omitempty"`
+	BaselineScore   *float64   `json:"baseline_score,omitempty"`
+	CandidateScore  *float64   `json:"candidate_score,omitempty"`
+	ScoreDelta      *float64   `json:"score_delta,omitempty"`
+	BaselineReason  string     `json:"baseline_reason,omitempty"`
+	CandidateReason string     `json:"candidate_reason,omitempty"`
+}
+
+type EvalRunDiffItem struct {
+	ItemID                  string              `json:"item_id"`
+	Classification          string              `json:"classification"`
+	StatusChanged           bool                `json:"status_changed"`
+	OutputChanged           bool                `json:"output_changed"`
+	Input                   string              `json:"input"`
+	BaselineExpectedOutput  string              `json:"baseline_expected_output,omitempty"`
+	CandidateExpectedOutput string              `json:"candidate_expected_output,omitempty"`
+	BaselineStatus          string              `json:"baseline_status,omitempty"`
+	CandidateStatus         string              `json:"candidate_status,omitempty"`
+	BaselineOutput          string              `json:"baseline_output,omitempty"`
+	CandidateOutput         string              `json:"candidate_output,omitempty"`
+	BaselineError           string              `json:"baseline_error,omitempty"`
+	CandidateError          string              `json:"candidate_error,omitempty"`
+	BaselineLatencyMS       *int                `json:"baseline_latency_ms,omitempty"`
+	CandidateLatencyMS      *int                `json:"candidate_latency_ms,omitempty"`
+	LatencyDeltaMS          *int                `json:"latency_delta_ms,omitempty"`
+	BaselineCostUSD         *float64            `json:"baseline_cost_usd,omitempty"`
+	CandidateCostUSD        *float64            `json:"candidate_cost_usd,omitempty"`
+	CostDeltaUSD            *float64            `json:"cost_delta_usd,omitempty"`
+	Graders                 []EvalRunDiffGrader `json:"graders"`
+}
+
+type EvalRunDiff struct {
+	Baseline  EvalRun            `json:"baseline"`
+	Candidate EvalRun            `json:"candidate"`
+	Summary   EvalRunDiffSummary `json:"summary"`
+	Items     []EvalRunDiffItem  `json:"items"`
+}
+
 type CreateRunRequest struct {
 	DatasetID  string         `json:"dataset_id"`
 	PromptID   string         `json:"prompt_id"`
