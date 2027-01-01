@@ -159,7 +159,7 @@ func (i *Ingester) processEntry(ctx context.Context, authority keyauthority.Auth
 		return i.buildEntry(ctx, authority, item, now, provider, requestID)
 	})
 	if errors.Is(err, errOutsideWindow) {
-		return logResult{}, http.StatusBadRequest, err.Error()
+		return logResult{}, http.StatusBadRequest, outsideWindowError{field: item.timestampField}.Error()
 	}
 	if err != nil {
 		return logResult{}, http.StatusServiceUnavailable, "External log ingestion is unavailable."
@@ -167,7 +167,23 @@ func (i *Ingester) processEntry(ctx context.Context, authority keyauthority.Auth
 	return result, 0, ""
 }
 
-var errOutsideWindow = errors.New("response.time is outside the accounting window")
+var errOutsideWindow = errors.New("timestamp is outside the accounting window")
+
+type outsideWindowError struct {
+	field string
+}
+
+func (e outsideWindowError) Error() string {
+	field := e.field
+	if field == "" {
+		field = "timestamp"
+	}
+	return field + " is outside the accounting window"
+}
+
+func (e outsideWindowError) Unwrap() error {
+	return errOutsideWindow
+}
 
 func (i *Ingester) buildEntry(ctx context.Context, authority keyauthority.Authority, item parsedEntry, now time.Time, provider resolvedProvider, requestID string) (usage.Event, *spanRecord) {
 	projectID := *authority.ProjectID

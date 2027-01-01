@@ -28,9 +28,15 @@ const (
 
 // LogEntry is a Portkey-compatible external LLM call log payload accepted by
 // POST /v1/logs (either as a single JSON object or an array of objects).
+//
+// Timestamp optionally supplies the explicit completion timestamp as an
+// RFC3339/RFC3339Nano string or a numeric Unix epoch timestamp in seconds or
+// milliseconds. When omitted (and response.time is not an RFC3339 string),
+// completion time defaults to the server receipt time.
 type LogEntry struct {
 	RequestID      string         `json:"request_id,omitempty"`
 	IdempotencyKey string         `json:"idempotency_key,omitempty"`
+	Timestamp      any            `json:"timestamp,omitempty"`
 	Request        *LogRequest    `json:"request,omitempty"`
 	Response       *LogResponse   `json:"response,omitempty"`
 	Usage          *LogUsage      `json:"usage,omitempty"`
@@ -47,6 +53,14 @@ type LogRequest struct {
 }
 
 // LogResponse captures response details of an external LLM call.
+//
+// Time accepts either a JSON number representing response latency in
+// milliseconds (Portkey format, 0..math.MaxInt32) or an RFC3339/RFC3339Nano
+// completion timestamp string for backward compatibility. Numeric Unix epoch
+// timestamps are no longer accepted in response.time and must be sent in the
+// top-level timestamp field or as RFC3339 strings.
+//
+// ResponseTime is a legacy latency alias in milliseconds (0..math.MaxInt32).
 type LogResponse struct {
 	Status        *int            `json:"status,omitempty"`
 	Body          json.RawMessage `json:"body,omitempty"`
@@ -94,6 +108,7 @@ type parsedEntry struct {
 	streaming      bool
 	startedAt      time.Time
 	completedAt    time.Time
+	timestampField string
 	latencyMS      int64
 	budgetExempt   bool
 	usage          usage.AttemptUsage
@@ -167,6 +182,11 @@ func parseEntry(entry LogEntry, headerIdempotencyKey, headerRequestID string, no
 	}
 
 	// Response details
+	var (
+		timeLatencyMS *int64
+		respTime      *time.Time
+		respTimeAlias *int64
+	)
 	if entry.Response != nil {
 		if entry.Response.Status != nil {
 			s := *entry.Response.Status
@@ -179,10 +199,25 @@ func parseEntry(entry LogEntry, headerIdempotencyKey, headerRequestID string, no
 		out.streaming = entry.Response.StreamingMode
 		if entry.Response.ResponseTime != nil {
 			if *entry.Response.ResponseTime < 0 || *entry.Response.ResponseTime > math.MaxInt32 {
-				return parsedEntry{}, errors.New("response_time is out of range")
+				return parsedEntry{}, errors.New("response.response_time is out of range")
 			}
-			out.latencyMS = *entry.Response.ResponseTime
+			v := *entry.Response.ResponseTime
+			respTimeAlias = &v
 		}
+		var err error
+		timeLatencyMS, respTime, err = parseResponseTimeField(entry.Response.Time)
+		if err != nil {
+			return parsedEntry{}, err
+		}
+	}
+
+	if timeLatencyMS != nil && respTimeAlias != nil && *timeLatencyMS != *respTimeAlias {
+		return parsedEntry{}, errors.New("response.time and response.response_time specify conflicting latency values")
+	}
+	if timeLatencyMS != nil {
+		out.latencyMS = *timeLatencyMS
+	} else if respTimeAlias != nil {
+		out.latencyMS = *respTimeAlias
 	}
 
 	if out.statusCode != nil && *out.statusCode >= 400 {
@@ -190,14 +225,29 @@ func parseEntry(entry LogEntry, headerIdempotencyKey, headerRequestID string, no
 		out.errorClass = &ec
 	}
 
-	completedAt, err := parseTimestamp(entry.Response, now)
+	entryTimestamp, err := parseExplicitTimestamp(entry.Timestamp)
 	if err != nil {
 		return parsedEntry{}, err
 	}
+	if entryTimestamp != nil && respTime != nil && !entryTimestamp.Equal(*respTime) {
+		return parsedEntry{}, errors.New("timestamp and response.time specify conflicting completion timestamps")
+	}
+
+	completedAt := now.UTC()
+	timestampField := "timestamp"
+	switch {
+	case entryTimestamp != nil:
+		completedAt = *entryTimestamp
+		timestampField = "timestamp"
+	case respTime != nil:
+		completedAt = *respTime
+		timestampField = "response.time"
+	}
 	if completedAt.Before(now.AddDate(0, 0, -usage.ReplayHorizonDays)) || completedAt.After(now.Add(usage.FutureSkewMinutes*time.Minute)) {
-		return parsedEntry{}, errOutsideWindow
+		return parsedEntry{}, outsideWindowError{field: timestampField}
 	}
 	out.completedAt = completedAt
+	out.timestampField = timestampField
 	out.startedAt = completedAt.Add(-time.Duration(out.latencyMS) * time.Millisecond)
 
 	// Budget exemption defaults to true for external logs.
@@ -237,34 +287,157 @@ func trimRawJSON(raw json.RawMessage) json.RawMessage {
 	return trimmed
 }
 
-func parseTimestamp(resp *LogResponse, fallback time.Time) (time.Time, error) {
-	if resp == nil || resp.Time == nil {
-		return fallback.UTC(), nil
+func parseResponseTimeField(raw any) (latencyMS *int64, completedAt *time.Time, err error) {
+	if raw == nil {
+		return nil, nil, nil
 	}
-	switch v := resp.Time.(type) {
+	switch v := raw.(type) {
+	case float64:
+		ms, err := parseLatencyFloat(v)
+		if err != nil {
+			return nil, nil, err
+		}
+		return &ms, nil, nil
+	case json.Number:
+		f, err := v.Float64()
+		if err != nil {
+			return nil, nil, errors.New("response.time is invalid")
+		}
+		ms, err := parseLatencyFloat(f)
+		if err != nil {
+			return nil, nil, err
+		}
+		return &ms, nil, nil
+	case int:
+		ms, err := parseLatencyInt(int64(v))
+		if err != nil {
+			return nil, nil, err
+		}
+		return &ms, nil, nil
+	case int32:
+		ms, err := parseLatencyInt(int64(v))
+		if err != nil {
+			return nil, nil, err
+		}
+		return &ms, nil, nil
+	case int64:
+		ms, err := parseLatencyInt(v)
+		if err != nil {
+			return nil, nil, err
+		}
+		return &ms, nil, nil
 	case string:
 		s := strings.TrimSpace(v)
 		if s == "" {
-			return fallback.UTC(), nil
+			return nil, nil, nil
 		}
-		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-			return t.UTC(), nil
+		t, err := parseRFC3339(s)
+		if err != nil {
+			return nil, nil, errors.New("response.time must be an RFC3339 timestamp or numeric latency in milliseconds")
 		}
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			return t.UTC(), nil
+		return nil, &t, nil
+	default:
+		return nil, nil, errors.New("response.time has unsupported type")
+	}
+}
+
+func parseLatencyFloat(v float64) (int64, error) {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, errors.New("response.time is invalid")
+	}
+	if v < 0 || v > float64(math.MaxInt32) {
+		return 0, errors.New("response.time is out of range")
+	}
+	return int64(math.Round(v)), nil
+}
+
+func parseLatencyInt(v int64) (int64, error) {
+	if v < 0 || v > math.MaxInt32 {
+		return 0, errors.New("response.time is out of range")
+	}
+	return v, nil
+}
+
+func parseRFC3339(s string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t.UTC(), nil
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t.UTC(), nil
+	}
+	return time.Time{}, errors.New("invalid RFC3339 timestamp")
+}
+
+func parseExplicitTimestamp(raw any) (*time.Time, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	switch v := raw.(type) {
+	case string:
+		s := strings.TrimSpace(v)
+		if s == "" {
+			return nil, nil
+		}
+		if t, err := parseRFC3339(s); err == nil {
+			return &t, nil
 		}
 		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-			return unixTimestamp(n), nil
+			if n < 0 {
+				return nil, errors.New("timestamp is invalid")
+			}
+			t := unixTimestamp(n)
+			return &t, nil
 		}
-		return time.Time{}, errors.New("response.time is not a valid timestamp")
+		return nil, errors.New("timestamp is not a valid timestamp")
 	case float64:
-		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
-			return time.Time{}, errors.New("response.time is invalid")
+		t, err := parseUnixFloat(v)
+		if err != nil {
+			return nil, err
 		}
-		return unixTimestamp(int64(v)), nil
+		return &t, nil
+	case json.Number:
+		if n, err := v.Int64(); err == nil {
+			if n < 0 {
+				return nil, errors.New("timestamp is invalid")
+			}
+			t := unixTimestamp(n)
+			return &t, nil
+		}
+		f, err := v.Float64()
+		if err != nil {
+			return nil, errors.New("timestamp is invalid")
+		}
+		t, err := parseUnixFloat(f)
+		if err != nil {
+			return nil, err
+		}
+		return &t, nil
+	case int:
+		if v < 0 {
+			return nil, errors.New("timestamp is invalid")
+		}
+		t := unixTimestamp(int64(v))
+		return &t, nil
+	case int64:
+		if v < 0 {
+			return nil, errors.New("timestamp is invalid")
+		}
+		t := unixTimestamp(v)
+		return &t, nil
 	default:
-		return time.Time{}, errors.New("response.time has unsupported type")
+		return nil, errors.New("timestamp has unsupported type")
 	}
+}
+
+func parseUnixFloat(v float64) (time.Time, error) {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v >= math.Exp2(63) {
+		return time.Time{}, errors.New("timestamp is invalid")
+	}
+	if v < 1_000_000_000_000 {
+		sec, frac := math.Modf(v)
+		return time.Unix(int64(sec), int64(math.Round(frac*1e9))).UTC(), nil
+	}
+	return time.UnixMilli(int64(math.Round(v))).UTC(), nil
 }
 
 func unixTimestamp(n int64) time.Time {

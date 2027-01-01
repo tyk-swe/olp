@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -446,4 +447,251 @@ func TestAnthropicUsageNormalization(t *testing.T) {
 		u.CachedInputTokens == nil || *u.CachedInputTokens != 80 || u.CacheWriteInputTokens == nil || *u.CacheWriteInputTokens != 50 {
 		t.Fatalf("unexpected normalized usage: %+v", u.UsageQuantities)
 	}
+}
+
+func TestPortkeyNumericResponseTimeAndExplicitTimestamp(t *testing.T) {
+	t.Parallel()
+	fixedNow := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	t.Run("single Portkey payload with numeric response.time defaults completed_at to server receipt time", func(t *testing.T) {
+		store := newFakeStore()
+		ingester, _, _ := newTestIngester(store)
+
+		body := `{
+			"request": {"provider": "openai", "url": "https://api.openai.com/v1/chat/completions", "body": {"model": "gpt-4o"}},
+			"response": {"status": 200, "time": 420},
+			"usage": {"prompt_tokens": 100, "completion_tokens": 25}
+		}`
+		rec := postLogs(ingester, "logs-key", jsonType, body, nil)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, want 202: %s", rec.Code, rec.Body.String())
+		}
+		if len(store.emitted) != 1 {
+			t.Fatalf("emitted = %d, want 1", len(store.emitted))
+		}
+		ev := store.emitted[0]
+		if ev.LatencyMS != 420 || ev.Attempts[0].LatencyMS != 420 {
+			t.Fatalf("latency = (%d, %d), want (420, 420)", ev.LatencyMS, ev.Attempts[0].LatencyMS)
+		}
+		if !ev.RequestCompletedAt.Equal(fixedNow) {
+			t.Fatalf("completed_at = %s, want %s", ev.RequestCompletedAt, fixedNow)
+		}
+		wantStarted := fixedNow.Add(-420 * time.Millisecond)
+		if !ev.RequestStartedAt.Equal(wantStarted) {
+			t.Fatalf("started_at = %s, want %s", ev.RequestStartedAt, wantStarted)
+		}
+	})
+
+	t.Run("batched Portkey payloads with numeric response.time", func(t *testing.T) {
+		store := newFakeStore()
+		ingester, _, _ := newTestIngester(store)
+
+		body := `[
+			{"request": {"provider": "openai"}, "response": {"status": 200, "time": 125}},
+			{"request": {"provider": "anthropic"}, "response": {"status": 200, "time": 0}}
+		]`
+		rec := postLogs(ingester, "logs-key", jsonType, body, nil)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, want 202: %s", rec.Code, rec.Body.String())
+		}
+		if len(store.emitted) != 2 {
+			t.Fatalf("emitted = %d, want 2", len(store.emitted))
+		}
+		if store.emitted[0].LatencyMS != 125 || !store.emitted[0].RequestCompletedAt.Equal(fixedNow) {
+			t.Fatalf("entry 0 = (latency=%d, completed=%s), want (125, %s)", store.emitted[0].LatencyMS, store.emitted[0].RequestCompletedAt, fixedNow)
+		}
+		if store.emitted[1].LatencyMS != 0 || !store.emitted[1].RequestStartedAt.Equal(fixedNow) || !store.emitted[1].RequestCompletedAt.Equal(fixedNow) {
+			t.Fatalf("entry 1 = (latency=%d, started=%s, completed=%s), want (0, %s, %s)", store.emitted[1].LatencyMS, store.emitted[1].RequestStartedAt, store.emitted[1].RequestCompletedAt, fixedNow, fixedNow)
+		}
+	})
+
+	t.Run("backfilled logs with numeric response.time and explicit timestamp formats", func(t *testing.T) {
+		wantRFC3339 := time.Date(2026, 5, 30, 10, 0, 0, 0, time.UTC)
+		wantRFC3339Nano := time.Date(2026, 5, 30, 10, 0, 0, 123456000, time.UTC)
+		wantUnixMillis := time.Date(2026, 5, 30, 10, 0, 0, 500000000, time.UTC)
+
+		cases := []struct {
+			name          string
+			timestampJSON string
+			wantCompleted time.Time
+		}{
+			{"RFC3339 string", `"2026-05-30T10:00:00Z"`, wantRFC3339},
+			{"RFC3339Nano string", `"2026-05-30T10:00:00.123456Z"`, wantRFC3339Nano},
+			{"Unix seconds", `1780135200`, wantRFC3339},
+			{"Unix milliseconds", `1780135200500`, wantUnixMillis},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				store := newFakeStore()
+				ingester, _, _ := newTestIngester(store)
+				body := `{"timestamp": ` + tc.timestampJSON + `, "request": {"provider": "openai"}, "response": {"status": 200, "time": 350}}`
+				rec := postLogs(ingester, "logs-key", jsonType, body, nil)
+				if rec.Code != http.StatusAccepted {
+					t.Fatalf("status = %d, want 202: %s", rec.Code, rec.Body.String())
+				}
+				if len(store.emitted) != 1 {
+					t.Fatalf("emitted = %d, want 1", len(store.emitted))
+				}
+				ev := store.emitted[0]
+				if ev.LatencyMS != 350 {
+					t.Fatalf("latency = %d, want 350", ev.LatencyMS)
+				}
+				if !ev.RequestCompletedAt.Equal(tc.wantCompleted) {
+					t.Fatalf("completed_at = %s, want %s", ev.RequestCompletedAt, tc.wantCompleted)
+				}
+				wantStarted := tc.wantCompleted.Add(-350 * time.Millisecond)
+				if !ev.RequestStartedAt.Equal(wantStarted) {
+					t.Fatalf("started_at = %s, want %s", ev.RequestStartedAt, wantStarted)
+				}
+			})
+		}
+	})
+
+	t.Run("matching latency or matching timestamp fields are accepted", func(t *testing.T) {
+		store := newFakeStore()
+		ingester, _, _ := newTestIngester(store)
+
+		sameLatency := `{"request":{"provider":"openai"},"response":{"status":200,"time":420,"response_time":420}}`
+		if rec := postLogs(ingester, "logs-key", jsonType, sameLatency, nil); rec.Code != http.StatusAccepted {
+			t.Fatalf("matching latency status = %d, want 202: %s", rec.Code, rec.Body.String())
+		}
+		if store.emitted[0].LatencyMS != 420 {
+			t.Fatalf("latency = %d, want 420", store.emitted[0].LatencyMS)
+		}
+
+		sameTimestamp := `{"timestamp":"2026-06-01T11:59:00Z","request":{"provider":"openai"},"response":{"status":200,"time":"2026-06-01T13:59:00+02:00","response_time":180}}`
+		if rec := postLogs(ingester, "logs-key", jsonType, sameTimestamp, nil); rec.Code != http.StatusAccepted {
+			t.Fatalf("matching timestamp status = %d, want 202: %s", rec.Code, rec.Body.String())
+		}
+		wantTS := time.Date(2026, 6, 1, 11, 59, 0, 0, time.UTC)
+		if !store.emitted[1].RequestCompletedAt.Equal(wantTS) || store.emitted[1].LatencyMS != 180 {
+			t.Fatalf("got (completed=%s, latency=%d), want (%s, 180)", store.emitted[1].RequestCompletedAt, store.emitted[1].LatencyMS, wantTS)
+		}
+	})
+}
+
+func TestResponseTimeAndTimestampValidation(t *testing.T) {
+	t.Parallel()
+	ingester, _, _ := newTestIngester(newFakeStore())
+
+	cases := []struct {
+		name        string
+		body        string
+		wantContain []string
+	}{
+		{
+			name:        "negative numeric response.time",
+			body:        `{"response":{"status":200,"time":-1}}`,
+			wantContain: []string{"response.time"},
+		},
+		{
+			name:        "out of range numeric response.time",
+			body:        `{"response":{"status":200,"time":2147483648}}`,
+			wantContain: []string{"response.time"},
+		},
+		{
+			name:        "numeric string response.time rejected",
+			body:        `{"response":{"status":200,"time":"1780315140"}}`,
+			wantContain: []string{"response.time"},
+		},
+		{
+			name:        "invalid string response.time",
+			body:        `{"response":{"status":200,"time":"not-a-timestamp"}}`,
+			wantContain: []string{"response.time"},
+		},
+		{
+			name:        "unsupported type response.time",
+			body:        `{"response":{"status":200,"time":true}}`,
+			wantContain: []string{"response.time"},
+		},
+		{
+			name:        "conflicting numeric response.time and response_time",
+			body:        `{"response":{"status":200,"time":420,"response_time":500}}`,
+			wantContain: []string{"response.time", "response.response_time"},
+		},
+		{
+			name:        "conflicting zero response.time and non-zero response_time",
+			body:        `{"response":{"status":200,"time":0,"response_time":10}}`,
+			wantContain: []string{"response.time", "response.response_time"},
+		},
+		{
+			name:        "conflicting timestamp and string response.time",
+			body:        `{"timestamp":"2026-06-01T11:58:00Z","response":{"status":200,"time":"2026-06-01T11:59:00Z"}}`,
+			wantContain: []string{"timestamp", "response.time"},
+		},
+		{
+			name:        "timestamp older than 7-day replay window",
+			body:        `{"timestamp":"2026-05-24T11:59:59Z","response":{"status":200,"time":420}}`,
+			wantContain: []string{"timestamp", "outside the accounting window"},
+		},
+		{
+			name:        "timestamp more than 5 minutes in future",
+			body:        `{"timestamp":"2026-06-01T12:05:01Z","response":{"status":200,"time":420}}`,
+			wantContain: []string{"timestamp", "outside the accounting window"},
+		},
+		{
+			name:        "numeric unix timestamp outside window",
+			body:        `{"timestamp":0,"response":{"status":200,"time":420}}`,
+			wantContain: []string{"timestamp", "outside the accounting window"},
+		},
+		{
+			name:        "negative numeric timestamp",
+			body:        `{"timestamp":-10,"response":{"status":200,"time":420}}`,
+			wantContain: []string{"timestamp"},
+		},
+		{
+			name:        "invalid string timestamp",
+			body:        `{"timestamp":"bad-ts","response":{"status":200,"time":420}}`,
+			wantContain: []string{"timestamp"},
+		},
+		{
+			name:        "unsupported type timestamp",
+			body:        `{"timestamp":false,"response":{"status":200,"time":420}}`,
+			wantContain: []string{"timestamp"},
+		},
+		{
+			name:        "legacy response.time older than 7-day replay window",
+			body:        `{"response":{"status":200,"time":"2026-05-24T11:59:59Z","response_time":420}}`,
+			wantContain: []string{"response.time", "outside the accounting window"},
+		},
+		{
+			name:        "legacy response.time more than 5 minutes in future",
+			body:        `{"response":{"status":200,"time":"2026-06-01T12:05:01Z","response_time":420}}`,
+			wantContain: []string{"response.time", "outside the accounting window"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := postLogs(ingester, "logs-key", jsonType, tc.body, nil)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400 (%s)", rec.Code, rec.Body.String())
+			}
+			var errResp errorResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
+				t.Fatalf("decode error response: %v (%s)", err, rec.Body.String())
+			}
+			if errResp.Error.Type != "invalid_request_error" {
+				t.Fatalf("error.type = %q, want invalid_request_error", errResp.Error.Type)
+			}
+			for _, substr := range tc.wantContain {
+				if !strings.Contains(errResp.Error.Message, substr) {
+					t.Errorf("error.message = %q, want substring %q", errResp.Error.Message, substr)
+				}
+			}
+		})
+	}
+
+	t.Run("non-finite float64 values rejected directly", func(t *testing.T) {
+		now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+		for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+			if _, err := parseEntry(LogEntry{Response: &LogResponse{Time: v}}, "", "", now); err == nil {
+				t.Errorf("expected error for response.time=%v", v)
+			}
+			if _, err := parseEntry(LogEntry{Timestamp: v}, "", "", now); err == nil {
+				t.Errorf("expected error for timestamp=%v", v)
+			}
+		}
+	})
 }
