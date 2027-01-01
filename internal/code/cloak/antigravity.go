@@ -9,12 +9,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-)
 
-const (
-	antigravityVersion    = "2.40.0"
-	antigravityChangelist = "1042482837"
-	antigravityUserAgent  = "antigravity/hub/" + antigravityVersion + " (aidev_client; os_type=darwin; arch=arm64; cl=" + antigravityChangelist + ")"
+	"github.com/tyk-swe/olp/internal/code"
 )
 
 type antigravityRewordRule struct {
@@ -78,7 +74,7 @@ func (e *Engine) cloakAntigravity(input RequestInput) (CloakedRequest, error) {
 	if isLocalAntigravityProject(getHeaderCI(headers, "X-Goog-User-Project")) {
 		delHeaderCI(headers, "X-Goog-User-Project")
 	}
-	headers.Set("User-Agent", antigravityUserAgent)
+	headers.Set("User-Agent", code.AntigravityUserAgent)
 	headers.Set("Content-Type", "application/json")
 
 	body := bytes.Clone(input.Body)
