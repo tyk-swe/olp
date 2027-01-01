@@ -1,6 +1,6 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, problem, serve } from '#lib/session/test/transport.js';
 import type { PaletteEntry } from '#lib/shell/navigation.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
@@ -299,5 +299,169 @@ describe('CommandPalette', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(navigation.goto).toHaveBeenCalledWith('/routes');
     releaseRoutes?.();
+  });
+
+  it('surfaces total entity search failures without "Nothing matches" and recovers on Retry', async () => {
+    let shouldFail = true;
+    const requestedPaths: string[] = [];
+    serve(
+      (request) => {
+        const url = new URL(request.url);
+        requestedPaths.push(url.pathname);
+        if (shouldFail) {
+          return problem(503, 'Gateway unavailable');
+        }
+        if (url.pathname === '/api/v1/routes') {
+          return json({
+            items: [
+              {
+                id: 'rt_recovered1',
+                slug: 'unmatched-route',
+                project_name: 'Customer Support',
+                latest_revision: { id: 'rev_1', revision: 1 }
+              }
+            ]
+          });
+        }
+        return json({ items: [] });
+      },
+      ['read', 'self']
+    );
+
+    const onClose = vi.fn();
+    const { target } = mountWithState(
+      CommandPalette,
+      { entries: ENTRIES, onClose },
+      { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
+    );
+    const input = findControl(target, SEARCH_LABEL);
+
+    setFieldValue(input, 'unmatched');
+
+    await eventually(() => {
+      const alert = target.querySelector('[role="alert"]');
+      expect(alert).not.toBeNull();
+      expect(alert?.textContent).toContain('Routes');
+      expect(alert?.textContent).toContain('Providers');
+      expect(alert?.textContent).toContain('API keys');
+      expect(alert?.textContent).toContain('Projects');
+    });
+
+    expect(target.querySelector('[role="listbox"]')).toBeNull();
+    expect(target.textContent).not.toContain('Nothing matches');
+    const status = target.querySelector('[role="status"]');
+    expect(status?.classList.contains('sr-only')).toBe(true);
+    expect(status?.textContent?.trim()).toBe('');
+
+    const initialRequests = requestedPaths.length;
+    expect(initialRequests).toBe(4);
+
+    shouldFail = false;
+    clickButton(target, 'Retry');
+
+    await eventually(() => {
+      expect(target.querySelector('[role="alert"]')).toBeNull();
+      const options = [...target.querySelectorAll('[role="option"]')].map((el) => el.textContent?.trim());
+      expect(options).toContain('unmatched-route Customer Support');
+    });
+
+    expect(requestedPaths.length).toBe(8);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps partial static and entity matches interactive with valid listbox ARIA when one category fails', async () => {
+    serve(
+      (request) => {
+        const url = new URL(request.url);
+        if (url.pathname === '/api/v1/routes') {
+          return problem(503, 'Routes backend unavailable');
+        }
+        if (url.pathname === '/api/v1/providers') {
+          return json({ items: [{ id: 'prov_route1234', name: 'Route Backup Provider' }] });
+        }
+        return json({ items: [] });
+      },
+      ['read', 'self']
+    );
+
+    const onClose = vi.fn();
+    const { target } = mountWithState(
+      CommandPalette,
+      { entries: ENTRIES, onClose },
+      { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
+    );
+    const input = findControl(target, SEARCH_LABEL);
+
+    setFieldValue(input, 'route');
+
+    await eventually(() => {
+      const alert = target.querySelector('[role="alert"]');
+      expect(alert).not.toBeNull();
+      expect(alert?.textContent).toContain('Routes');
+      expect(alert?.textContent).toContain('Routes backend unavailable');
+    });
+
+    const alert = target.querySelector('[role="alert"]');
+    const listbox = target.querySelector('[role="listbox"]');
+    expect(listbox).not.toBeNull();
+    expect(alert?.closest('[role="listbox"]')).toBeNull();
+    expect(listbox?.querySelector('[role="alert"]')).toBeNull();
+
+    const directChildren = [...(listbox?.children ?? [])];
+    expect(directChildren.length).toBeGreaterThan(0);
+    for (const child of directChildren) {
+      expect(child.getAttribute('role')).toBe('group');
+    }
+
+    const optionTexts = [...target.querySelectorAll('[role="option"]')].map((el) => el.textContent?.trim());
+    expect(optionTexts).toContain('Route Backup Provider prov_rou');
+    expect(optionTexts).toContain('Routes Gateway');
+
+    const staticOption = [...target.querySelectorAll<HTMLElement>('[role="option"]')].find((el) =>
+      el.textContent?.includes('Routes')
+    );
+    expect(staticOption).toBeDefined();
+    staticOption?.click();
+    flushSync();
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(navigation.goto).toHaveBeenCalledWith('/routes');
+  });
+
+  it('hides entity search errors when switching to pages scope or shortening the query below 2 characters', async () => {
+    serve(
+      (request) => {
+        const url = new URL(request.url);
+        if (url.pathname === '/api/v1/routes') {
+          return problem(503, 'Routes backend unavailable');
+        }
+        return json({ items: [] });
+      },
+      ['read', 'self']
+    );
+
+    const { target } = mountWithState(
+      CommandPalette,
+      { entries: ENTRIES, onClose: vi.fn() },
+      { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
+    );
+    const input = findControl(target, SEARCH_LABEL);
+
+    setFieldValue(input, 'route');
+
+    await eventually(() => {
+      expect(target.querySelector('[role="alert"]')).not.toBeNull();
+    });
+
+    clickButton(target, 'Pages');
+    expect(target.querySelector('[role="alert"]')).toBeNull();
+
+    clickButton(target, 'All');
+    await eventually(() => {
+      expect(target.querySelector('[role="alert"]')).not.toBeNull();
+    });
+
+    setFieldValue(input, 'r ');
+    expect(target.querySelector('[role="alert"]')).toBeNull();
   });
 });
