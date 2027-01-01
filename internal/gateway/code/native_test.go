@@ -432,6 +432,188 @@ func TestNativeNonClaudeMessagesSanitizationAndBetaGuard(t *testing.T) {
 	}
 }
 
+func TestNativeNonClaudeMessagesBillingHeaderStripping(t *testing.T) {
+	const billing = `x-anthropic-billing-header: cc_version=2.1.346.abc; cc_entrypoint=cli; cch=a1b2c;`
+	adapters := []code.Adapter{
+		code.AdapterOpenCodeGo,
+		code.AdapterKimiCode,
+		code.AdapterZAICoding,
+		code.AdapterQwenTokenPlan,
+		code.AdapterMiniMaxPlan,
+		code.AdapterOpenDesignGo,
+	}
+
+	for _, adapterID := range adapters {
+		t.Run(string(adapterID), func(t *testing.T) {
+			f := newTestForwarder(&fakeCodeLedger{}, &fakeRuntime{}, time.Now())
+			vendor, ok := adapter.Lookup(adapterID)
+			if !ok {
+				t.Fatalf("missing adapter %q", adapterID)
+			}
+			endpoint, ok := vendor.Endpoint("v1/messages")
+			if !ok {
+				t.Fatalf("adapter %q missing v1/messages endpoint", adapterID)
+			}
+			a := &codeAttempt{attemptSpec: attemptSpec{
+				adapter:      vendor.Adapter,
+				endpoint:     endpoint,
+				forwarder:    f,
+				model:        "public",
+				publicModel:  "public",
+				nativeClient: adapter.ClientClaudeCode,
+				cloakProfile: cloak.ProfileNone,
+				upstreamHost: "127.0.0.1",
+				config:       routing.Configuration{Identity: config.Identity[string]{Endpoint: "http://127.0.0.1"}},
+				auth:         code.Authorization{Headers: http.Header{"Authorization": {"Bearer key"}}},
+			}}
+
+			t.Run("string system", func(t *testing.T) {
+				body := []byte(`{"model":"public","max_tokens":16,"system":"` + billing + `\nclient instructions","messages":[{"role":"user","content":"hi"}]}`)
+				r := httptest.NewRequest(http.MethodPost, "http://olp/code/team/v1/messages", bytes.NewReader(body))
+				r.Header = http.Header{"Content-Type": {"application/json"}, "Content-Length": {"999"}, "User-Agent": {"claude-cli/2.1.346"}}
+
+				out, err := a.cloakRequest(r, codePayload{body: body, rawBody: true}, false, false)
+				if err != nil {
+					t.Fatalf("cloakRequest: %v", err)
+				}
+				if bytes.Contains(out.Body, []byte("x-anthropic-billing-header")) {
+					t.Fatalf("billing header leaked: %s", out.Body)
+				}
+				if out.Headers.Get("Content-Length") != "" {
+					t.Fatalf("stale Content-Length kept: %q", out.Headers.Get("Content-Length"))
+				}
+				var parsed struct {
+					System string `json:"system"`
+				}
+				if err := json.Unmarshal(out.Body, &parsed); err != nil {
+					t.Fatalf("unmarshal: %v", err)
+				}
+				if parsed.System != "client instructions" {
+					t.Fatalf("system = %q, want %q", parsed.System, "client instructions")
+				}
+			})
+
+			t.Run("array system", func(t *testing.T) {
+				body := []byte(`{"model":"public","max_tokens":16,"system":[{"type":"text","text":"` + billing + `"},{"type":"text","text":"client instructions"}],"messages":[{"role":"user","content":"hi"}]}`)
+				r := httptest.NewRequest(http.MethodPost, "http://olp/code/team/v1/messages", bytes.NewReader(body))
+				r.Header = http.Header{"Content-Type": {"application/json"}, "Content-Length": {"999"}, "User-Agent": {"claude-cli/2.1.346"}}
+
+				out, err := a.cloakRequest(r, codePayload{body: body, rawBody: true}, false, false)
+				if err != nil {
+					t.Fatalf("cloakRequest: %v", err)
+				}
+				if bytes.Contains(out.Body, []byte("x-anthropic-billing-header")) {
+					t.Fatalf("billing header leaked: %s", out.Body)
+				}
+				if out.Headers.Get("Content-Length") != "" {
+					t.Fatalf("stale Content-Length kept: %q", out.Headers.Get("Content-Length"))
+				}
+				var parsed struct {
+					System []struct {
+						Text string `json:"text"`
+					} `json:"system"`
+				}
+				if err := json.Unmarshal(out.Body, &parsed); err != nil {
+					t.Fatalf("unmarshal: %v", err)
+				}
+				if len(parsed.System) != 1 || parsed.System[0].Text != "client instructions" {
+					t.Fatalf("system = %+v, want single client instructions block", parsed.System)
+				}
+			})
+
+			t.Run("gzipped body with billing header", func(t *testing.T) {
+				plain := []byte(`{"model":"public","max_tokens":16,"system":[{"type":"text","text":"` + billing + `"},{"type":"text","text":"keep"}],"messages":[{"role":"user","content":"hi"}]}`)
+				raw := gzipBytes(t, plain)
+				r := httptest.NewRequest(http.MethodPost, "http://olp/code/team/v1/messages", bytes.NewReader(raw))
+				r.Header = http.Header{"Content-Type": {"application/json"}, "Content-Encoding": {"gzip"}, "Content-Length": {"999"}, "User-Agent": {"claude-cli/2.1.346"}}
+
+				payload := codePayload{body: raw, rawBody: true}
+				out, err := a.cloakRequest(r, payload, false, false)
+				if err != nil {
+					t.Fatalf("cloakRequest: %v", err)
+				}
+				if out.Headers.Get("Content-Encoding") != "" {
+					t.Fatalf("Content-Encoding = %q, want empty", out.Headers.Get("Content-Encoding"))
+				}
+				if out.Headers.Get("Content-Length") != "" {
+					t.Fatalf("Content-Length = %q, want empty", out.Headers.Get("Content-Length"))
+				}
+				req, err := buildCodeHTTPRequest(t.Context(), r, a, payload, out, false, true)
+				if err != nil {
+					t.Fatalf("buildCodeHTTPRequest: %v", err)
+				}
+				defer func() { _ = req.Body.Close() }()
+				gotBody, err := io.ReadAll(req.Body)
+				if err != nil {
+					t.Fatalf("read body: %v", err)
+				}
+				if req.Header.Get("Content-Encoding") != "" {
+					t.Fatalf("request Content-Encoding = %q, want empty", req.Header.Get("Content-Encoding"))
+				}
+				if req.ContentLength != int64(len(gotBody)) {
+					t.Fatalf("request ContentLength = %d, want %d", req.ContentLength, len(gotBody))
+				}
+				if bytes.Contains(gotBody, []byte("x-anthropic-billing-header")) {
+					t.Fatalf("billing header leaked: %s", gotBody)
+				}
+				var parsed struct {
+					System []struct {
+						Text string `json:"text"`
+					} `json:"system"`
+				}
+				if err := json.Unmarshal(gotBody, &parsed); err != nil {
+					t.Fatalf("unmarshal: %v", err)
+				}
+				if len(parsed.System) != 1 || parsed.System[0].Text != "keep" {
+					t.Fatalf("system = %+v, want single keep block", parsed.System)
+				}
+			})
+
+			t.Run("clean gzipped pass-through", func(t *testing.T) {
+				plain := []byte(`{"model":"public","max_tokens":16,"system":"client instructions","messages":[{"role":"user","content":"hi"}]}`)
+				raw := gzipBytes(t, plain)
+				r := httptest.NewRequest(http.MethodPost, "http://olp/code/team/v1/messages", bytes.NewReader(raw))
+				r.Header = http.Header{"Content-Type": {"application/json"}, "Content-Encoding": {"gzip"}, "User-Agent": {"claude-cli/2.1.346"}}
+
+				out, err := a.cloakRequest(r, codePayload{body: raw, rawBody: true}, false, false)
+				if err != nil {
+					t.Fatalf("cloakRequest: %v", err)
+				}
+				if !bytes.Equal(out.Body, raw) {
+					t.Fatalf("clean gzipped body was modified")
+				}
+				if out.Headers.Get("Content-Encoding") != "gzip" {
+					t.Fatalf("Content-Encoding = %q, want gzip", out.Headers.Get("Content-Encoding"))
+				}
+			})
+
+			t.Run("malformed json fallback", func(t *testing.T) {
+				body := []byte(`{"model":"public","system":"` + billing)
+				r := httptest.NewRequest(http.MethodPost, "http://olp/code/team/v1/messages", bytes.NewReader(body))
+				r.Header = http.Header{"Content-Type": {"application/json"}, "User-Agent": {"claude-cli/2.1.346"}}
+
+				out, err := a.cloakRequest(r, codePayload{body: body, rawBody: true}, false, false)
+				if err != nil {
+					t.Fatalf("cloakRequest: %v", err)
+				}
+				if !bytes.Equal(out.Body, body) {
+					t.Fatalf("malformed body unexpectedly modified: %q", out.Body)
+				}
+			})
+
+			t.Run("unsupported content-encoding error", func(t *testing.T) {
+				body := []byte(`{"model":"public"}`)
+				r := httptest.NewRequest(http.MethodPost, "http://olp/code/team/v1/messages", bytes.NewReader(body))
+				r.Header = http.Header{"Content-Type": {"application/json"}, "Content-Encoding": {"unsupported-enc"}, "User-Agent": {"claude-cli/2.1.346"}}
+
+				if _, err := a.cloakRequest(r, codePayload{body: body, rawBody: true}, false, false); err == nil {
+					t.Fatal("expected error for unsupported Content-Encoding, got nil")
+				}
+			})
+		})
+	}
+}
+
 func TestBuildCodeHTTPRequestClaudeWireHeaderCasing(t *testing.T) {
 	f := newTestForwarder(&fakeCodeLedger{}, &fakeRuntime{}, time.Now())
 	vendor, _ := adapter.Lookup(code.AdapterClaude)

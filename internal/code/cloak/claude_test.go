@@ -364,3 +364,146 @@ func TestClaudeWireHeaderOrderIncludesXClaudeHeaders(t *testing.T) {
 		})
 	}
 }
+
+func TestStripBillingHeader(t *testing.T) {
+	t.Parallel()
+
+	const billing = `x-anthropic-billing-header: cc_version=2.1.321.abc; cc_entrypoint=cli; cch=a1b2c;`
+
+	tests := []struct {
+		name        string
+		body        string
+		wantChanged bool
+		check       func(t *testing.T, got []byte)
+	}{
+		{
+			name:        "string system billing only removes system key",
+			body:        `{"model":"m","system":"` + billing + `","messages":[{"role":"user","content":"hi"}]}`,
+			wantChanged: true,
+			check: func(t *testing.T, got []byte) {
+				var parsed map[string]any
+				if err := json.Unmarshal(got, &parsed); err != nil {
+					t.Fatalf("unmarshal: %v", err)
+				}
+				if _, exists := parsed["system"]; exists {
+					t.Fatalf("expected system key removed, got %s", got)
+				}
+			},
+		},
+		{
+			name:        "string system billing line followed by prompt",
+			body:        `{"model":"m","system":"` + billing + `\nYou are helpful.","messages":[]}`,
+			wantChanged: true,
+			check: func(t *testing.T, got []byte) {
+				var parsed struct {
+					System string `json:"system"`
+				}
+				if err := json.Unmarshal(got, &parsed); err != nil {
+					t.Fatalf("unmarshal: %v", err)
+				}
+				if parsed.System != "You are helpful." {
+					t.Fatalf("system = %q, want %q", parsed.System, "You are helpful.")
+				}
+			},
+		},
+		{
+			name:        "array system drops billing block and keeps normal block",
+			body:        `{"model":"m","system":[{"type":"text","text":"` + billing + `"},{"type":"text","text":"client instructions"}],"messages":[]}`,
+			wantChanged: true,
+			check: func(t *testing.T, got []byte) {
+				var parsed struct {
+					System []struct {
+						Type string `json:"type"`
+						Text string `json:"text"`
+					} `json:"system"`
+				}
+				if err := json.Unmarshal(got, &parsed); err != nil {
+					t.Fatalf("unmarshal: %v", err)
+				}
+				if len(parsed.System) != 1 || parsed.System[0].Text != "client instructions" {
+					t.Fatalf("system = %+v, want single client instructions block", parsed.System)
+				}
+			},
+		},
+		{
+			name:        "array system strips billing line inside mixed block",
+			body:        `{"model":"m","system":[{"type":"text","text":"` + billing + `\nkeep me"}],"messages":[]}`,
+			wantChanged: true,
+			check: func(t *testing.T, got []byte) {
+				var parsed struct {
+					System []struct {
+						Text string `json:"text"`
+					} `json:"system"`
+				}
+				if err := json.Unmarshal(got, &parsed); err != nil {
+					t.Fatalf("unmarshal: %v", err)
+				}
+				if len(parsed.System) != 1 || parsed.System[0].Text != "keep me" {
+					t.Fatalf("system = %+v, want single keep me block", parsed.System)
+				}
+			},
+		},
+		{
+			name:        "array system billing only removes system key",
+			body:        `{"model":"m","system":[{"type":"text","text":"` + billing + `"}],"messages":[]}`,
+			wantChanged: true,
+			check: func(t *testing.T, got []byte) {
+				var parsed map[string]any
+				if err := json.Unmarshal(got, &parsed); err != nil {
+					t.Fatalf("unmarshal: %v", err)
+				}
+				if _, exists := parsed["system"]; exists {
+					t.Fatalf("expected system key removed, got %s", got)
+				}
+			},
+		},
+		{
+			name:        "normal string system unchanged",
+			body:        `{"model":"m","system":"regular system prompt","messages":[]}`,
+			wantChanged: false,
+		},
+		{
+			name:        "normal array system unchanged",
+			body:        `{"model":"m","system":[{"type":"text","text":"regular prompt"}],"messages":[]}`,
+			wantChanged: false,
+		},
+		{
+			name:        "billing text outside system unchanged",
+			body:        `{"model":"m","messages":[{"role":"user","content":"` + billing + `"}]}`,
+			wantChanged: false,
+		},
+		{
+			name:        "empty body unchanged",
+			body:        ``,
+			wantChanged: false,
+		},
+		{
+			name:        "malformed json unchanged",
+			body:        `{"model":"m","system":"` + billing,
+			wantChanged: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			input := []byte(tc.body)
+			got, changed := StripBillingHeader(input)
+			if changed != tc.wantChanged {
+				t.Fatalf("StripBillingHeader() changed = %v, want %v (got=%s)", changed, tc.wantChanged, got)
+			}
+			if !tc.wantChanged {
+				if !bytes.Equal(got, input) {
+					t.Fatalf("unchanged body mutated: got %q, want %q", got, input)
+				}
+				return
+			}
+			if bytes.Contains(got, []byte(billingHeaderPrefix)) {
+				t.Fatalf("billing header still present: %s", got)
+			}
+			if tc.check != nil {
+				tc.check(t, got)
+			}
+		})
+	}
+}

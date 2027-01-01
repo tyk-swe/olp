@@ -123,11 +123,30 @@ func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, c
 				SessionID: sessionID,
 			}, nil
 		}
+		headers := clientHeaders(a.headers(r.Header), payload.translated)
+		body := payload.body
+		if a.adapter != code.AdapterClaude && a.endpoint.Protocol == code.ProtocolMessages && len(body) > 0 {
+			plain := body
+			if payload.rawBody {
+				if encoding := strings.TrimSpace(r.Header.Get("Content-Encoding")); encoding != "" {
+					var err error
+					plain, err = wire.Decode(body, encoding, wire.MaxBody)
+					if err != nil {
+						return cloak.CloakedRequest{}, err
+					}
+				}
+			}
+			if stripped, changed := cloak.StripBillingHeader(plain); changed {
+				body = stripped
+				headers.Del("Content-Encoding")
+				headers.Del("Content-Length")
+			}
+		}
 		return cloak.CloakedRequest{
-			Headers:   clientHeaders(a.headers(r.Header), payload.translated),
+			Headers:   headers,
 			Uncloaker: cloak.NativeResponse(a.adapter),
 			Query:     payload.query,
-			Body:      payload.body,
+			Body:      body,
 		}, nil
 	}
 	vendor, _ := adapter.Lookup(a.adapter)
