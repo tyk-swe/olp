@@ -9,6 +9,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -31,12 +32,17 @@
     evalKeys,
     evalQueries,
     exportEvalDatasetJsonl,
+    exportEvalRunCsv,
+    exportEvalRunJsonl,
     type EvalDataset,
     type EvalDatasetBulkImportResponse,
     type EvalDatasetItem,
     type EvalGraderConfig,
     type EvalRun,
-    type EvalRunDetail
+    type EvalRunDetail,
+    type EvalRunDiffGrader,
+    type EvalRunDiffItem,
+    type EvalRunDiffStatus
   } from './evalApi.js';
   import type { Publication, RevisionSummary } from './publicationApi.js';
   import { formatRevisionLabel } from './revisionFormat.js';
@@ -61,9 +67,11 @@
   let selectedDatasetId = $state('');
   let inspectedRunId = $state('');
   let compareRunId = $state('');
+  let diffFilter = $state<EvalRunDiffStatus>('all');
   const panelId = $props.id();
   const newDatasetFormId = `${panelId}-new-dataset`;
   const newItemFormId = `${panelId}-new-item`;
+  const diffFilterGroupName = `${panelId}-diff-filter`;
   let panel = $state<HTMLDivElement>();
   let itemsContainer = $state<HTMLDivElement | null>(null);
   let gradersContainer = $state<HTMLDivElement | null>(null);
@@ -79,7 +87,11 @@
     ...evalQueries.run(inspectedRunId),
     enabled: Boolean(inspectedRunId)
   }));
-  const compareRunQuery = createQuery(() => ({ ...evalQueries.run(compareRunId), enabled: Boolean(compareRunId) }));
+  const diffEnabled = $derived(Boolean(inspectedRunId && compareRunId && inspectedRunId !== compareRunId));
+  const runDiffQuery = createQuery(() => ({
+    ...evalQueries.runDiff(inspectedRunId, compareRunId),
+    enabled: diffEnabled
+  }));
 
   // New dataset form
   let showNewDataset = $state(false);
@@ -126,7 +138,23 @@
   const pagedDatasetItems = $derived(filteredDatasetItems.slice(pageStart, pageStart + ITEMS_PER_PAGE));
   const runs = $derived(runsQuery.data?.items ?? []);
   const inspectedRun = $derived(inspectedRunId ? (inspectedRunQuery.data ?? null) : null);
-  const compareRun = $derived(compareRunId ? (compareRunQuery.data ?? null) : null);
+  const runDiff = $derived(diffEnabled && runDiffQuery.data?.summary ? runDiffQuery.data : null);
+  const filteredDiffItems = $derived.by(() => {
+    const items = runDiff?.items ?? [];
+    if (diffFilter === 'all') return items;
+    if (diffFilter === 'changed') return items.filter((item) => item.classification !== 'unchanged');
+    return items.filter((item) => item.classification === diffFilter);
+  });
+  const diffFilterOptions = $derived.by(() => {
+    const summary = runDiff?.summary;
+    return [
+      { value: 'all', label: `All (${summary?.total_items ?? 0})` },
+      { value: 'changed', label: `Changed (${summary?.changed ?? 0})` },
+      { value: 'regressed', label: `Regressions (${summary?.regressed ?? 0})` },
+      { value: 'improved', label: `Improvements (${summary?.improved ?? 0})` },
+      { value: 'unchanged', label: `Unchanged (${summary?.unchanged ?? 0})` }
+    ];
+  });
   const refreshing = $derived(
     datasetsQuery.isFetching ||
       runsQuery.isFetching ||
@@ -183,7 +211,7 @@
       routes.refetch(),
       ...(selectedDatasetId ? [datasetItemsQuery.refetch()] : []),
       ...(inspectedRunId ? [inspectedRunQuery.refetch()] : []),
-      ...(compareRunId ? [compareRunQuery.refetch()] : [])
+      ...(diffEnabled ? [runDiffQuery.refetch()] : [])
     ]);
   }
 
@@ -250,12 +278,28 @@
   const datasetExport = useExportController({
     jsonl: { label: 'Dataset JSONL', fallback: 'Failed to export dataset as JSONL.' }
   });
+  const runExport = useExportController({
+    csv: { label: 'Run CSV', fallback: 'Failed to export evaluation run as CSV.' },
+    jsonl: { label: 'Run JSONL', fallback: 'Failed to export evaluation run as JSONL.' }
+  });
   $effect(() => {
     void publication.project_id;
     void selectedDatasetId;
     datasetExport.reset();
     itemFilterQuery = '';
     itemPage = 0;
+  });
+
+  $effect(() => {
+    void publication.project_id;
+    void inspectedRunId;
+    runExport.reset();
+  });
+
+  $effect(() => {
+    void inspectedRunId;
+    void compareRunId;
+    diffFilter = 'all';
   });
 
   $effect(() => {
@@ -281,6 +325,24 @@
       fetch: (signal) => exportEvalDatasetJsonl(datasetId, signal),
       filename: `dataset-${slug || datasetId.slice(0, 8)}.jsonl`,
       type: 'application/x-ndjson'
+    });
+  }
+
+  function handleExportRun(format: 'csv' | 'jsonl') {
+    const runId = inspectedRunId;
+    if (!runId) return;
+    if (format === 'csv') {
+      void runExport.run('csv', {
+        fetch: (signal) => exportEvalRunCsv(runId, signal),
+        filename: `eval-run-${runId}.csv`,
+        type: 'text/csv; charset=utf-8'
+      });
+      return;
+    }
+    void runExport.run('jsonl', {
+      fetch: (signal) => exportEvalRunJsonl(runId, signal),
+      filename: `eval-run-${runId}.jsonl`,
+      type: 'application/x-ndjson; charset=utf-8'
     });
   }
 
@@ -506,10 +568,14 @@
     }
   }
 
+  function refetchDiff() {
+    if (diffEnabled) void runDiffQuery.refetch();
+  }
+
   function inspectRun(runId: string, asCompare: boolean) {
     if (asCompare) {
       if (compareRunId === runId) {
-        void compareRunQuery.refetch();
+        refetchDiff();
       } else {
         compareRunId = runId;
       }
@@ -517,6 +583,7 @@
     }
     if (inspectedRunId === runId) {
       void inspectedRunQuery.refetch();
+      refetchDiff();
     } else {
       inspectedRunId = runId;
     }
@@ -534,6 +601,7 @@
       queryClient.setQueryData<EvalRunDetail>(evalKeys.run(updated.id), (prev) =>
         prev ? { ...prev, ...updated } : prev
       );
+      refetchDiff();
       notify('Evaluation run cancelled.');
     } catch (cause) {
       error = errorMessage(cause, 'Failed to cancel run.');
@@ -545,7 +613,83 @@
   function statusTone(status: string): 'success' | 'warning' | 'danger' | '' {
     if (status === 'completed' || status === 'passed') return 'success';
     if (status === 'failed' || status === 'error') return 'danger';
-    if (status === 'cancelled') return 'warning';
+    if (status === 'cancelled' || status === 'skipped') return 'warning';
+    return '';
+  }
+
+  function diffClassTone(classification: EvalRunDiffItem['classification']): 'success' | 'warning' | 'danger' | '' {
+    if (classification === 'improved') return 'success';
+    if (classification === 'regressed') return 'danger';
+    if (classification === 'unchanged') return '';
+    return 'warning';
+  }
+
+  function diffClassLabel(classification: EvalRunDiffItem['classification']): string {
+    switch (classification) {
+      case 'regressed':
+        return 'Regressed';
+      case 'improved':
+        return 'Improved';
+      case 'changed':
+        return 'Changed';
+      case 'unchanged':
+        return 'Unchanged';
+      case 'baseline_only':
+        return 'Baseline only';
+      case 'candidate_only':
+        return 'Candidate only';
+    }
+  }
+
+  function formatPassRateDelta(delta: number | null | undefined): string {
+    if (delta === null || delta === undefined) return '—';
+    const pct = Math.round(delta * 100);
+    return `${pct > 0 ? '+' : ''}${pct}%`;
+  }
+
+  function formatCostDelta(delta: number | null | undefined): string {
+    if (delta === null || delta === undefined) return '—';
+    const sign = delta > 0 ? '+' : delta < 0 ? '-' : '';
+    return `${sign}$${Math.abs(delta).toFixed(4)}`;
+  }
+
+  function formatLatencyDelta(delta: number | null | undefined): string {
+    if (delta === null || delta === undefined) return '—';
+    const rounded = Math.round(delta);
+    return `${rounded > 0 ? '+' : ''}${rounded} ms`;
+  }
+
+  function formatGraderDelta(grader: EvalRunDiffGrader): string {
+    const basePart =
+      grader.baseline_passed !== undefined && grader.baseline_passed !== null
+        ? `${grader.baseline_passed ? 'pass' : 'fail'} (${(grader.baseline_score ?? 0).toFixed(2)})`
+        : '—';
+    const candPart =
+      grader.candidate_passed !== undefined && grader.candidate_passed !== null
+        ? `${grader.candidate_passed ? 'pass' : 'fail'} (${(grader.candidate_score ?? 0).toFixed(2)})`
+        : '—';
+    const deltaPart =
+      grader.score_delta !== undefined && grader.score_delta !== null
+        ? ` [${grader.score_delta > 0 ? '+' : ''}${grader.score_delta.toFixed(2)}]`
+        : '';
+    return `${grader.name}: ${basePart} → ${candPart}${deltaPart}`;
+  }
+
+  function graderDeltaTone(grader: EvalRunDiffGrader): 'success' | 'warning' | 'danger' | '' {
+    if (grader.baseline_passed === true && grader.candidate_passed === false) return 'danger';
+    if (grader.baseline_passed === false && grader.candidate_passed === true) return 'success';
+    if (grader.score_delta !== undefined && grader.score_delta !== null) {
+      if (grader.score_delta > 0) return 'success';
+      if (grader.score_delta < 0) return 'danger';
+    }
+    if (
+      grader.baseline_passed === undefined ||
+      grader.baseline_passed === null ||
+      grader.candidate_passed === undefined ||
+      grader.candidate_passed === null
+    ) {
+      return 'warning';
+    }
     return '';
   }
 
@@ -972,7 +1116,7 @@
             variant="quiet"
             srContext={`${datasetLabel(run.dataset_id)} run ${run.id.slice(0, 8)}`}
             aria-pressed={compareRunId === run.id}
-            busy={compareRunId === run.id && compareRunQuery.isFetching}
+            busy={compareRunId === run.id && runDiffQuery.isFetching}
             onclick={() => inspectRun(run.id, true)}
           >
             Compare
@@ -991,53 +1135,186 @@
       {/snippet}
     </QueryTable>
 
-    {#if compareRunId && compareRunQuery.isPending}
-      <Skeleton label="Loading comparison run details…" rows={2} />
-    {:else if compareRunId && compareRunQuery.isError}
-      <QueryError query={compareRunQuery} title="Could not load comparison run details" />
-    {:else if inspectedRun && compareRun && inspectedRun.id !== compareRun.id}
+    {#if diffEnabled && runDiffQuery.isPending}
+      <Skeleton label="Loading run comparison…" rows={2} />
+    {:else if diffEnabled && runDiffQuery.isError}
+      <QueryError query={runDiffQuery} title="Could not load run comparison" />
+    {:else if runDiff}
+      {@const runA = runDiff.baseline}
+      {@const runB = runDiff.candidate}
       <div class="subcard stack" data-testid="eval-run-comparison">
-        <strong>Side-by-side comparison</strong>
+        <div class="section-bar">
+          <strong>Side-by-side comparison</strong>
+          <div class="graders-badges" data-testid="eval-diff-deltas">
+            <StatusBadge
+              tone={runDiff.summary.pass_rate_delta !== undefined && runDiff.summary.pass_rate_delta !== null
+                ? runDiff.summary.pass_rate_delta > 0
+                  ? 'success'
+                  : runDiff.summary.pass_rate_delta < 0
+                    ? 'danger'
+                    : ''
+                : ''}
+              label={`Pass rate ${formatPassRateDelta(runDiff.summary.pass_rate_delta)}`}
+            />
+            <StatusBadge
+              tone={runDiff.summary.cost_delta_usd < 0
+                ? 'success'
+                : runDiff.summary.cost_delta_usd > 0
+                  ? 'warning'
+                  : ''}
+              label={`Cost ${formatCostDelta(runDiff.summary.cost_delta_usd)}`}
+            />
+            {#if runDiff.summary.mean_latency_delta_ms !== undefined && runDiff.summary.mean_latency_delta_ms !== null}
+              <StatusBadge
+                tone={runDiff.summary.mean_latency_delta_ms < 0
+                  ? 'success'
+                  : runDiff.summary.mean_latency_delta_ms > 0
+                    ? 'warning'
+                    : ''}
+                label={`Latency ${formatLatencyDelta(runDiff.summary.mean_latency_delta_ms)}`}
+              />
+            {/if}
+            <StatusBadge
+              tone={runDiff.summary.regressed > 0 ? 'danger' : ''}
+              label={`Regressions: ${runDiff.summary.regressed}`}
+            />
+            <StatusBadge
+              tone={runDiff.summary.improved > 0 ? 'success' : ''}
+              label={`Improvements: ${runDiff.summary.improved}`}
+            />
+            <StatusBadge label={`Unchanged: ${runDiff.summary.unchanged}`} />
+            {#if runDiff.summary.unmatched > 0}
+              <StatusBadge tone="warning" label={`Unmatched: ${runDiff.summary.unmatched}`} />
+            {/if}
+          </div>
+        </div>
         <div class="grid-2">
           <div>
             <div class="run-heading">
-              <strong>Run A · {datasetLabel(inspectedRun.dataset_id)}</strong>
-              <span>{revisionLabel(inspectedRun.revision_id)}</span>
+              <strong>Run A · {datasetLabel(runA.dataset_id)}</strong>
+              <span>{revisionLabel(runA.revision_id)}</span>
               <TruncatedValue
-                value={inspectedRun.revision_id}
-                display={inspectedRun.revision_id.slice(0, 8)}
+                value={runA.revision_id}
+                display={runA.revision_id.slice(0, 8)}
                 label="Run A revision ID"
                 mono
               />
             </div>
             <div class="run-meta">
-              {#if inspectedRun.created_at}{formatDate(inspectedRun.created_at)} ·
+              {#if runA.created_at}{formatDate(runA.created_at)} ·
               {/if}
-              <TruncatedValue value={inspectedRun.id} display={inspectedRun.id.slice(0, 8)} label="Run A ID" mono />
+              <TruncatedValue value={runA.id} display={runA.id.slice(0, 8)} label="Run A ID" mono />
             </div>
-            <div>Pass rate: {passRate(inspectedRun)}</div>
-            <div>Cost: ${inspectedRun.estimated_cost_usd.toFixed(4)}</div>
+            <div>Pass rate: {passRate(runA)}</div>
+            <div>Cost: ${runA.estimated_cost_usd.toFixed(4)}</div>
           </div>
           <div>
             <div class="run-heading">
-              <strong>Run B · {datasetLabel(compareRun.dataset_id)}</strong>
-              <span>{revisionLabel(compareRun.revision_id)}</span>
+              <strong>Run B · {datasetLabel(runB.dataset_id)}</strong>
+              <span>{revisionLabel(runB.revision_id)}</span>
               <TruncatedValue
-                value={compareRun.revision_id}
-                display={compareRun.revision_id.slice(0, 8)}
+                value={runB.revision_id}
+                display={runB.revision_id.slice(0, 8)}
                 label="Run B revision ID"
                 mono
               />
             </div>
             <div class="run-meta">
-              {#if compareRun.created_at}{formatDate(compareRun.created_at)} ·
+              {#if runB.created_at}{formatDate(runB.created_at)} ·
               {/if}
-              <TruncatedValue value={compareRun.id} display={compareRun.id.slice(0, 8)} label="Run B ID" mono />
+              <TruncatedValue value={runB.id} display={runB.id.slice(0, 8)} label="Run B ID" mono />
             </div>
-            <div>Pass rate: {passRate(compareRun)}</div>
-            <div>Cost: ${compareRun.estimated_cost_usd.toFixed(4)}</div>
+            <div>Pass rate: {passRate(runB)}</div>
+            <div>Cost: ${runB.estimated_cost_usd.toFixed(4)}</div>
           </div>
         </div>
+
+        <div class="section-bar">
+          <SegmentedRadioGroup
+            label="Filter diff items"
+            hideLabel
+            name={diffFilterGroupName}
+            value={diffFilter}
+            items={diffFilterOptions}
+            onChange={(next) => (diffFilter = next as EvalRunDiffStatus)}
+          />
+        </div>
+        {#if filteredDiffItems.length === 0}
+          <p class="section-help">No items match the selected filter.</p>
+        {:else}
+          <div class="results-list" data-testid="eval-diff-items">
+            {#each filteredDiffItems as item (item.item_id)}
+              <div class="result-card stack" data-testid="eval-diff-item" data-classification={item.classification}>
+                <div class="section-bar">
+                  <div class="run-heading">
+                    <StatusBadge
+                      tone={diffClassTone(item.classification)}
+                      label={diffClassLabel(item.classification)}
+                    />
+                    <TruncatedValue
+                      value={item.item_id}
+                      display={`Item ${item.item_id.slice(0, 8)}`}
+                      label="Dataset item ID"
+                      mono
+                      class="run-meta"
+                    />
+                  </div>
+                  <div class="graders-badges">
+                    {#if item.latency_delta_ms !== undefined && item.latency_delta_ms !== null}
+                      <span class="run-meta mono">Latency {formatLatencyDelta(item.latency_delta_ms)}</span>
+                    {/if}
+                    {#if item.cost_delta_usd !== undefined && item.cost_delta_usd !== null}
+                      <span class="run-meta mono">Cost {formatCostDelta(item.cost_delta_usd)}</span>
+                    {/if}
+                  </div>
+                </div>
+                {#if item.input}
+                  <div class="diff-input"><strong>Input:</strong> {item.input}</div>
+                {/if}
+                <div class="grid-3">
+                  <div>
+                    {#if item.baseline_status && item.candidate_status && item.baseline_expected_output !== item.candidate_expected_output}
+                      <div class="section-help">Run A expected output</div>
+                      <CodeBlock label="Run A expected output">{item.baseline_expected_output || '—'}</CodeBlock>
+                      <div class="section-help">Run B expected output</div>
+                      <CodeBlock label="Run B expected output">{item.candidate_expected_output || '—'}</CodeBlock>
+                    {:else}
+                      <div class="section-help">Expected output</div>
+                      <CodeBlock label="Expected output">
+                        {item.baseline_expected_output || item.candidate_expected_output || '—'}
+                      </CodeBlock>
+                    {/if}
+                  </div>
+                  <div>
+                    <div class="section-bar">
+                      <span class="section-help">Run A output</span>
+                      {#if item.baseline_status}
+                        <StatusBadge tone={statusTone(item.baseline_status)} label={item.baseline_status} />
+                      {/if}
+                    </div>
+                    <CodeBlock label="Run A output">{item.baseline_output || item.baseline_error || '—'}</CodeBlock>
+                  </div>
+                  <div>
+                    <div class="section-bar">
+                      <span class="section-help">Run B output</span>
+                      {#if item.candidate_status}
+                        <StatusBadge tone={statusTone(item.candidate_status)} label={item.candidate_status} />
+                      {/if}
+                    </div>
+                    <CodeBlock label="Run B output">{item.candidate_output || item.candidate_error || '—'}</CodeBlock>
+                  </div>
+                </div>
+                {#if item.graders.length > 0}
+                  <div class="graders-badges">
+                    {#each item.graders as gr, idx (idx)}
+                      <StatusBadge tone={graderDeltaTone(gr)} label={formatGraderDelta(gr)} />
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
       </div>
     {/if}
 
@@ -1068,15 +1345,48 @@
               class="run-meta"
             />
           </div>
-          <Button
-            variant="quiet"
-            busy={inspectedRunQuery.isFetching}
-            disabled={inspectedRunQuery.isFetching}
-            onclick={() => void inspectedRunQuery.refetch()}
-          >
-            Refresh run
-          </Button>
+          <div class="row-actions">
+            <Button
+              variant="quiet"
+              data-export-run-csv
+              busy={runExport.busy('csv')}
+              disabled={runExport.busy('csv')}
+              onclick={() => handleExportRun('csv')}
+            >
+              Export CSV
+            </Button>
+            <Button
+              variant="quiet"
+              data-export-run-jsonl
+              busy={runExport.busy('jsonl')}
+              disabled={runExport.busy('jsonl')}
+              onclick={() => handleExportRun('jsonl')}
+            >
+              Export JSONL
+            </Button>
+            <Button
+              variant="quiet"
+              busy={inspectedRunQuery.isFetching}
+              disabled={inspectedRunQuery.isFetching}
+              onclick={() => {
+                void inspectedRunQuery.refetch();
+                refetchDiff();
+              }}
+            >
+              Refresh run
+            </Button>
+          </div>
         </div>
+        {#if runExport.hasErrors}
+          <div use:handoffFocusOnUnmount={{ target: '[data-export-run-csv]' }}>
+            <Callout tone="danger">
+              {runExport.errors.map((entry) => entry.message).join(' ')}
+              {#snippet actions()}<Button small variant="quiet" onclick={() => runExport.dismiss()}>
+                  Dismiss
+                </Button>{/snippet}
+            </Callout>
+          </div>
+        {/if}
         {#if inspectedRun.error_message}
           <Callout tone="warning">{inspectedRun.error_message}</Callout>
         {/if}
@@ -1104,7 +1414,7 @@
                 </div>
                 {#if res.grader_results.length > 0}
                   <div class="graders-badges">
-                    {#each res.grader_results as gr (gr.name)}
+                    {#each res.grader_results as gr, idx (idx)}
                       <StatusBadge
                         tone={gr.passed ? 'success' : 'danger'}
                         label={`${gr.name}: ${gr.passed ? 'pass' : 'fail'} (${gr.score.toFixed(2)})`}
@@ -1158,6 +1468,14 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
     gap: var(--space-tight);
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    gap: var(--space-tight);
+  }
+  .diff-input {
+    font-size: var(--text-body-sm);
   }
   .grader-row {
     display: flex;

@@ -229,7 +229,8 @@ func (s *Server) writeReply(w http.ResponseWriter, r *http.Request, o routeOptio
 }
 
 // serveStream is serve for a handler that writes its own response; a problem
-// is written only while nothing has been committed.
+// is written only while nothing has been committed. A later failure aborts the
+// connection, so the client cannot mistake a truncated body for a whole one.
 func (s *Server) serveStream(o routeOptions, fn func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r, cancel, err := s.guard(w, r, o)
@@ -238,7 +239,10 @@ func (s *Server) serveStream(o routeOptions, fn func(http.ResponseWriter, *http.
 		if err == nil {
 			err = fn(tracker, r)
 		}
-		if err != nil && !tracker.committed {
+		if err != nil {
+			if tracker.committed {
+				panic(http.ErrAbortHandler)
+			}
 			s.writeProblem(w, err)
 		}
 	}

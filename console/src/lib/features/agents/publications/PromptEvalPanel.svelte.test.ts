@@ -150,6 +150,23 @@ it('labels eval runs with dataset name, creation timestamp, revision context, an
       'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'project' }] },
       'GET /api/v1/evals/datasets': { items: [{ id: 'ds-support', name: 'Support Golden Set', item_count: 10 }] },
       'GET /api/v1/evals/runs': { items: [runA, runB] },
+      'GET /api/v1/evals/runs/*/diff': {
+        baseline: runA,
+        candidate: runB,
+        summary: {
+          total_items: 0,
+          shared_items: 0,
+          regressed: 0,
+          improved: 0,
+          unchanged: 0,
+          changed: 0,
+          baseline_only: 0,
+          candidate_only: 0,
+          unmatched: 0,
+          cost_delta_usd: 0.0033
+        },
+        items: []
+      },
       'GET /api/v1/evals/runs/*': (_req, [id]) => (id === runA.id ? { ...runA, results: [] } : { ...runB, results: [] })
     }),
     ['read', 'configure']
@@ -866,4 +883,290 @@ it('clamps to the previous page when deleting the last item on the final page', 
     expect(target.querySelectorAll('.item-row')).toHaveLength(25);
     expect(target.textContent).toContain('Showing 1–25 of 25');
   });
+});
+
+it('renders per-item run diffs with summary deltas, grader score changes, and working filter tabs', async () => {
+  const runA = {
+    id: '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    project_id: 'project',
+    dataset_id: 'ds-support',
+    prompt_id: 'prompt',
+    revision_id: 'revision-a',
+    route_slug: 'support',
+    graders: [],
+    max_items: 50,
+    status: 'completed',
+    total_items: 3,
+    completed_items: 3,
+    passed_items: 2,
+    failed_items: 1,
+    error_items: 0,
+    estimated_cost_usd: 0.015,
+    mean_latency_ms: 200,
+    created_at: '2026-12-27T10:15:00Z'
+  };
+  const runB = {
+    ...runA,
+    id: '22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    revision_id: 'revision-b',
+    passed_items: 2,
+    failed_items: 1,
+    estimated_cost_usd: 0.012,
+    mean_latency_ms: 170,
+    created_at: '2026-12-28T10:15:00Z'
+  };
+
+  let diffQueryUrl = '';
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'project' }] },
+      'GET /api/v1/evals/datasets': { items: [{ id: 'ds-support', name: 'Support Golden Set', item_count: 4 }] },
+      'GET /api/v1/evals/runs': { items: [runA, runB] },
+      'GET /api/v1/evals/runs/*/diff': (request: Request) => {
+        diffQueryUrl = request.url;
+        return {
+          baseline: runA,
+          candidate: runB,
+          summary: {
+            total_items: 4,
+            shared_items: 3,
+            regressed: 1,
+            improved: 1,
+            unchanged: 1,
+            changed: 3,
+            baseline_only: 1,
+            candidate_only: 0,
+            unmatched: 1,
+            baseline_pass_rate: 2 / 3,
+            candidate_pass_rate: 2 / 3,
+            pass_rate_delta: 0,
+            cost_delta_usd: -0.003,
+            mean_latency_delta_ms: -30
+          },
+          items: [
+            {
+              item_id: 'aaaa1111-1111-4111-8111-111111111111',
+              classification: 'regressed',
+              status_changed: true,
+              output_changed: true,
+              input: 'Refund my order',
+              baseline_expected_output: 'Refund issued',
+              candidate_expected_output: 'Refund issued',
+              baseline_status: 'passed',
+              candidate_status: 'failed',
+              baseline_output: 'Refund issued',
+              candidate_output: 'Contact support later',
+              latency_delta_ms: 45,
+              cost_delta_usd: -0.001,
+              graders: [
+                {
+                  name: 'exact_match',
+                  type: 'exact_match',
+                  baseline_passed: true,
+                  candidate_passed: false,
+                  baseline_score: 1,
+                  candidate_score: 0,
+                  score_delta: -1
+                }
+              ]
+            },
+            {
+              item_id: 'bbbb2222-2222-4222-8222-222222222222',
+              classification: 'improved',
+              status_changed: true,
+              output_changed: true,
+              input: 'Reset password',
+              baseline_expected_output: 'Password link sent',
+              candidate_expected_output: 'Password link sent',
+              baseline_status: 'failed',
+              candidate_status: 'passed',
+              baseline_output: 'Try again',
+              candidate_output: 'Password link sent',
+              latency_delta_ms: -20,
+              cost_delta_usd: -0.001,
+              graders: [
+                {
+                  name: 'exact_match',
+                  type: 'exact_match',
+                  baseline_passed: false,
+                  candidate_passed: true,
+                  baseline_score: 0,
+                  candidate_score: 1,
+                  score_delta: 1
+                }
+              ]
+            },
+            {
+              item_id: 'cccc3333-3333-4333-8333-333333333333',
+              classification: 'unchanged',
+              status_changed: false,
+              output_changed: false,
+              input: 'Hours of operation',
+              baseline_expected_output: '9am-5pm',
+              candidate_expected_output: '9am-5pm',
+              baseline_status: 'passed',
+              candidate_status: 'passed',
+              baseline_output: '9am-5pm',
+              candidate_output: '9am-5pm',
+              graders: [
+                {
+                  name: 'exact_match',
+                  type: 'exact_match',
+                  baseline_passed: true,
+                  candidate_passed: true,
+                  baseline_score: 1,
+                  candidate_score: 1,
+                  score_delta: 0
+                }
+              ]
+            },
+            {
+              item_id: 'dddd4444-4444-4444-8444-444444444444',
+              classification: 'baseline_only',
+              status_changed: true,
+              output_changed: true,
+              input: 'Legacy FAQ',
+              baseline_expected_output: 'Legacy answer',
+              baseline_status: 'passed',
+              baseline_output: 'Legacy answer',
+              graders: []
+            }
+          ]
+        };
+      },
+      'GET /api/v1/evals/runs/*': (_req, [id]) => (id === runA.id ? { ...runA, results: [] } : { ...runB, results: [] })
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(
+    PromptEvalPanel,
+    { publication: basePublication, revisions: twoRevisions, canManage: true },
+    { attach: true }
+  );
+
+  await eventually(() => expect(target.querySelectorAll('tbody tr')).toHaveLength(2));
+  const rows = target.querySelectorAll('tbody tr');
+  findButton(rows[0], 'Inspect')?.click();
+  findButton(rows[1], 'Compare')?.click();
+
+  await eventually(() => expect(target.querySelectorAll('[data-testid="eval-diff-item"]')).toHaveLength(4));
+  expect(new URL(diffQueryUrl).searchParams.get('compare_to')).toBe(runB.id);
+
+  const deltas = target.querySelector('[data-testid="eval-diff-deltas"]');
+  expect(deltas?.textContent).toContain('Regressions: 1');
+  expect(deltas?.textContent).toContain('Improvements: 1');
+  expect(deltas?.textContent).toContain('Unchanged: 1');
+  expect(deltas?.textContent).toContain('Unmatched: 1');
+  expect(deltas?.textContent).toContain('Cost -$0.0030');
+  expect(deltas?.textContent).toContain('Latency -30 ms');
+
+  const comparison = target.querySelector('[data-testid="eval-run-comparison"]')!;
+  expect(comparison.textContent).toContain('Refund my order');
+  expect(comparison.textContent).toContain('Contact support later');
+  expect(comparison.textContent).toContain('exact_match: pass (1.00) → fail (0.00) [-1.00]');
+
+  // Filter to Regressions
+  const regressionsRadio = comparison.querySelector<HTMLInputElement>('input[type="radio"][value="regressed"]')!;
+  regressionsRadio.click();
+  await eventually(() => expect(comparison.querySelectorAll('[data-testid="eval-diff-item"]')).toHaveLength(1));
+  expect(comparison.querySelector('[data-testid="eval-diff-item"]')?.getAttribute('data-classification')).toBe(
+    'regressed'
+  );
+
+  // Filter to Improvements
+  const improvementsRadio = comparison.querySelector<HTMLInputElement>('input[type="radio"][value="improved"]')!;
+  improvementsRadio.click();
+  await eventually(() => expect(comparison.querySelectorAll('[data-testid="eval-diff-item"]')).toHaveLength(1));
+  expect(comparison.querySelector('[data-testid="eval-diff-item"]')?.getAttribute('data-classification')).toBe(
+    'improved'
+  );
+  expect(comparison.textContent).toContain('Password link sent');
+
+  // Filter to Changed (regressed + improved + baseline_only = 3)
+  const changedRadio = comparison.querySelector<HTMLInputElement>('input[type="radio"][value="changed"]')!;
+  changedRadio.click();
+  await eventually(() => expect(comparison.querySelectorAll('[data-testid="eval-diff-item"]')).toHaveLength(3));
+});
+
+it('exports eval run results as CSV and JSONL and surfaces export errors cleanly', async () => {
+  const runA = {
+    id: '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    project_id: 'project',
+    dataset_id: 'ds-support',
+    prompt_id: 'prompt',
+    revision_id: 'revision-a',
+    route_slug: 'support',
+    graders: [],
+    max_items: 50,
+    status: 'completed',
+    total_items: 1,
+    completed_items: 1,
+    passed_items: 1,
+    failed_items: 0,
+    error_items: 0,
+    estimated_cost_usd: 0.005,
+    created_at: '2026-12-27T10:15:00Z'
+  };
+  let csvExports = 0;
+  let jsonlExports = 0;
+  let failJsonl = false;
+
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'project' }] },
+      'GET /api/v1/evals/datasets': { items: [{ id: 'ds-support', name: 'Support Golden Set', item_count: 1 }] },
+      'GET /api/v1/evals/runs': { items: [runA] },
+      'GET /api/v1/evals/runs/*/export.csv': () => {
+        csvExports += 1;
+        return new Response('id,status\r\nres-1,passed\r\n', {
+          status: 200,
+          headers: { 'Content-Type': 'text/csv; charset=utf-8' }
+        });
+      },
+      'GET /api/v1/evals/runs/*/export.jsonl': () => {
+        jsonlExports += 1;
+        if (failJsonl) return problem(500, 'Run export failed.');
+        return new Response('{"id":"res-1","status":"passed"}\n', {
+          status: 200,
+          headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' }
+        });
+      },
+      'GET /api/v1/evals/runs/*': { ...runA, results: [] }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(
+    PromptEvalPanel,
+    { publication: basePublication, revisions: twoRevisions, canManage: true },
+    { attach: true }
+  );
+
+  await eventually(() => expect(target.querySelectorAll('tbody tr')).toHaveLength(1));
+  findButton(target.querySelector('tbody tr')!, 'Inspect')?.click();
+  await eventually(() => expect(target.querySelector('[data-testid="eval-run-detail"]')).not.toBeNull());
+
+  const detail = target.querySelector<HTMLElement>('[data-testid="eval-run-detail"]')!;
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => 'blob:mock';
+  URL.revokeObjectURL = () => {};
+  try {
+    clickButton(detail, 'Export CSV');
+    await eventually(() => expect(csvExports).toBe(1));
+
+    clickButton(detail, 'Export JSONL');
+    await eventually(() => expect(jsonlExports).toBe(1));
+
+    failJsonl = true;
+    clickButton(detail, 'Export JSONL');
+    await eventually(() => expect(detail.textContent).toContain('Run export failed.'));
+
+    clickButton(detail, 'Dismiss');
+    await eventually(() => expect(detail.textContent).not.toContain('Run export failed.'));
+  } finally {
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+  }
 });

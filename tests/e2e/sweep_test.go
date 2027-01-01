@@ -85,6 +85,8 @@ func sweepPath(pattern string, known map[string]string) string {
 		}.Encode()
 	case strings.HasSuffix(path, "/revisions/diff"):
 		return resolved + "?" + url.Values{"from": {uuid.NewString()}, "to": {uuid.NewString()}}.Encode()
+	case path == "/api/v1/evals/runs/{run_id}/diff":
+		return resolved + "?" + url.Values{"compare_to": {uuid.NewString()}}.Encode()
 	case path == "/api/v1/media-jobs/{job_id}/content":
 		return resolved + "?variant=video"
 	case path == "/api/v1/batch-jobs/{job_id}/preview", path == "/api/v1/batch-jobs/{job_id}/content":

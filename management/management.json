@@ -8932,6 +8932,180 @@
         }
       }
     },
+    "/api/v1/evals/runs/{run_id}/diff": {
+      "get": {
+        "operationId": "diff_eval_runs",
+        "tags": [
+          "evals"
+        ],
+        "summary": "diff two evaluation runs",
+        "description": "Compare a baseline evaluation run against another visible run by aligning per-item results on item_id and returning aggregate and per-grader deltas.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalRunIdPath"
+          },
+          {
+            "name": "compare_to",
+            "in": "query",
+            "required": true,
+            "description": "Candidate evaluation run UUID to compare against the baseline run.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter returned item diffs by change status.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "changed",
+                "regressed",
+                "improved",
+                "unchanged"
+              ],
+              "default": "all"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Evaluation run diff",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalRunDiff"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          }
+        }
+      }
+    },
+    "/api/v1/evals/runs/{run_id}/export.csv": {
+      "get": {
+        "operationId": "export_eval_run_csv",
+        "tags": [
+          "evals"
+        ],
+        "summary": "export evaluation run results as CSV",
+        "description": "Stream all per-item results for an evaluation run as RFC 4180 CSV with per-grader verdict columns.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalRunIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Evaluation run results as CSV",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      }
+    },
+    "/api/v1/evals/runs/{run_id}/export.jsonl": {
+      "get": {
+        "operationId": "export_eval_run_jsonl",
+        "tags": [
+          "evals"
+        ],
+        "summary": "export evaluation run results as JSONL",
+        "description": "Stream all per-item results for an evaluation run as newline-delimited JSON.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EvalRunIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Evaluation run results as NDJSON",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      }
+    },
     "/api/v1/execution-debits": {
       "get": {
         "operationId": "list_execution_debits",
@@ -53003,6 +53177,264 @@
           }
         ]
       },
+      "EvalRunDiff": {
+        "type": "object",
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/EvalRun"
+          },
+          "candidate": {
+            "$ref": "#/components/schemas/EvalRun"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/EvalRunDiffSummary"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalRunDiffItem"
+            }
+          }
+        },
+        "required": [
+          "baseline",
+          "candidate",
+          "summary",
+          "items"
+        ]
+      },
+      "EvalRunDiffGrader": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "exact_match",
+              "substring",
+              "regex",
+              "json_schema",
+              "llm_rubric"
+            ]
+          },
+          "baseline_passed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "candidate_passed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "baseline_score": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "candidate_score": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "score_delta": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "baseline_reason": {
+            "type": "string"
+          },
+          "candidate_reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ]
+      },
+      "EvalRunDiffItem": {
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "regressed",
+              "improved",
+              "changed",
+              "unchanged",
+              "baseline_only",
+              "candidate_only"
+            ]
+          },
+          "status_changed": {
+            "type": "boolean"
+          },
+          "output_changed": {
+            "type": "boolean"
+          },
+          "input": {
+            "type": "string"
+          },
+          "baseline_expected_output": {
+            "type": "string"
+          },
+          "candidate_expected_output": {
+            "type": "string"
+          },
+          "baseline_status": {
+            "type": "string"
+          },
+          "candidate_status": {
+            "type": "string"
+          },
+          "baseline_output": {
+            "type": "string"
+          },
+          "candidate_output": {
+            "type": "string"
+          },
+          "baseline_error": {
+            "type": "string"
+          },
+          "candidate_error": {
+            "type": "string"
+          },
+          "baseline_latency_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "candidate_latency_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "latency_delta_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "baseline_cost_usd": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "candidate_cost_usd": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "cost_delta_usd": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "graders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvalRunDiffGrader"
+            }
+          }
+        },
+        "required": [
+          "item_id",
+          "classification",
+          "status_changed",
+          "output_changed",
+          "input",
+          "graders"
+        ]
+      },
+      "EvalRunDiffSummary": {
+        "type": "object",
+        "properties": {
+          "total_items": {
+            "type": "integer"
+          },
+          "shared_items": {
+            "type": "integer"
+          },
+          "regressed": {
+            "type": "integer"
+          },
+          "improved": {
+            "type": "integer"
+          },
+          "unchanged": {
+            "type": "integer"
+          },
+          "changed": {
+            "type": "integer"
+          },
+          "baseline_only": {
+            "type": "integer"
+          },
+          "candidate_only": {
+            "type": "integer"
+          },
+          "unmatched": {
+            "type": "integer"
+          },
+          "baseline_pass_rate": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "candidate_pass_rate": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "pass_rate_delta": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "cost_delta_usd": {
+            "type": "number"
+          },
+          "mean_latency_delta_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "total_items",
+          "shared_items",
+          "regressed",
+          "improved",
+          "unchanged",
+          "changed",
+          "baseline_only",
+          "candidate_only",
+          "unmatched",
+          "cost_delta_usd"
+        ]
+      },
       "EvalRunList": {
         "type": "object",
         "properties": {
@@ -53044,7 +53476,8 @@
             "enum": [
               "passed",
               "failed",
-              "error"
+              "error",
+              "skipped"
             ]
           },
           "output_text": {
