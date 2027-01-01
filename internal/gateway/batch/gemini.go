@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -201,51 +200,6 @@ func translateGeminiErrorLine(key string, rawError json.RawMessage) (map[string]
 }
 
 func GeminiBatchHasFileReference(request oif.Value) bool {
-	var parts func(oif.Value) bool
-	parts = func(values oif.Value) bool {
-		for _, part := range values.Elements() {
-			for _, field := range part.Members() {
-				switch field.Name {
-				case "fileData", "file_data":
-					for _, source := range field.Value.Members() {
-						if source.Name == "fileUri" || source.Name == "file_uri" {
-							return true
-						}
-					}
-				case "functionResponse", "function_response":
-					for _, response := range field.Value.Members() {
-						if response.Name == "parts" && parts(response.Value) {
-							return true
-						}
-					}
-				}
-			}
-		}
-		return false
-	}
-	content := func(value oif.Value) bool {
-		for _, field := range value.Members() {
-			if field.Name == "parts" && parts(field.Value) {
-				return true
-			}
-		}
-		return false
-	}
-	for _, field := range request.Members() {
-		switch field.Name {
-		case "cachedContent", "cached_content":
-			if field.Value.Kind() != oif.Null {
-				return true
-			}
-		case "systemInstruction", "system_instruction":
-			if content(field.Value) {
-				return true
-			}
-		case "contents":
-			if slices.ContainsFunc(field.Value.Elements(), content) {
-				return true
-			}
-		}
-	}
-	return false
+	refs := wire.InspectGeminiReferences(request)
+	return len(refs.Caches) > 0 || len(refs.Files) > 0
 }
