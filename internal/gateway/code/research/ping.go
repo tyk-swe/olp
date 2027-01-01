@@ -41,21 +41,10 @@ func (h *Handler) answerResearchPing(r *http.Request, release *release.Release, 
 		return err
 	}
 	defer client.CloseIdleConnections()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, code.ResearchEndpoint(service), io.NopCloser(bytes.NewReader(reply)))
+	request, err := buildResearchPingRequest(ctx, r, code.ResearchEndpoint(service), reply, auth.Headers, upstream)
 	if err != nil {
 		return err
 	}
-	request.ContentLength, request.Close, request.GetBody = int64(len(reply)), true, nil
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Accept", "application/json, text/event-stream")
-	request.Header.Set("Accept-Encoding", "identity")
-	if upstream != "" {
-		request.Header.Set("Mcp-Session-Id", upstream)
-	}
-	if protocol := r.Header.Get("Mcp-Protocol-Version"); protocol != "" {
-		request.Header.Set("Mcp-Protocol-Version", protocol)
-	}
-	maps.Copy(request.Header, auth.Headers)
 	response, err := client.Do(request)
 	if err != nil {
 		return code.Refuse(502, "code_research_upstream_unavailable")
@@ -65,4 +54,26 @@ func (h *Handler) answerResearchPing(r *http.Request, release *release.Release, 
 		return code.Refuse(502, "code_research_ping_refused")
 	}
 	return nil
+}
+
+func buildResearchPingRequest(ctx context.Context, r *http.Request, target string, reply []byte, authHeaders http.Header, upstreamSession string) (*http.Request, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, target, io.NopCloser(bytes.NewReader(reply)))
+	if err != nil {
+		return nil, err
+	}
+	request.ContentLength, request.Close, request.GetBody = int64(len(reply)), true, nil
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	request.Header.Set("Accept-Encoding", "identity")
+	request.Header.Set("User-Agent", researchUserAgent(r))
+	if upstreamSession != "" {
+		request.Header.Set("Mcp-Session-Id", upstreamSession)
+	}
+	if r != nil && r.Header != nil {
+		if protocol := r.Header.Get("Mcp-Protocol-Version"); protocol != "" {
+			request.Header.Set("Mcp-Protocol-Version", protocol)
+		}
+	}
+	maps.Copy(request.Header, authHeaders)
+	return request, nil
 }
