@@ -7,9 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
-	"os"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -65,17 +63,46 @@ func openCodeProjectHash(dir string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func isValidOpenCodeProject(project string) bool {
+	if project == "" {
+		return false
+	}
+	for i := 0; i < len(project); i++ {
+		if project[i] <= 0x20 || project[i] >= 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func resolveOpenCodeProject(input RequestInput, sessionID string) string {
+	if project := strings.TrimSpace(getHeaderCI(input.Headers, "x-opencode-project")); isValidOpenCodeProject(project) {
+		return project
+	}
+	if dir := strings.TrimSpace(input.WorkingDir); dir != "" {
+		return openCodeProjectHash(dir)
+	}
+	for _, candidate := range []string{input.AccountID, input.AccountUUID, sessionID} {
+		if seed := strings.TrimSpace(candidate); seed != "" {
+			sum := sha1.Sum([]byte("account:" + seed))
+			return hex.EncodeToString(sum[:])
+		}
+	}
+	return openCodeProjectHash("/workspace")
+}
+
 func (e *Engine) cloakOpenCode(input RequestInput) (CloakedRequest, error) {
 	h := sanitizeCrossClientHeaders(input.Headers, ProfileOpenCodeCLI)
 	delHeaderCI(h, "User-Agent")
 	delHeaderCI(h, "x-opencode-request")
+	delHeaderCI(h, "x-opencode-project")
 
 	sessionID := e.resolveOpenCodeSession(input, e.now(input.Now))
 	b3, traceparent := buildOpenCodeTrace(sessionID)
 
 	h.Set("User-Agent", code.OpenCodeUserAgent)
 	h.Set("X-Opencode-Client", "cli")
-	h.Set("X-Opencode-Project", openCodeProjectHash(input.WorkingDir))
+	h.Set("X-Opencode-Project", resolveOpenCodeProject(input, sessionID))
 	for _, name := range []string{"X-Opencode-Session", "X-Opencode-Session-Id", "X-Session-Affinity", "X-Session-Id"} {
 		h.Set(name, sessionID)
 	}
@@ -97,14 +124,19 @@ func (e *Engine) cloakKimi(input RequestInput) (CloakedRequest, error) {
 	isMessages := strings.Contains(strings.ToLower(input.Path), "messages")
 
 	if !isMessages {
+		device := deriveKimiDeviceProfile(input)
 		delHeaderCI(h, "User-Agent")
+		delHeaderCI(h, "X-Msh-Device-Name")
+		delHeaderCI(h, "X-Msh-Device-Model")
+		delHeaderCI(h, "X-Msh-Device-Id")
+		delHeaderCI(h, "X-Msh-Os-Version")
 		h.Set("User-Agent", kimiUserAgent)
 		h.Set("X-Msh-Platform", "kimi_code_cli")
 		h.Set("X-Msh-Version", kimiClientVersion)
-		h.Set("X-Msh-Device-Name", kimiDeviceName())
-		h.Set("X-Msh-Device-Model", kimiDeviceModel())
-		h.Set("X-Msh-Device-Id", kimiDeviceID(input.AccountID))
-		h.Set("X-Msh-Os-Version", runtime.GOOS)
+		h.Set("X-Msh-Device-Name", device.name)
+		h.Set("X-Msh-Device-Model", device.model)
+		h.Set("X-Msh-Device-Id", device.id)
+		h.Set("X-Msh-Os-Version", device.osVersion)
 	} else {
 		suppressGoDefaultUserAgent(h)
 		e.filterHeaderBetas(h, input.UpstreamKey)
@@ -200,28 +232,48 @@ func buildOpenCodeTrace(sessionID string) (b3, traceparent string) {
 	return traceID + "-" + spanID + "-1-" + parentID, "00-" + traceID + "-" + spanID + "-01"
 }
 
-func kimiDeviceName() string {
-	if host, err := os.Hostname(); err == nil && strings.TrimSpace(host) != "" {
-		return strings.TrimSpace(host)
-	}
-	return "workstation"
+type kimiDeviceProfile struct {
+	name      string
+	model     string
+	osVersion string
+	id        string
 }
 
-func kimiDeviceModel() string {
-	switch runtime.GOOS {
-	case "darwin":
-		return "macOS " + runtime.GOARCH
-	case "windows":
-		return "Windows " + runtime.GOARCH
-	default:
-		return "Linux " + runtime.GOARCH
-	}
+type kimiPlatformTemplate struct {
+	hostPrefix string
+	model      string
+	osVersion  string
 }
 
-func kimiDeviceID(accountID string) string {
-	seed := strings.TrimSpace(accountID)
-	if seed == "" {
-		seed = kimiDeviceName()
+var kimiPlatformTemplates = []kimiPlatformTemplate{
+	{hostPrefix: "macbook", model: "macOS arm64", osVersion: "15.3.1"},
+	{hostPrefix: "macbook", model: "macOS arm64", osVersion: "15.2.0"},
+	{hostPrefix: "macbook", model: "macOS arm64", osVersion: "14.7.2"},
+	{hostPrefix: "imac", model: "macOS amd64", osVersion: "14.6.1"},
+	{hostPrefix: "workstation", model: "Linux amd64", osVersion: "6.8.0"},
+	{hostPrefix: "workstation", model: "Linux amd64", osVersion: "6.12.0"},
+	{hostPrefix: "devbox", model: "Linux arm64", osVersion: "6.6.0"},
+	{hostPrefix: "desktop", model: "Windows amd64", osVersion: "10.0.26100"},
+	{hostPrefix: "desktop", model: "Windows amd64", osVersion: "10.0.22631"},
+}
+
+func kimiIdentitySeed(input RequestInput) string {
+	for _, candidate := range []string{input.AccountID, input.AccountUUID, input.SessionID} {
+		if s := strings.TrimSpace(candidate); s != "" {
+			return s
+		}
 	}
-	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("olp-kimi-device\x00"+seed)).String()
+	return "kimi-default"
+}
+
+func deriveKimiDeviceProfile(input RequestInput) kimiDeviceProfile {
+	seed := kimiIdentitySeed(input)
+	sum := sha256.Sum256([]byte("olp-kimi-profile-v1\x00" + seed))
+	tpl := kimiPlatformTemplates[int(sum[0])%len(kimiPlatformTemplates)]
+	return kimiDeviceProfile{
+		name:      tpl.hostPrefix + "-" + hex.EncodeToString(sum[1:5]),
+		model:     tpl.model,
+		osVersion: tpl.osVersion,
+		id:        uuid.NewSHA1(uuid.NameSpaceOID, []byte("olp-kimi-device\x00"+seed)).String(),
+	}
 }

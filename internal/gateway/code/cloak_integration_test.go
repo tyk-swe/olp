@@ -4,18 +4,24 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/auth/claude"
+	"github.com/tyk-swe/olp/internal/code/cloak"
 	"github.com/tyk-swe/olp/internal/code/sessions"
 	providerconfig "github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
@@ -239,5 +245,142 @@ func TestClaudeTransformedPreservesAcceptEncodingAndDecodesResponses(t *testing.
 				}
 			}
 		})
+	}
+}
+
+func TestGatewayCloakRequestOpenCodeWorkingDirAndProjectPrecedence(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 29, 3, 0, 0, 0, time.UTC)
+	fwd := newTestForwarder(nil, &fakeRuntime{}, now)
+	newAttempt := func(accountID string) *codeAttempt {
+		return &codeAttempt{
+			attemptSpec: attemptSpec{
+				adapter:      code.AdapterOpenCodeGo,
+				cloakProfile: cloak.ProfileOpenCodeCLI,
+				forwarder:    fwd,
+				permit: sessions.Permit{
+					Account: code.Account{ID: accountID, Principal: "principal-" + accountID},
+				},
+				endpoint: adapter.Endpoint{Protocol: code.ProtocolChat, UpstreamPath: "v1/chat/completions"},
+				model:    "minimax",
+			},
+		}
+	}
+
+	dirHash := func(dir string) string {
+		sum := sha1.Sum([]byte("directory:" + dir))
+		return hex.EncodeToString(sum[:])
+	}
+
+	// X-Opencode-Directory populates WorkingDir and hashes into X-Opencode-Project.
+	reqDir := httptest.NewRequest(http.MethodPost, "/code/opencode/v1/chat/completions", nil)
+	reqDir.Header.Set("X-Opencode-Directory", "  /srv/repo-alpha  ")
+	cloakedDir, err := newAttempt("acct-1").cloakRequest(reqDir, codePayload{body: []byte(`{"model":"minimax","messages":[]}`)}, false, false)
+	if err != nil {
+		t.Fatalf("cloakRequest(dir) error: %v", err)
+	}
+	if got, want := cloakedDir.Headers.Get("X-Opencode-Project"), dirHash("/srv/repo-alpha"); got != want {
+		t.Fatalf("X-Opencode-Project from X-Opencode-Directory = %q, want %q", got, want)
+	}
+
+	// Valid caller-supplied X-Opencode-Project takes precedence over X-Opencode-Directory.
+	reqProj := httptest.NewRequest(http.MethodPost, "/code/opencode/v1/chat/completions", nil)
+	reqProj.Header.Set("X-Opencode-Directory", "/srv/repo-alpha")
+	reqProj.Header.Set("X-Opencode-Project", "caller-proj-123")
+	cloakedProj, err := newAttempt("acct-1").cloakRequest(reqProj, codePayload{body: []byte(`{"model":"minimax","messages":[]}`)}, false, false)
+	if err != nil {
+		t.Fatalf("cloakRequest(project) error: %v", err)
+	}
+	if got := cloakedProj.Headers.Get("X-Opencode-Project"); got != "caller-proj-123" {
+		t.Fatalf("X-Opencode-Project = %q, want %q", got, "caller-proj-123")
+	}
+
+	// Blank X-Opencode-Project falls back to X-Opencode-Directory.
+	reqBlankProj := httptest.NewRequest(http.MethodPost, "/code/opencode/v1/chat/completions", nil)
+	reqBlankProj.Header.Set("X-Opencode-Directory", "/srv/repo-beta")
+	reqBlankProj.Header.Set("X-Opencode-Project", "   ")
+	cloakedBlank, err := newAttempt("acct-1").cloakRequest(reqBlankProj, codePayload{body: []byte(`{"model":"minimax","messages":[]}`)}, false, false)
+	if err != nil {
+		t.Fatalf("cloakRequest(blank project) error: %v", err)
+	}
+	if got, want := cloakedBlank.Headers.Get("X-Opencode-Project"), dirHash("/srv/repo-beta"); got != want {
+		t.Fatalf("X-Opencode-Project = %q, want %q", got, want)
+	}
+
+	// Omitting both headers isolates pooled accounts deterministically instead of hashing /workspace.
+	reqEmpty := httptest.NewRequest(http.MethodPost, "/code/opencode/v1/chat/completions", nil)
+	cloakedAcct1, err := newAttempt("acct-1").cloakRequest(reqEmpty, codePayload{body: []byte(`{"model":"minimax","messages":[]}`)}, false, false)
+	if err != nil {
+		t.Fatalf("cloakRequest(acct-1) error: %v", err)
+	}
+	cloakedAcct2, err := newAttempt("acct-2").cloakRequest(reqEmpty, codePayload{body: []byte(`{"model":"minimax","messages":[]}`)}, false, false)
+	if err != nil {
+		t.Fatalf("cloakRequest(acct-2) error: %v", err)
+	}
+	p1 := cloakedAcct1.Headers.Get("X-Opencode-Project")
+	p2 := cloakedAcct2.Headers.Get("X-Opencode-Project")
+	workspaceHash := dirHash("/workspace")
+	if p1 == "" || p2 == "" || p1 == p2 || p1 == workspaceHash || p2 == workspaceHash {
+		t.Fatalf("expected distinct non-/workspace per-account hashes, got p1=%q p2=%q workspace=%q", p1, p2, workspaceHash)
+	}
+}
+
+func TestGatewayCloakRequestKimiPerAccountIsolation(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 29, 3, 0, 0, 0, time.UTC)
+	fwd := newTestForwarder(nil, &fakeRuntime{}, now)
+	hostname, _ := os.Hostname()
+	hostname = strings.TrimSpace(hostname)
+
+	cloakKimiAttempt := func(accountID string) cloak.CloakedRequest {
+		t.Helper()
+		attempt := &codeAttempt{
+			attemptSpec: attemptSpec{
+				adapter:      code.AdapterKimiCode,
+				cloakProfile: cloak.ProfileKimiCode,
+				forwarder:    fwd,
+				permit: sessions.Permit{
+					Account: code.Account{ID: accountID, Principal: "principal-" + accountID},
+				},
+				endpoint: adapter.Endpoint{Protocol: code.ProtocolChat, UpstreamPath: "v1/chat/completions"},
+				model:    "kimi-k2",
+			},
+		}
+		req := httptest.NewRequest(http.MethodPost, "/code/kimi/v1/chat/completions", nil)
+		cloaked, err := attempt.cloakRequest(req, codePayload{body: []byte(`{"model":"kimi-k2","messages":[]}`)}, false, false)
+		if err != nil {
+			t.Fatalf("cloakRequest(kimi %s) error: %v", accountID, err)
+		}
+		return cloaked
+	}
+
+	firstA := cloakKimiAttempt("kimi-acct-a")
+	secondA := cloakKimiAttempt("kimi-acct-a")
+	firstB := cloakKimiAttempt("kimi-acct-b")
+
+	for _, hdr := range []string{"X-Msh-Device-Name", "X-Msh-Device-Model", "X-Msh-Device-Id", "X-Msh-Os-Version"} {
+		if firstA.Headers.Get(hdr) == "" {
+			t.Fatalf("missing Kimi header %s", hdr)
+		}
+		if firstA.Headers.Get(hdr) != secondA.Headers.Get(hdr) {
+			t.Fatalf("Kimi header %s not stable: %q vs %q", hdr, firstA.Headers.Get(hdr), secondA.Headers.Get(hdr))
+		}
+	}
+	if firstA.Headers.Get("X-Msh-Device-Id") == firstB.Headers.Get("X-Msh-Device-Id") {
+		t.Fatalf("distinct Kimi accounts shared X-Msh-Device-Id: %q", firstA.Headers.Get("X-Msh-Device-Id"))
+	}
+	if firstA.Headers.Get("X-Msh-Device-Name") == firstB.Headers.Get("X-Msh-Device-Name") {
+		t.Fatalf("distinct Kimi accounts shared X-Msh-Device-Name: %q", firstA.Headers.Get("X-Msh-Device-Name"))
+	}
+	if _, err := uuid.Parse(firstA.Headers.Get("X-Msh-Device-Id")); err != nil {
+		t.Fatalf("X-Msh-Device-Id %q is not a valid UUID: %v", firstA.Headers.Get("X-Msh-Device-Id"), err)
+	}
+	if hostname != "" && (firstA.Headers.Get("X-Msh-Device-Name") == hostname || firstB.Headers.Get("X-Msh-Device-Name") == hostname) {
+		t.Fatalf("Kimi device name leaked gateway hostname %q", hostname)
+	}
+	if firstA.Headers.Get("X-Msh-Os-Version") == runtime.GOOS || firstB.Headers.Get("X-Msh-Os-Version") == runtime.GOOS {
+		t.Fatalf("Kimi OS version leaked runtime.GOOS %q", runtime.GOOS)
 	}
 }
