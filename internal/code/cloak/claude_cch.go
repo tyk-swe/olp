@@ -173,51 +173,69 @@ func signClaudeBodyCCH(body []byte) ([]byte, error) {
 	return unsigned, nil
 }
 
-func stripBillingHeader(body []byte) []byte {
+// StripBillingHeader removes Anthropic billing header lines or blocks from the
+// top-level system field of a Messages request body, reporting whether the body
+// was modified.
+func StripBillingHeader(body []byte) ([]byte, bool) {
 	if len(body) == 0 || !bytes.Contains(body, []byte(billingHeaderPrefix)) {
-		return body
+		return body, false
 	}
 	var root map[string]json.RawMessage
 	if json.Unmarshal(body, &root) != nil {
-		return body
+		return body, false
 	}
 	sysRaw, ok := root["system"]
 	if !ok {
-		return body
+		return body, false
 	}
 	var sysStr string
 	if json.Unmarshal(sysRaw, &sysStr) == nil {
 		if !isBillingHeaderText(sysStr) {
-			return body
+			return body, false
 		}
 		cleaned := stripBillingLineFromText(sysStr)
 		if cleaned == "" {
 			delete(root, "system")
-		} else if encoded, err := marshalNoEscape(cleaned); err == nil {
+		} else {
+			encoded, err := marshalNoEscape(cleaned)
+			if err != nil {
+				return body, false
+			}
 			root["system"] = encoded
 		}
-		if out, err := marshalNoEscape(root); err == nil {
-			return out
+		out, err := marshalNoEscape(root)
+		if err != nil {
+			return body, false
 		}
-		return body
+		return out, true
 	}
 	var blocks []json.RawMessage
 	if json.Unmarshal(sysRaw, &blocks) != nil {
-		return body
+		return body, false
 	}
 	kept, changed := stripBillingBlocks(blocks)
 	if !changed {
-		return body
+		return body, false
 	}
 	if len(kept) == 0 {
 		delete(root, "system")
-	} else if encoded, err := marshalNoEscape(kept); err == nil {
+	} else {
+		encoded, err := marshalNoEscape(kept)
+		if err != nil {
+			return body, false
+		}
 		root["system"] = encoded
 	}
-	if out, err := marshalNoEscape(root); err == nil {
-		return out
+	out, err := marshalNoEscape(root)
+	if err != nil {
+		return body, false
 	}
-	return body
+	return out, true
+}
+
+func stripBillingHeader(body []byte) []byte {
+	out, _ := StripBillingHeader(body)
+	return out
 }
 
 func stripBillingBlocks(blocks []json.RawMessage) ([]json.RawMessage, bool) {
