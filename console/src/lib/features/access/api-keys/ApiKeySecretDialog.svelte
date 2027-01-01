@@ -19,6 +19,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
+  import MCPConnectPanel from '#lib/features/agents/MCPConnectPanel.svelte';
   import ConnectQuickstart from './ConnectQuickstart.svelte';
   import {
     sdkLabel,
@@ -57,6 +58,7 @@
   // test makes an in-flight result stale so it cannot overwrite the new tab.
   let testRun = 0;
   const canTest = $derived(!policy.paused_at && policy.scopes?.includes('inference') === true);
+  const hasTools = $derived(!policy.paused_at && policy.scopes?.includes('tools') === true);
   const routes = createQuery(() => ({ ...routeQueries.all(), enabled: canTest }));
   const groupLookup = $derived(!!policy.project_id && !!policy.allowed_route_groups?.length);
   const groups = createQuery(() => ({
@@ -148,30 +150,41 @@
       {#if 'overlap_expires_at' in secret && secret.overlap_expires_at}<p class="section-help">
           The previous secret remains valid until {formatDate(secret.overlap_expires_at)}.
         </p>{/if}
-      {#if example && activeOption}
-        <ConnectQuickstart
-          heading="Test with a vendor SDK"
-          route={example.route}
-          sdks={example.sdks}
-          secret={secret.secret}
-          {endpoint}
-          bind:target={chosenTarget}
-          showCopyButton={false}
-          onSelect={selectTarget}
-        />
-        {#if testMessage && testedExample === currentExample}
-          <Callout tone={testState === 'failed' ? 'danger' : 'success'}>
-            {testMessage}
-          </Callout>
-        {/if}
-      {:else if policy.paused_at}
+      {#if policy.paused_at}
         <p class="muted">Resume this key before sending gateway requests.</p>
-      {:else if !policy.scopes?.includes('inference')}
-        <p class="muted">This key needs the inference scope to run a connection test.</p>
-      {:else if loadingExample}
-        <p class="muted" role="status">Finding an SDK example…</p>
+      {:else if !canTest && !hasTools}
+        <p class="muted">This key needs the inference or tools scope to send gateway requests.</p>
       {:else}
-        <p class="muted">No compatible route is available for a connection test with this key.</p>
+        {#if canTest}
+          {#if example && activeOption}
+            <ConnectQuickstart
+              heading="Test with a vendor SDK"
+              route={example.route}
+              sdks={example.sdks}
+              secret={secret.secret}
+              {endpoint}
+              bind:target={chosenTarget}
+              showCopyButton={false}
+              onSelect={selectTarget}
+            />
+            {#if testMessage && testedExample === currentExample}
+              <Callout tone={testState === 'failed' ? 'danger' : 'success'}>
+                {testMessage}
+              </Callout>
+            {/if}
+          {:else if loadingExample}
+            <p class="muted" role="status">Finding an SDK example…</p>
+          {:else}
+            <p class="muted">No compatible route is available for a connection test with this key.</p>
+          {/if}
+        {/if}
+        {#if hasTools}
+          {#if policy.allowed_toolsets?.length}
+            <MCPConnectPanel secret={secret.secret} {endpoint} />
+          {:else}
+            <p class="muted">To connect MCP clients, add a toolset to this key's Allowed published toolsets.</p>
+          {/if}
+        {/if}
       {/if}
       {#if showSetupHandoff}
         <p class="section-help handoff-note">Once you have saved this key, return to Overview or open Playground.</p>

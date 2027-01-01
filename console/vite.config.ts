@@ -16,7 +16,8 @@ export default defineConfig({
         '/gemini/',
         '/v1beta/',
         '/bedrock/',
-        '/mcp/',
+        // A regex, so that `/mcp` and `/mcp?toolset_id=` match while the `/mcp-servers` page does not.
+        '^/mcp(?:[/?]|$)',
         '/a2a/',
         '/scim/'
       ].map((prefix) => [prefix, { target, changeOrigin: false, ws: prefix === '/code/' }])

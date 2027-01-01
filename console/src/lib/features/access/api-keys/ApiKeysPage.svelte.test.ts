@@ -1511,7 +1511,9 @@ describe('ApiKeyEditorPage onboarding handoffs', () => {
     noScopeDetails.open = true;
     noScopeDetails.dispatchEvent(new Event('toggle'));
     await eventually(() =>
-      expect(noScopeDetails.textContent).toContain('This key needs the inference scope to send gateway requests.')
+      expect(noScopeDetails.textContent).toContain(
+        'This key needs the inference or tools scope to send gateway requests.'
+      )
     );
     await noScopeView.unmount();
   });
