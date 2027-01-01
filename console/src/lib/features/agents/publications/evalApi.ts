@@ -145,6 +145,12 @@ export const cancelEvalRun = async (runId: string, requestId: string) =>
 
 const evalRoot = ['prompt-evals'] as const;
 
+export const EVAL_RUN_POLL_INTERVAL_MS = 3_000;
+
+export function isEvalRunActive(status: string | null | undefined): boolean {
+  return status === 'queued' || status === 'running';
+}
+
 export const evalKeys = {
   root: evalRoot,
   datasets: (projectId: string) => [...evalRoot, 'datasets', projectId] as const,
