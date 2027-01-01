@@ -280,6 +280,15 @@ func (h *Handler) dispatchResearch(ctx context.Context, w http.ResponseWriter, r
 	initialized = h.copyResearchResponse(w, r, response, forwarding)
 }
 
+func researchUserAgent(r *http.Request) string {
+	if r != nil && r.Header != nil {
+		if ua := strings.TrimSpace(r.Header.Get("User-Agent")); ua != "" && !strings.HasPrefix(strings.ToLower(ua), "go-http-client") {
+			return ua
+		}
+	}
+	return code.OpenCodeUserAgent
+}
+
 func buildResearchUpstreamRequest(ctx context.Context, r *http.Request, target string, body []byte, authHeaders http.Header, lastEvent, upstreamSession string) (*http.Request, error) {
 	request, err := http.NewRequestWithContext(ctx, r.Method, target, io.NopCloser(bytes.NewReader(body)))
 	if err != nil {
@@ -288,11 +297,7 @@ func buildResearchUpstreamRequest(ctx context.Context, r *http.Request, target s
 	request.GetBody, request.Close, request.ContentLength = nil, true, int64(len(body))
 	request.Header.Set("Accept", "application/json, text/event-stream")
 	request.Header.Set("Accept-Encoding", "identity")
-	if ua := strings.TrimSpace(r.Header.Get("User-Agent")); ua != "" && !strings.HasPrefix(strings.ToLower(ua), "go-http-client") {
-		request.Header.Set("User-Agent", ua)
-	} else {
-		request.Header.Set("User-Agent", code.OpenCodeUserAgent)
-	}
+	request.Header.Set("User-Agent", researchUserAgent(r))
 	if r.Method == http.MethodPost {
 		request.Header.Set("Content-Type", "application/json")
 	}

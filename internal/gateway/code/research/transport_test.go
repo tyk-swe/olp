@@ -320,3 +320,105 @@ func TestResearchAuthorityEndUserEnforcement(t *testing.T) {
 		}
 	})
 }
+
+func TestResearchUserAgentHeaders(t *testing.T) {
+	t.Parallel()
+
+	t.Run("researchUserAgent handles nil request and nil headers", func(t *testing.T) {
+		if got := researchUserAgent(nil); got != code.OpenCodeUserAgent {
+			t.Fatalf("researchUserAgent(nil) = %q, want %q", got, code.OpenCodeUserAgent)
+		}
+		if got := researchUserAgent(&http.Request{}); got != code.OpenCodeUserAgent {
+			t.Fatalf("researchUserAgent(&http.Request{}) = %q, want %q", got, code.OpenCodeUserAgent)
+		}
+	})
+
+	cases := []struct {
+		name        string
+		inboundUA   string
+		authHeaders http.Header
+		wantUA      string
+	}{
+		{
+			name:      "empty User-Agent falls back to OpenCodeUserAgent",
+			inboundUA: "",
+			wantUA:    code.OpenCodeUserAgent,
+		},
+		{
+			name:      "whitespace-only User-Agent falls back to OpenCodeUserAgent",
+			inboundUA: "   \t  ",
+			wantUA:    code.OpenCodeUserAgent,
+		},
+		{
+			name:      "Go-http-client/1.1 is scrubbed",
+			inboundUA: "Go-http-client/1.1",
+			wantUA:    code.OpenCodeUserAgent,
+		},
+		{
+			name:      "mixed-case go-http-client with whitespace is scrubbed",
+			inboundUA: "  gO-hTtP-cLiEnT/2.0 ",
+			wantUA:    code.OpenCodeUserAgent,
+		},
+		{
+			name:      "custom caller User-Agent is preserved and trimmed",
+			inboundUA: "  custom-mcp-client/1.2.3  ",
+			wantUA:    "custom-mcp-client/1.2.3",
+		},
+		{
+			name:        "auth headers User-Agent overrides inbound User-Agent",
+			inboundUA:   "custom-mcp-client/1.2.3",
+			authHeaders: http.Header{"User-Agent": {"provider-override/9.9"}, "Authorization": {"Bearer tok"}},
+			wantUA:      "provider-override/9.9",
+		},
+		{
+			name:        "auth headers User-Agent overrides scrubbed default",
+			inboundUA:   "Go-http-client/1.1",
+			authHeaders: http.Header{"User-Agent": {"provider-override/9.9"}},
+			wantUA:      "provider-override/9.9",
+		},
+	}
+
+	const target = "https://research.example.invalid/mcp"
+	body := []byte(`{"jsonrpc":"2.0","id":1,"result":{}}`)
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			inbound := httptest.NewRequest(http.MethodPost, "/", nil)
+			if tc.inboundUA != "" {
+				inbound.Header.Set("User-Agent", tc.inboundUA)
+			}
+			inbound.Header.Set("Mcp-Protocol-Version", "2025-03-26")
+
+			upstreamReq, err := buildResearchUpstreamRequest(t.Context(), inbound, target, body, tc.authHeaders, "", "upstream-sess")
+			if err != nil {
+				t.Fatalf("buildResearchUpstreamRequest failed: %v", err)
+			}
+			if got := upstreamReq.Header.Get("User-Agent"); got != tc.wantUA {
+				t.Fatalf("upstream User-Agent = %q, want %q", got, tc.wantUA)
+			}
+
+			pingReq, err := buildResearchPingRequest(t.Context(), inbound, target, body, tc.authHeaders, "upstream-sess")
+			if err != nil {
+				t.Fatalf("buildResearchPingRequest failed: %v", err)
+			}
+			if got := pingReq.Header.Get("User-Agent"); got != tc.wantUA {
+				t.Fatalf("ping User-Agent = %q, want %q", got, tc.wantUA)
+			}
+			if got := pingReq.Header.Get("Content-Type"); got != "application/json" {
+				t.Fatalf("ping Content-Type = %q, want application/json", got)
+			}
+			if got := pingReq.Header.Get("Accept"); got != "application/json, text/event-stream" {
+				t.Fatalf("ping Accept = %q, want application/json, text/event-stream", got)
+			}
+			if got := pingReq.Header.Get("Accept-Encoding"); got != "identity" {
+				t.Fatalf("ping Accept-Encoding = %q, want identity", got)
+			}
+			if got := pingReq.Header.Get("Mcp-Session-Id"); got != "upstream-sess" {
+				t.Fatalf("ping Mcp-Session-Id = %q, want upstream-sess", got)
+			}
+			if got := pingReq.Header.Get("Mcp-Protocol-Version"); got != "2025-03-26" {
+				t.Fatalf("ping Mcp-Protocol-Version = %q, want 2025-03-26", got)
+			}
+		})
+	}
+}
