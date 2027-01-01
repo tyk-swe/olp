@@ -180,7 +180,7 @@ func (f *Forwarder) forwardCode(w http.ResponseWriter, req codeRequest, recovery
 		return
 	}
 	needsTransform := attempt.model != attempt.publicModel || cloaked.Uncloaker != nil || payload.translated
-	disableCompression := !needsTransform || attempt.adapter == code.AdapterCodex || attempt.cloakProfile == cloak.ProfileNone
+	disableCompression := !needsTransform || attempt.adapter == code.AdapterCodex || attempt.adapter == code.AdapterClaude || attempt.cloakProfile == cloak.ProfileNone
 	fp := fingerprintConfig(attempt.adapter, attempt.cloakProfile, cloaked.HeaderOrder, disableCompression)
 	client, pooled, err := f.codePooledClient(ctx, req.release, attempt, fp)
 	if err != nil {
@@ -380,7 +380,7 @@ func buildCodeHTTPRequest(ctx context.Context, r *http.Request, attempt *codeAtt
 	}
 	plain := attempt.cloakProfile == "" || attempt.cloakProfile == cloak.ProfileNone
 	rewritten := cloaked.ContentEncoded == "" && (attempt.model != attempt.publicModel || !plain || payload.stripped)
-	preserveAcceptEncoding := plain || attempt.adapter == code.AdapterCodex && strings.TrimSpace(cloaked.Headers.Get("Accept-Encoding")) != ""
+	preserveAcceptEncoding := plain || (attempt.adapter == code.AdapterCodex || attempt.adapter == code.AdapterClaude) && strings.TrimSpace(cloaked.Headers.Get("Accept-Encoding")) != ""
 	request, err := newCodeHTTPRequest(ctx, target, cloaked.Body, cloaked.Headers, rewritten, needsTransform, preserveAcceptEncoding)
 	if err != nil {
 		return nil, err
