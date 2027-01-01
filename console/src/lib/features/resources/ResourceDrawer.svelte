@@ -19,7 +19,6 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { routeQueries, selectActiveRoutes } from '#lib/domain/routes/api.js';
   import { guardUnsavedChanges, confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
-  import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { parseJsonObject } from '#lib/editing/json.js';
   import { formatDate, stateTitle } from '#lib/format.js';
@@ -31,8 +30,9 @@
   import ResourceCredential from './ResourceCredential.svelte';
   import ResourceResponseSummary from './ResourceResponseSummary.svelte';
   import RetainedResourceControls from './RetainedResourceControls.svelte';
+  import { defaultAgentDefinition, useAgentResourceExecutor } from './agentExecution.svelte.js';
   import { resourceKeys, type ProviderResource } from './api';
-  import { agentSubmissionFingerprint, prepareAgentRequest, runAgentRequest, type AgentAction } from './lifecycle';
+  import type { AgentAction } from './lifecycle';
   import { useNativeResourceExecutor } from './nativeExecution.svelte.js';
   import {
     listNativeEndpoints,
@@ -58,8 +58,6 @@
     onClose: () => void;
   } = $props();
 
-  const defaultAgentDefinition = '{\n  "description": "My agent",\n  "system_instruction": "Give concise answers."\n}';
-
   let mode = $state<ResourceDrawerMode>(untrack(() => initialMode));
   let drawerEl = $state<HTMLElement>();
   let changed = $state(false);
@@ -69,9 +67,8 @@
       changed = true;
   }
   let settlementBusy = $state(false);
-  let controller: AbortController | undefined;
 
-  const agentMutation = useMutation<'definition'>();
+  const agentExecutor = useAgentResourceExecutor();
   const nativeExecutor = useNativeResourceExecutor();
 
   // Create mode state
@@ -97,8 +94,7 @@
   let resultNotice = $state('');
 
   function abortActive() {
-    controller?.abort();
-    controller = undefined;
+    agentExecutor.abort();
     nativeExecutor.abort();
   }
 
@@ -106,7 +102,7 @@
     resultText = '';
     resultNotice = '';
     nativeExecutor.clearDownload();
-    agentMutation.dismiss();
+    agentExecutor.dismiss();
     nativeExecutor.dismiss();
   }
 
@@ -162,7 +158,7 @@
 
   const capabilities = $derived(nativeEndpointCapabilities(activeNativeEndpoint, upload));
 
-  const busy = $derived(agentMutation.busy || nativeExecutor.busy || settlementBusy);
+  const busy = $derived(agentExecutor.busy || nativeExecutor.busy || settlementBusy);
   guardUnsavedChanges(() => busy || changed);
   const apiKeyMissing = $derived(!sessionKey.value.trim());
 
@@ -255,53 +251,29 @@
     if (busy || stale) return;
     const targetRoute = isCreate ? route : (resource?.route ?? '');
     const targetId = isCreate ? '' : (resource?.id ?? '');
-    const fingerprint = action === 'create' ? agentSubmissionFingerprint(targetRoute, agentDefinition) : null;
-    if (fingerprint && !agentMutation.check(fingerprint)) return focusFormError(drawerEl);
-    const prepared = prepareAgentRequest({
-      action,
-      apiKey: sessionKey.value,
-      route: targetRoute,
-      id: targetId,
-      body: agentDefinition
-    });
-    if (!agentMutation.check(prepared)) return;
-
-    const owner = new AbortController();
-    controller = owner;
-    resultText = '';
-    resultNotice = '';
-    nativeExecutor.clearDownload();
-
-    const accept = (response: Awaited<ReturnType<typeof runAgentRequest>>) => {
-      changed = false;
-      resultText = response.text;
-      resultNotice = response.text ? '' : action === 'delete' ? 'Resource deleted.' : 'Operation completed.';
-      if (action === 'create') {
-        notify('Managed agent created.');
-        onChanged();
-      } else if (action === 'delete') {
-        notify('Managed agent deleted.');
-        onChanged();
+    await agentExecutor.execute(
+      { action, apiKey: sessionKey.value, route: targetRoute, id: targetId, body: agentDefinition },
+      {
+        onInvalidField: () => focusFormError(drawerEl),
+        onStart: () => {
+          resultText = '';
+          resultNotice = '';
+          nativeExecutor.clearDownload();
+        },
+        onResponse: (response) => {
+          changed = false;
+          resultText = response.text;
+          resultNotice = response.text ? '' : action === 'delete' ? 'Resource deleted.' : 'Operation completed.';
+          if (action === 'create') {
+            notify('Managed agent created.');
+            onChanged();
+          } else if (action === 'delete') {
+            notify('Managed agent deleted.');
+            onChanged();
+          }
+        }
       }
-    };
-    const feedback = {
-      key: action,
-      failure: (cause: unknown) => {
-        if (owner.signal.aborted) return '';
-        return errorMessage(cause, 'The resource request could not be completed.');
-      }
-    };
-    if (fingerprint) {
-      await agentMutation.submit(
-        [fingerprint.value, sessionKey.value.trim()],
-        (_intent, submissionKey) => runAgentRequest(prepared.value, { submissionKey, signal: owner.signal }),
-        accept,
-        feedback
-      );
-    } else {
-      await agentMutation.run(() => runAgentRequest(prepared.value, { signal: owner.signal }), accept, feedback);
-    }
-    if (controller === owner) controller = undefined;
+    );
   }
 
   async function executeNative(selected: NativeEndpoint, requestedId: string, requestedRoute: string) {
@@ -405,7 +377,7 @@
         ? `${stateTitle(resource.kind)} · ${resource.route}`
         : undefined
   );
-  const errorBanner = $derived(agentMutation.error || nativeExecutor.error);
+  const errorBanner = $derived(agentExecutor.error || nativeExecutor.error);
   const showSessionCredential = $derived(mode !== 'settlement');
 </script>
 
@@ -464,7 +436,7 @@
           <div class="form-actions">
             <Button
               variant="primary"
-              busy={agentMutation.key === 'get' || nativeExecutor.key === 'get'}
+              busy={agentExecutor.key === 'get' || nativeExecutor.key === 'get'}
               disabled={busy || apiKeyMissing}
               onclick={handleInspect}
             >
@@ -574,7 +546,7 @@
           <div class="form-actions">
             <Button
               variant="danger"
-              busy={agentMutation.key === 'delete' || nativeExecutor.key === 'delete'}
+              busy={agentExecutor.key === 'delete' || nativeExecutor.key === 'delete'}
               disabled={busy || apiKeyMissing}
               onclick={handleDelete}
             >
@@ -644,11 +616,11 @@
               />
             {/if}
 
-            <Advanced label="Edit as JSON" open={Boolean(agentMutation.fieldErrors.definition)} defer={false}>
+            <Advanced label="Edit as JSON" open={Boolean(agentExecutor.fieldErrors.definition)} defer={false}>
               <JsonField
                 label="Agent definition (JSON)"
                 rootType="object"
-                error={agentMutation.fieldErrors.definition}
+                error={agentExecutor.fieldErrors.definition}
                 template={defaultAgentDefinition}
                 rows={6}
                 bind:value={agentDefinition}
@@ -723,7 +695,7 @@
           <Button
             variant="primary"
             type="submit"
-            busy={agentMutation.key === 'create' || nativeExecutor.key === 'create'}
+            busy={agentExecutor.key === 'create' || nativeExecutor.key === 'create'}
             disabled={busy ||
               apiKeyMissing ||
               (createFamily === 'agent_resource'
