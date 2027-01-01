@@ -167,9 +167,65 @@ func TestValidateAnthropicValueParity(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:   "temperature lower bound for generation",
+			family: wire.Anthropic,
+			body:   `{"model":"claude-route","max_tokens":10,"temperature":0,"messages":[{"role":"user","content":"hi"}]}`,
+		},
+		{
+			name:   "temperature upper bound for generation",
+			family: wire.Anthropic,
+			body:   `{"model":"claude-route","max_tokens":10,"temperature":1.0,"messages":[{"role":"user","content":"hi"}]}`,
+		},
+		{
+			name:    "negative temperature for generation",
+			family:  wire.Anthropic,
+			body:    `{"model":"claude-route","max_tokens":10,"temperature":-0.1,"messages":[{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "temperature above 1 for generation",
+			family:  wire.Anthropic,
+			body:    `{"model":"claude-route","max_tokens":10,"temperature":1.1,"messages":[{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "temperature 2.0 rejected for generation",
+			family:  wire.Anthropic,
+			body:    `{"model":"claude-route","max_tokens":10,"temperature":2.0,"messages":[{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
 			name:    "out of range temperature",
 			family:  wire.Anthropic,
 			body:    `{"model":"claude-route","max_tokens":10,"temperature":2.5,"messages":[{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
+			name:   "temperature lower bound for count tokens",
+			family: wire.AnthropicCount,
+			body:   `{"model":"claude-route","temperature":0,"messages":[{"role":"user","content":"hi"}]}`,
+		},
+		{
+			name:   "temperature upper bound for count tokens",
+			family: wire.AnthropicCount,
+			body:   `{"model":"claude-route","temperature":1.0,"messages":[{"role":"user","content":"hi"}]}`,
+		},
+		{
+			name:    "negative temperature for count tokens",
+			family:  wire.AnthropicCount,
+			body:    `{"model":"claude-route","temperature":-0.1,"messages":[{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "temperature above 1 for count tokens",
+			family:  wire.AnthropicCount,
+			body:    `{"model":"claude-route","temperature":1.1,"messages":[{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "temperature 2.0 rejected for count tokens",
+			family:  wire.AnthropicCount,
+			body:    `{"model":"claude-route","temperature":2.0,"messages":[{"role":"user","content":"hi"}]}`,
 			wantErr: true,
 		},
 		{

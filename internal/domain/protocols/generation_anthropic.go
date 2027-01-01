@@ -3,6 +3,9 @@ package protocols
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"strconv"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
@@ -258,6 +261,12 @@ func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object,
 	if !count {
 		for _, pair := range anthropicParams {
 			if v := c.Parameters[pair.canonical]; present(v) {
+				if pair.canonical == "temperature" {
+					n, err := strconv.ParseFloat(strings.TrimSpace(string(v)), 64)
+					if err != nil || math.IsNaN(n) || n < 0 || n > 1 {
+						return nil, unsupported("temperature")
+					}
+				}
 				if pair.canonical == "stop" && str(v) != "" {
 					v = raw([1]string{str(v)})
 				}
