@@ -188,7 +188,7 @@ func validateAnthropicControlsValue(root oif.Value) error {
 		name     string
 		min, max float64
 	}{
-		{"temperature", 0, 2},
+		{"temperature", 0, 1},
 		{"top_p", 0, 1},
 	} {
 		if v := member(root, spec.name); wire.Present(v) {

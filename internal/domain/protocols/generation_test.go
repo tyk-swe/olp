@@ -2494,3 +2494,122 @@ func TestGeminiEmptyPartsAndContentValidation(t *testing.T) {
 		requireMediaPart(t, rawTools, `[{"functionDeclarations":[{"name":"lookup","description":"Look up a city","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}]}]`)
 	})
 }
+
+func TestAnthropicTemperatureBoundsOnTranslation(t *testing.T) {
+	t.Parallel()
+	sources := []struct {
+		name   string
+		family wire.Format
+		body   func(temp string) string
+		model  string
+	}{
+		{
+			name:   "openai chat",
+			family: wire.Chat,
+			body: func(temp string) string {
+				return fmt.Sprintf(`{"model":"route","max_tokens":32,"temperature":%s,"messages":[{"role":"user","content":"hi"}]}`, temp)
+			},
+		},
+		{
+			name:   "openai responses",
+			family: wire.Responses,
+			body: func(temp string) string {
+				return fmt.Sprintf(`{"model":"route","max_output_tokens":32,"temperature":%s,"input":"hi"}`, temp)
+			},
+		},
+		{
+			name:   "gemini",
+			family: wire.Gemini,
+			model:  "route",
+			body: func(temp string) string {
+				return fmt.Sprintf(`{"generationConfig":{"maxOutputTokens":32,"temperature":%s},"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, temp)
+			},
+		},
+	}
+
+	for _, src := range sources {
+		for _, tc := range []struct {
+			temp    string
+			wantErr bool
+		}{
+			{temp: "0", wantErr: false},
+			{temp: "0.0", wantErr: false},
+			{temp: "0.5", wantErr: false},
+			{temp: "1", wantErr: false},
+			{temp: "1.0", wantErr: false},
+			{temp: "-0.1", wantErr: true},
+			{temp: "1.1", wantErr: true},
+			{temp: "2.0", wantErr: true},
+		} {
+			if src.family == wire.Gemini && tc.temp == "-0.1" {
+				// Gemini ingress rejects negative temperature before translation.
+				continue
+			}
+			t.Run(src.name+"/temperature="+tc.temp, func(t *testing.T) {
+				t.Parallel()
+				req, err := Parse(src.family, []byte(src.body(tc.temp)), src.model)
+				if err != nil {
+					t.Fatalf("Parse failed: %v", err)
+				}
+				target, _, err := EncodeTarget(req, wire.Anthropic, "anthropic", "anthropic", "claude-sonnet-4-5", nil)
+				if tc.wantErr {
+					var refusal *wire.RequestError
+					if !errors.As(err, &refusal) || refusal.Code != "unsupported_parameter" || refusal.Param != "temperature" {
+						t.Fatalf("want unsupported_parameter for temperature, got %#v", err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("unexpected EncodeTarget error: %v", err)
+				}
+				doc, err := oif.ParseJSON(target, oif.Limits{})
+				if err != nil {
+					t.Fatalf("oif.ParseJSON failed: %v", err)
+				}
+				got, ok := doc.Lookup("/temperature")
+				if !ok || got.Raw() != tc.temp {
+					t.Fatalf("want temperature %s in %s, got %q (ok=%v)", tc.temp, target, got.Raw(), ok)
+				}
+			})
+		}
+	}
+
+	t.Run("encodeAnthropicGeneration trims whitespace and rejects non-numeric temperature", func(t *testing.T) {
+		t.Parallel()
+		baseMsg := []Message{{Role: "user", Parts: []Part{{Kind: "text", Text: "hi"}}}}
+
+		encoded, err := encodeAnthropicGeneration(&Generation{
+			Messages:   baseMsg,
+			Parameters: Object{"temperature": json.RawMessage("  1.0 \n")},
+		}, "claude-sonnet-4-5", false)
+		if err != nil {
+			t.Fatalf("unexpected error for whitespace-padded temperature: %v", err)
+		}
+		if got := strings.TrimSpace(string(encoded["temperature"])); got != "1.0" {
+			t.Fatalf("want temperature 1.0, got %q", got)
+		}
+
+		for _, rawTemp := range []string{`"0.5"`, `NaN`, `-0.01`, `1.01`} {
+			_, err := encodeAnthropicGeneration(&Generation{
+				Messages:   baseMsg,
+				Parameters: Object{"temperature": json.RawMessage(rawTemp)},
+			}, "claude-sonnet-4-5", false)
+			var refusal *wire.RequestError
+			if !errors.As(err, &refusal) || refusal.Code != "unsupported_parameter" || refusal.Param != "temperature" {
+				t.Fatalf("rawTemp=%s: want unsupported_parameter for temperature, got %#v", rawTemp, err)
+			}
+		}
+
+		// Token counting skips anthropicParams and does not send temperature.
+		countEncoded, err := encodeAnthropicGeneration(&Generation{
+			Messages:   baseMsg,
+			Parameters: Object{"temperature": json.RawMessage("2.0")},
+		}, "claude-sonnet-4-5", true)
+		if err != nil {
+			t.Fatalf("unexpected error for count=true: %v", err)
+		}
+		if _, exists := countEncoded["temperature"]; exists {
+			t.Fatalf("count=true should not include temperature: %v", countEncoded)
+		}
+	})
+}
