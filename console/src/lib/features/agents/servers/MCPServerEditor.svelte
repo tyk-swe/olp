@@ -30,6 +30,7 @@
     serverFields,
     transportLabels,
     validateServer,
+    type ServerDraft,
     type ServerField
   } from './serverDraft.js';
   const MAX_OPENAPI_TOOLS = 128;
@@ -39,18 +40,21 @@
   ] as const;
   let {
     current,
+    initialDraft,
     projects,
     onsaved,
     reload
   }: {
     current: MCPServer | null;
+    initialDraft?: ServerDraft;
     projects: { id: string; name: string }[];
     reload?: () => void;
     onsaved: (server: MCPServer) => Promise<void>;
   } = $props();
   const initial = untrack(() => current);
+  const initialTemplate = untrack(() => initialDraft);
   let baseline = $state.raw(initial);
-  let draft = $state(serverDraft(initial));
+  let draft = $state(initialTemplate && !initial ? $state.snapshot(initialTemplate) : serverDraft(initial));
   const access = useRole();
   const client = useQueryClient();
   const action = useMutation<ServerField>(() => client.invalidateQueries({ queryKey: agentKeys.servers() }));
@@ -354,7 +358,12 @@
     <ConflictNotice notice="newer" onReload={reload} disabled={isBusy()} />
   {/if}
   <FormErrorSummary message={action.error} />
-  <FormActions sticky submit="Save and certify" busy={action.busy} disabled={fetchingSpec} />
+  <FormActions
+    sticky
+    submit={current || draft.transport === 'openapi' ? 'Save and certify' : 'Register server'}
+    busy={action.busy}
+    disabled={fetchingSpec}
+  />
 </form>
 
 <style>

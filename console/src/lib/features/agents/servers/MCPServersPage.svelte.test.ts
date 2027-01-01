@@ -1213,3 +1213,164 @@ it('renders a Connect tab on MCPServerDetailPage with matching published toolset
   setFieldValue(select, '');
   expect(target.querySelector('.gateway-url-row code')?.textContent).toMatch(/\/mcp$/);
 });
+
+const sampleCatalog = {
+  version: '1',
+  items: [
+    {
+      slug: 'github',
+      display_name: 'GitHub',
+      description: 'Repositories, pull requests, issues, and code search.',
+      category: 'Developer tools',
+      transport: 'streamable_http',
+      endpoint: 'https://api.githubcopilot.com/mcp/',
+      auth_mode: 'oauth',
+      oauth: {
+        authorization_endpoint: 'https://github.com/login/oauth/authorize',
+        token_endpoint: 'https://github.com/login/oauth/access_token',
+        device_authorization_endpoint: 'https://github.com/login/device/code',
+        audience: 'https://api.githubcopilot.com/mcp/',
+        default_scopes: ['repo', 'read:user']
+      },
+      documentation_url: 'https://github.com/github/github-mcp-server'
+    },
+    {
+      slug: 'stripe',
+      display_name: 'Stripe',
+      description: 'Payments, subscriptions, invoices, and customer records.',
+      category: 'Payments',
+      transport: 'streamable_http',
+      endpoint: 'https://mcp.stripe.com',
+      auth_mode: 'bearer',
+      documentation_url: 'https://docs.stripe.com/mcp'
+    }
+  ]
+};
+
+it('browses the embedded catalog, filters by category and search, and pre-fills MCPServerEditor with dirty tracking', async () => {
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/mcp-servers': () => ({ items: [] }),
+      'GET /api/v1/mcp-servers/catalog': () => sampleCatalog
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(MCPServersPage, {}, { attach: true });
+  await eventually(() => expect(findButton(target, 'Browse catalog')?.disabled).toBe(false));
+  expect(findButton(target, 'Import mcp.json')?.disabled).toBe(false);
+
+  findButton(target, 'Browse catalog')!.click();
+  flushSync();
+
+  await eventually(() => expect(target.textContent).toContain('GitHub'));
+  expect(target.textContent).toContain('Stripe');
+
+  // Filter by category
+  findButton(target, 'Payments')!.click();
+  flushSync();
+  expect(target.textContent).toContain('Stripe');
+  expect(target.textContent).not.toContain('Repositories, pull requests');
+
+  // Reset category and search
+  findButton(target, 'All')!.click();
+  flushSync();
+  setFieldValue(findControl(target, 'Search servers by name or category'), 'git');
+  expect(target.textContent).toContain('GitHub');
+  expect(target.textContent).not.toContain('Payments, subscriptions');
+
+  // Select GitHub template -> opens MCPServerEditor pre-filled with OAuth metadata
+  findButton(target, 'Use template GitHub')!.click();
+  flushSync();
+
+  await eventually(() => expect(findControl(target, 'Name').value).toBe('GitHub'));
+  expect(findControl(target, 'Transport', HTMLSelectElement).value).toBe('streamable_http');
+  expect(findControl(target, 'Endpoint').value).toBe('https://api.githubcopilot.com/mcp/');
+  expect(findControl(target, 'Require individual grants').checked).toBe(true);
+  expect(findControl(target, 'Authorization endpoint').value).toBe('https://github.com/login/oauth/authorize');
+  expect(findControl(target, 'Token endpoint').value).toBe('https://github.com/login/oauth/access_token');
+  expect(findControl(target, 'Scopes separated by spaces').value).toBe('repo read:user');
+
+  // Closing the pre-filled editor prompts to discard unsaved changes (isDirty() === true)
+  const closeButton = target.querySelector<HTMLButtonElement>('dialog button[aria-label="Close"]')!;
+  closeButton.click();
+  flushSync();
+  expect(target.textContent).toContain('Discard unsaved changes?');
+});
+
+it('imports remote mcp.json entries, flags stdio servers, reports partial failures, and refreshes server list', async () => {
+  let listCalls = 0;
+  const createdPayloads: Record<string, unknown>[] = [];
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/mcp-servers': () => {
+        listCalls += 1;
+        return { items: [] };
+      },
+      'POST /api/v1/mcp-servers': async (request) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        createdPayloads.push(body);
+        if (body.name === 'broken-remote') {
+          return problem(409, 'A server with that name already exists.');
+        }
+        return mcpServer({ id: `srv-${createdPayloads.length}`, name: String(body.name) });
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(MCPServersPage, {}, { attach: true });
+  await eventually(() => expect(findButton(target, 'Import mcp.json')?.disabled).toBe(false));
+  const initialListCalls = listCalls;
+
+  findButton(target, 'Import mcp.json')!.click();
+  flushSync();
+
+  setFieldValue(findControl(target, 'Project', HTMLSelectElement), 'project');
+  setFieldValue(
+    findControl(target, 'mcp.json contents', HTMLTextAreaElement),
+    JSON.stringify({
+      mcpServers: {
+        'github-remote': {
+          url: 'https://api.githubcopilot.com/mcp/',
+          headers: { Authorization: 'Bearer super-secret-token' }
+        },
+        'broken-remote': { url: 'https://broken.example.test/mcp' },
+        'local-db': { command: 'npx', args: ['-y', '@modelcontextprotocol/server-postgres'] }
+      }
+    })
+  );
+
+  await eventually(() => expect(target.textContent).toContain('Remote HTTP servers (2)'));
+  expect(target.textContent).toContain('Local stdio servers skipped (1)');
+  expect(target.textContent).toContain('SHA256');
+  expect(target.textContent).toContain('Authorization header token was stripped for security');
+  expect(target.textContent).not.toContain('super-secret-token');
+  expect(findControl(target, 'mcp.json contents', HTMLTextAreaElement).value).toBe('');
+
+  findButton(target, 'Import 2 servers')!.click();
+  flushSync();
+
+  await eventually(() => expect(target.textContent).toContain('Partial import completed'));
+  expect(target.textContent).toContain('A server with that name already exists.');
+  expect(createdPayloads).toHaveLength(2);
+  expect(createdPayloads[0]).toMatchObject({
+    name: 'github-remote',
+    project_id: 'project',
+    transport: 'streamable_http',
+    endpoint: 'https://api.githubcopilot.com/mcp/'
+  });
+  expect(createdPayloads[0]).not.toHaveProperty('credential');
+  await eventually(() => expect(listCalls).toBeGreaterThan(initialListCalls));
+});
+
+it('hides Browse catalog and Import mcp.json actions for read-only roles', async () => {
+  serve(routes({ ...managerMembership, 'GET /api/v1/mcp-servers': () => ({ items: [] }) }), ['read']);
+  const { target } = mountWithState(MCPServersPage);
+  await eventually(() => expect(target.textContent).toContain('No MCP servers yet'));
+  expect(findButton(target, 'Browse catalog')).toBeUndefined();
+  expect(findButton(target, 'Import mcp.json')).toBeUndefined();
+  expect(findButton(target, 'New server')).toBeUndefined();
+});

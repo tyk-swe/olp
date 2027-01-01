@@ -1,0 +1,105 @@
+{
+  "version": "1",
+  "items": [
+    {
+      "slug": "github",
+      "display_name": "GitHub",
+      "description": "Repositories, pull requests, issues, and code search.",
+      "category": "Developer tools",
+      "transport": "streamable_http",
+      "endpoint": "https://api.githubcopilot.com/mcp/",
+      "auth_mode": "bearer",
+      "documentation_url": "https://github.com/github/github-mcp-server"
+    },
+    {
+      "slug": "linear",
+      "display_name": "Linear",
+      "description": "Issue tracking, cycles, roadmaps, and team workflows.",
+      "category": "Issue tracking",
+      "transport": "streamable_http",
+      "endpoint": "https://mcp.linear.app/mcp",
+      "auth_mode": "oauth",
+      "oauth": {
+        "authorization_endpoint": "https://mcp.linear.app/authorize",
+        "token_endpoint": "https://mcp.linear.app/token",
+        "audience": "https://mcp.linear.app/mcp",
+        "default_scopes": ["read", "write"]
+      },
+      "documentation_url": "https://linear.app/docs/mcp"
+    },
+    {
+      "slug": "sentry",
+      "display_name": "Sentry",
+      "description": "Error monitoring, stack traces, and release diagnostics.",
+      "category": "Developer tools",
+      "transport": "streamable_http",
+      "endpoint": "https://mcp.sentry.dev/mcp",
+      "auth_mode": "oauth",
+      "oauth": {
+        "authorization_endpoint": "https://mcp.sentry.dev/oauth/authorize",
+        "token_endpoint": "https://mcp.sentry.dev/oauth/token",
+        "audience": "https://mcp.sentry.dev/mcp",
+        "default_scopes": ["org:read", "project:write", "team:write", "event:write"]
+      },
+      "documentation_url": "https://docs.sentry.io/product/sentry-mcp/"
+    },
+    {
+      "slug": "notion",
+      "display_name": "Notion",
+      "description": "Workspace pages, databases, and internal documentation.",
+      "category": "Knowledge",
+      "transport": "streamable_http",
+      "endpoint": "https://mcp.notion.com/mcp",
+      "auth_mode": "oauth",
+      "oauth": {
+        "authorization_endpoint": "https://mcp.notion.com/authorize",
+        "token_endpoint": "https://mcp.notion.com/token",
+        "audience": "https://mcp.notion.com/mcp",
+        "default_scopes": ["default"]
+      },
+      "documentation_url": "https://developers.notion.com/docs/mcp"
+    },
+    {
+      "slug": "stripe",
+      "display_name": "Stripe",
+      "description": "Payments, subscriptions, invoices, and customer records.",
+      "category": "Payments",
+      "transport": "streamable_http",
+      "endpoint": "https://mcp.stripe.com",
+      "auth_mode": "bearer",
+      "documentation_url": "https://docs.stripe.com/mcp"
+    },
+    {
+      "slug": "atlassian",
+      "display_name": "Atlassian",
+      "description": "Jira issues, Confluence pages, and project tracking.",
+      "category": "Issue tracking",
+      "transport": "streamable_http",
+      "endpoint": "https://mcp.atlassian.com/v1/mcp",
+      "auth_mode": "oauth",
+      "oauth": {
+        "authorization_endpoint": "https://mcp.atlassian.com/v1/authorize",
+        "token_endpoint": "https://mcp.atlassian.com/v1/token",
+        "audience": "https://mcp.atlassian.com/v1/mcp",
+        "default_scopes": ["read:jira-work", "read:confluence-content.all"]
+      },
+      "documentation_url": "https://support.atlassian.com/rovo/docs/getting-started-with-the-atlassian-remote-mcp-server/"
+    },
+    {
+      "slug": "cloudflare",
+      "display_name": "Cloudflare",
+      "description": "Workers, KV namespaces, DNS records, and observability.",
+      "category": "Developer tools",
+      "transport": "streamable_http",
+      "endpoint": "https://mcp.cloudflare.com/mcp",
+      "auth_mode": "oauth",
+      "oauth": {
+        "authorization_endpoint": "https://mcp.cloudflare.com/authorize",
+        "token_endpoint": "https://mcp.cloudflare.com/token",
+        "audience": "https://mcp.cloudflare.com/mcp",
+        "default_scopes": ["user:read", "account:read"]
+      },
+      "documentation_url": "https://developers.cloudflare.com/agents/model-context-protocol/"
+    }
+  ]
+}

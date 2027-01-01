@@ -12,9 +12,13 @@ export type MCPCertifiedTool = MCPServer['catalog']['tools'][number];
 export type MCPOpenAPIOperation = components['schemas']['MCPOpenAPIOperation'];
 export type PreviewOpenAPISpecRequest = components['schemas']['PreviewOpenAPISpecRequest'];
 export type PreviewOpenAPISpecResponse = components['schemas']['PreviewOpenAPISpecResponse'];
+export type MCPServerCatalogEntry = components['schemas']['MCPServerCatalogEntry'];
+export type MCPServerCatalogResponse = components['schemas']['MCPServerCatalogResponse'];
 
 export const listServers = (signal?: AbortSignal) =>
   collectAll((query) => apiClient.GET('/api/v1/mcp-servers', { params: { query }, signal }));
+export const listServerCatalog = async (signal?: AbortSignal) =>
+  unwrap(await apiClient.GET('/api/v1/mcp-servers/catalog', { signal }));
 export const getServer = async (id: string, signal?: AbortSignal) =>
   unwrap(await apiClient.GET('/api/v1/mcp-servers/{server_id}', { params: { path: { server_id: id } }, signal }));
 export async function saveServer(current: MCPServer, input: MCPServerUpdate, requestId: string) {

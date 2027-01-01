@@ -117,6 +117,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerExecutables(mux)
 	a := s.access
 	a.Route(mux, "GET /api/v1/mcp-servers", s.list)
+	a.Route(mux, "GET /api/v1/mcp-servers/catalog", s.listCatalog)
 	a.Route(mux, "POST /api/v1/mcp-servers", s.create, access.MaxBody(8<<20), access.Deadline(20*time.Second))
 	a.Route(mux, "POST /api/v1/mcp-servers/openapi-preview", s.previewOpenAPISpec, access.MaxBody(8<<20), access.Deadline(20*time.Second))
 	a.Route(mux, "GET /api/v1/mcp-servers/{server_id}", s.get)
