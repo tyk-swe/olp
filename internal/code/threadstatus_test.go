@@ -42,4 +42,8 @@ func TestThreadStatusAggregatesTreeAccounts(t *testing.T) {
 	if got := code.AssessThreadStatus(threadStatusTime(10, 2), true, []code.ThreadAccountEvidence{healthy}); got.Status != code.ThreadUnavailable || got.RetryAt != nil {
 		t.Fatalf("retired status = %+v, want unavailable without a retry time", got)
 	}
+	deactivated := code.ThreadAccountEvidence{Eligible: true, Health: "deactivated", HealthObservedAt: &healthyAt}
+	if got := code.AssessThreadStatus(threadStatusTime(10, 2), false, []code.ThreadAccountEvidence{deactivated}); got.Status != code.ThreadUnavailable || got.RetryAt != nil {
+		t.Fatalf("deactivated status = %+v, want unavailable without a retry time", got)
+	}
 }

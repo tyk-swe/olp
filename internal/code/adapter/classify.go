@@ -56,13 +56,7 @@ func classifyCodex(endpoint Endpoint, status int, body []byte, headers http.Head
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		if hasDoc && isCodexAccountDeactivated(errType, errCode, message) {
-			return Classification{
-				Class:                codemode.CooldownEntitlement,
-				Scope:                ScopeCredential,
-				Envelope:             "codex_account_deactivated",
-				DeactivateCredential: true,
-				SuppressFallback:     true,
-			}, true
+			return deactivatedClassification("codex_account_deactivated"), true
 		}
 		if status == http.StatusForbidden && hasDoc && isCodexEntitlementRefused(errType, errCode) {
 			return Classification{
@@ -149,19 +143,7 @@ func codexErrorFields(document oif.Document, typeName, code string) (errType, er
 }
 
 func isCodexAccountDeactivated(errType, errCode, message string) bool {
-	deactivated := []string{
-		"account_deactivated", "account_suspended", "account_banned",
-		"user_deactivated", "deactivated_workspace", "workspace_deactivated",
-		"org_deactivated", "account_not_found",
-	}
-	if slices.Contains(deactivated, errType) || slices.Contains(deactivated, errCode) {
-		return true
-	}
-	lower := strings.ToLower(message)
-	return strings.Contains(lower, "account has been deactivated") ||
-		strings.Contains(lower, "account is deactivated") ||
-		strings.Contains(lower, "account suspended") ||
-		strings.Contains(lower, "account has been suspended")
+	return isAccountDeactivated(errType, errCode, message)
 }
 
 func isCodexEntitlementRefused(errType, errCode string) bool {

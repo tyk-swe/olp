@@ -42,6 +42,9 @@ func parseClaudeRateLimit(headers http.Header) (claudeRateLimit, bool) {
 }
 
 func classifyClaude(_ Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return classifyStandardRevocation(body, "claude_account_deactivated")
+	}
 	if status == 529 {
 		return Classification{Class: code.CooldownCapacity, Scope: ScopeModel, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "claude_overloaded"}, true
 	}

@@ -26,6 +26,7 @@ type Ledger interface {
 	ObserveCooldown(context.Context, string, time.Time) error
 	ObserveCooldownClass(context.Context, string, string, adapter.Classification, time.Time) error
 	ObserveHealth(context.Context, string, code.HealthObservation) error
+	DeactivateAccount(context.Context, string, string, time.Time) error
 	ObserveAllowance(context.Context, string, code.Allowance) error
 	ObserveAllowanceCharge(context.Context, string, json.RawMessage) error
 	ObserveReference(context.Context, string, string) error

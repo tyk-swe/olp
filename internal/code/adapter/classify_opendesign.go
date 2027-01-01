@@ -11,7 +11,7 @@ import (
 )
 
 func classifyOpenDesignGo(_ Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
-	if status != http.StatusPaymentRequired && status != http.StatusForbidden &&
+	if status != http.StatusUnauthorized && status != http.StatusPaymentRequired && status != http.StatusForbidden &&
 		status != http.StatusBadRequest && status != http.StatusTooManyRequests &&
 		status != http.StatusServiceUnavailable {
 		return Classification{}, false
@@ -22,6 +22,9 @@ func classifyOpenDesignGo(_ Endpoint, status int, body []byte, headers http.Head
 	}
 	code = strings.ToLower(code)
 	typeName = strings.ToLower(typeName)
+	if (status == http.StatusUnauthorized || status == http.StatusForbidden) && isAccountDeactivated(typeName, code, message) {
+		return deactivatedClassification("opendesign_account_deactivated"), true
+	}
 	switch status {
 	case http.StatusPaymentRequired:
 		if _, matched := matchErrorCode([]string{"quota_exhausted", "insufficient_quota", "insufficient_balance"}, code, typeName); matched {

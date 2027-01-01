@@ -83,6 +83,9 @@ func (l *chargeLedger) Abort(context.Context, string) error              { retur
 func (l *chargeLedger) ObserveHealth(context.Context, string, code.HealthObservation) error {
 	return nil
 }
+func (l *chargeLedger) DeactivateAccount(context.Context, string, string, time.Time) error {
+	return nil
+}
 func (l *chargeLedger) ObserveAllowance(context.Context, string, code.Allowance) error {
 	return nil
 }

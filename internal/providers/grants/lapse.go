@@ -14,7 +14,10 @@ import (
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
-const workerAgent = "olp-worker"
+const (
+	workerAgent  = "olp-worker"
+	gatewayAgent = "olp-gateway"
+)
 
 func permanent(failure error) bool {
 	if reported, ok := errors.AsType[*abi.Error](failure); ok {
@@ -38,6 +41,43 @@ func lapse(ctx context.Context, tx pgx.Tx, g *dueGrant, reason string) (bool, er
 		return false, err
 	}
 	notice, err := lapseNotice(ctx, tx, g.credentialID)
+	if err != nil {
+		return false, err
+	}
+	return true, notifications.NotifyGrantLapsed(ctx, tx, notice)
+}
+
+// Lapse marks an active provider grant as lapsed inside the caller's
+// transaction, deletes any stored refresh token, records an audit event,
+// advances release authority, and queues a grant-lapse notification.
+// It is idempotent: if the grant does not exist or is already lapsed, it
+// returns (false, nil).
+func Lapse(ctx context.Context, tx pgx.Tx, credentialID, reason string) (bool, error) {
+	var refreshTokenID *string
+	err := tx.QueryRow(ctx, `UPDATE olp.provider_grants SET lapsed_at=now(),refresh_token_id=NULL,refresh_at=NULL,refresh_attempt_id=NULL,
+		refresh_failures=refresh_failures+1,refresh_failure=$2,updated_at=now()
+		WHERE credential_id=$1 AND lapsed_at IS NULL
+		RETURNING old.refresh_token_id::text`, credentialID, reason).Scan(&refreshTokenID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if refreshTokenID != nil && *refreshTokenID != "" {
+		if err = secrets.Delete(ctx, tx, secrets.ProviderGrantRefresh, *refreshTokenID); err != nil {
+			return false, err
+		}
+	}
+	if err = audit.Insert(ctx, tx, audit.Entry{
+		Action: "provider.grant.lapse", ResourceType: "provider_credential", ResourceID: credentialID, Outcome: "success", UserAgentFamily: gatewayAgent,
+	}); err != nil {
+		return false, err
+	}
+	if _, err = release.AdvanceAuthority(ctx, tx); err != nil {
+		return false, err
+	}
+	notice, err := lapseNotice(ctx, tx, credentialID)
 	if err != nil {
 		return false, err
 	}
