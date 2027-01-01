@@ -85,7 +85,13 @@ func BindSemantic(binding SemanticBinding) (connectors.Config, []oif.Disposition
 			return connectors.Config{}, nil, semanticError("target_capability", "/headers", "semantic_configuration", "Caller semantic settings exceed the header size limit.")
 		}
 		config.SemanticHeaders[name] = merged
-		receipts = append(receipts, oif.Disposition{Field: "/headers/" + name, Disposition: "preserved", Rule: "caller_semantic_header", Evidence: binding.Evidence})
+		disposition := "preserved"
+		rule := "caller_semantic_header"
+		if name == "Anthropic-Beta" && binding.Profile.Hosting == "bedrock-anthropic-invoke" {
+			disposition = "mapped"
+			rule = "hosting_beta_body"
+		}
+		receipts = append(receipts, oif.Disposition{Field: "/headers/" + name, Disposition: disposition, Rule: rule, Evidence: binding.Evidence})
 	}
 	for name, values := range binding.Query {
 		if binding.SkipGeminiStreamSelector && name == "alt" && len(values) == 1 && (values[0] == "sse" || values[0] == "json") {

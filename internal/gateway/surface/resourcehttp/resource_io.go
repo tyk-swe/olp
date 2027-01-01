@@ -88,7 +88,7 @@ func (s *Service) deliverStagedArtifact(ctx context.Context, w http.ResponseWrit
 	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout)); err != nil {
 		return fault.ServerError(http.StatusInternalServerError, "internal_error", "The "+label+" response could not be bounded.")
 	}
-	setFileDownloadHeaders(w.Header(), cmp.Or(artifact.ContentType, defaultType), artifact.ContentLength)
+	SetFileDownloadHeaders(w.Header(), cmp.Or(artifact.ContentType, defaultType), artifact.ContentLength)
 	if extraHeaders != nil {
 		extraHeaders(w.Header(), artifact)
 	}
@@ -113,7 +113,7 @@ func stageDownloadFault(err error, label string) *fault.Error {
 	return fault.ServerError(http.StatusBadGateway, "media_content_unavailable", "The "+label+" could not be staged.")
 }
 
-func setFileDownloadHeaders(h http.Header, contentType string, contentLength int64) {
+func SetFileDownloadHeaders(h http.Header, contentType string, contentLength int64) {
 	h.Set("Content-Type", contentType)
 	h.Set("Content-Length", strconv.FormatInt(contentLength, 10))
 	h.Set("Content-Disposition", "attachment")

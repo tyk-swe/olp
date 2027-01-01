@@ -62,6 +62,10 @@ func (p *BudgetPolicy) NormalizedAttribution() (*BudgetPolicy, error) {
 	return p.normalized(true)
 }
 
+func (p BudgetPolicy) admissionLimits() AdmissionLimits {
+	return AdmissionLimits(p)
+}
+
 func (p *BudgetPolicy) normalized(allowRates bool) (*BudgetPolicy, error) {
 	if p == nil {
 		return nil, nil
@@ -77,23 +81,7 @@ func (p *BudgetPolicy) normalized(allowRates bool) (*BudgetPolicy, error) {
 			return nil, invalid("max_concurrency", "Aggregate budgets do not support standalone concurrency limits.")
 		}
 	}
-	normalized, err := (AdmissionLimits{
-		RequestsPerMinute:         p.RequestsPerMinute,
-		TokensPerMinute:           p.TokensPerMinute,
-		MaxConcurrency:            p.MaxConcurrency,
-		DailyCostLimit:            p.DailyCostLimit,
-		MonthlyCostLimit:          p.MonthlyCostLimit,
-		WeeklyCostLimit:           p.WeeklyCostLimit,
-		TotalCostLimit:            p.TotalCostLimit,
-		BudgetDuration:            p.BudgetDuration,
-		CostBasis:                 p.CostBasis,
-		EnforcementMode:           p.EnforcementMode,
-		ThrottlePercent:           p.ThrottlePercent,
-		ThrottleRequestsPerMinute: p.ThrottleRequestsPerMinute,
-		ThrottleTokensPerMinute:   p.ThrottleTokensPerMinute,
-		RolloverOverspend:         p.RolloverOverspend,
-		RolloverUnusedCap:         p.RolloverUnusedCap,
-	}).Normalized()
+	normalized, err := p.admissionLimits().Normalized()
 	if err != nil {
 		return nil, err
 	}

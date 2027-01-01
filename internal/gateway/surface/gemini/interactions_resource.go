@@ -95,6 +95,12 @@ func (t turn) retrievalControls() (controls, *fault.Error) {
 	if err != nil {
 		return controls{}, fault.InvalidRequest("invalid_request", "The Interaction query is malformed.", nil)
 	}
+	names := []string{"stream", "last_event_id", "include_input"}
+	for _, name := range names {
+		if len(query[name]) > 1 {
+			return controls{}, fault.InvalidRequest("invalid_request", name+" must not be repeated.", nil)
+		}
+	}
 	if value, found := query["stream"]; found && value[0] != "true" && value[0] != "false" {
 		return controls{}, fault.InvalidRequest("invalid_request", "stream must be true or false.", nil)
 	}
@@ -113,7 +119,7 @@ func (t turn) retrievalControls() (controls, *fault.Error) {
 		return controls{}, fault.InvalidRequest("invalid_request", "last_event_id is too long.", nil)
 	}
 	forward := url.Values{}
-	for _, name := range []string{"stream", "last_event_id", "include_input"} {
+	for _, name := range names {
 		if values := query[name]; len(values) == 1 {
 			forward.Set(name, values[0])
 		}
@@ -175,17 +181,24 @@ func (t turn) forget(ctx context.Context, response *kernel.PinnedResponse, inter
 		response.Exchange.Complete(kernel.ClassSuccess)
 	}
 	commitCtx, stopCommit := refs.CommitContext(ctx)
-	err := t.store.DeleteInteractionContract(commitCtx, t.authority.ID, interaction.id)
+	err := t.deleteInteraction(commitCtx, t.authority.ID, interaction.id)
 	stopCommit()
 	if err != nil {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The deleted Interaction could not be tombstoned.")
 	}
 	if response == nil {
-		t.kernel.Settle.WriteStateJSONStatus(t.w, t.x, nil, http.StatusOK)
+		t.kernel.Settle.WriteStateJSON(t.w, t.x, []byte(`{}`))
 		return nil
 	}
-	t.kernel.Settle.WriteStateJSONStatus(t.w, t.x, nil, http.StatusOK, response.Exchange)
+	t.kernel.Settle.WriteStateJSON(t.w, t.x, []byte(`{}`), response.Exchange)
 	return nil
+}
+
+func (t turn) deleteInteraction(ctx context.Context, owner, localID string) error {
+	if t.deleteContract != nil {
+		return t.deleteContract(ctx, owner, localID)
+	}
+	return t.store.DeleteInteractionContract(ctx, owner, localID)
 }
 
 func (t turn) answerStored(ctx context.Context, response *kernel.PinnedResponse, interaction stored) {

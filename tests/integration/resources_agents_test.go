@@ -254,3 +254,140 @@ func TestAgentBaseBindingPaginationAndRetention(t *testing.T) {
 		t.Fatalf("after the provider lost every agent the list answered %+v and the last is %q", page, kept(derived.ID))
 	}
 }
+
+func TestAgentPaginationRefillAndCursorAnchoring(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	provider := &storeProvider{issues: "1", objects: agentObjects, scripted: map[string]string{}, statuses: map[string]int{}}
+	upstream := &retainedUpstream{replies: provider.replies, status: provider.status}
+	sink := &terminals{}
+	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+		slug: "agents", model: "agents-model", kind: "gemini", surface: "gemini", profile: "gemini-agents", version: "/v1beta", secure: true,
+		fidelity: routing.FidelityStrict, operations: []string{"agent_resource"}, upstream: upstream, sink: sink,
+	})
+	g.key(t, "unsettled-lead")
+	g.key(t, "unsettled-tail")
+	g.key(t, "lost-refill")
+	g.key(t, "lost-then-unsettled")
+	g.key(t, "lost-all")
+
+	type agentReply struct {
+		ID            string
+		Agents        []struct{ ID string }
+		NextPageToken string `json:"next_page_token"`
+	}
+	call := func(key, method, path, body, submission string, status int) agentReply {
+		t.Helper()
+		contentType := ""
+		if body != "" {
+			contentType = "application/json"
+		}
+		_, raw := g.send(t, method, path, map[string]string{
+			"x-goog-api-key":  key,
+			"Content-Type":    contentType,
+			"Idempotency-Key": submission,
+		}, body, status)
+		var reply agentReply
+		if err := json.Unmarshal(raw, &reply); err != nil {
+			t.Fatalf("%s %s answered %s: %v", method, path, raw, err)
+		}
+		return reply
+	}
+	listed := func(reply agentReply) []string {
+		ids := make([]string, 0, len(reply.Agents))
+		for _, agent := range reply.Agents {
+			ids = append(ids, agent.ID)
+		}
+		return ids
+	}
+	kept := func(id string) string {
+		t.Helper()
+		var state string
+		if err := pool.QueryRow(t.Context(), `SELECT state FROM olp.provider_resources WHERE 'agent_resource_'||replace(id::text,'-','')=$1`, id).Scan(&state); err != nil {
+			t.Fatalf("read kept agent %s: %v", id, err)
+		}
+		return state
+	}
+
+	const (
+		agents = "/gemini/v1beta/agents"
+		helper = `{"description":"helper"}`
+		outage = `{"error":{"code":500,"message":"The provider broke.","status":"INTERNAL"}}`
+		lost   = `{"error":{"code":404,"message":"The provider lost it.","status":"NOT_FOUND"}}`
+	)
+
+	// 1. Full page window is unsettled: must skip unsettled leading row and return the older live agent without a trailing cursor.
+	provider.answers("POST /agents", 0, providerAgent("1", ""))
+	live1 := call("unsettled-lead", "POST", agents, helper, "live-1", http.StatusOK)
+	provider.answers("POST /agents", http.StatusInternalServerError, outage)
+	call("unsettled-lead", "POST", agents, helper, "unknown-lead", http.StatusInternalServerError)
+	provider.recovers("POST /agents")
+
+	page := call("unsettled-lead", "GET", agents+"?page_size=1", "", "", http.StatusOK)
+	if !slices.Equal(listed(page), []string{live1.ID}) || page.NextPageToken != "" {
+		t.Fatalf("unsettled leading window answered %+v, want [%s] without next_page_token", page, live1.ID)
+	}
+
+	// 2. Trailing unsettled row after a live row: must omit next_page_token when only filtered rows follow.
+	provider.answers("POST /agents", http.StatusInternalServerError, outage)
+	call("unsettled-tail", "POST", agents, helper, "unknown-tail", http.StatusInternalServerError)
+	provider.answers("POST /agents", 0, providerAgent("2", ""))
+	live2 := call("unsettled-tail", "POST", agents, helper, "live-2", http.StatusOK)
+	provider.recovers("POST /agents")
+
+	page = call("unsettled-tail", "GET", agents+"?page_size=1", "", "", http.StatusOK)
+	if !slices.Equal(listed(page), []string{live2.ID}) || page.NextPageToken != "" {
+		t.Fatalf("trailing unsettled row answered %+v, want [%s] without next_page_token", page, live2.ID)
+	}
+
+	// 3. Full page window returns 404 upstream: must tombstone lost row, refill with next live row,
+	// anchor next_page_token to the last live returned agent, and omit next_page_token when only filtered rows remain.
+	provider.answers("POST /agents", http.StatusInternalServerError, outage)
+	call("lost-refill", "POST", agents, helper, "unknown-oldest", http.StatusInternalServerError)
+	provider.answers("POST /agents", 0, providerAgent("1", ""))
+	oldest := call("lost-refill", "POST", agents, helper, "oldest", http.StatusOK)
+	provider.answers("POST /agents", 0, providerAgent("2", ""))
+	middle := call("lost-refill", "POST", agents, helper, "middle", http.StatusOK)
+	provider.answers("POST /agents", 0, providerAgent("3", ""))
+	newest := call("lost-refill", "POST", agents, helper, "newest", http.StatusOK)
+	provider.recovers("POST /agents")
+
+	provider.answers("GET "+providerAgentPath("3"), http.StatusNotFound, lost)
+	page = call("lost-refill", "GET", agents+"?page_size=1", "", "", http.StatusOK)
+	if !slices.Equal(listed(page), []string{middle.ID}) || page.NextPageToken != middle.ID || kept(newest.ID) != "deleted" {
+		t.Fatalf("404 refill page 1 answered %+v (newest=%q), want [%s] with next_page_token=%s", page, kept(newest.ID), middle.ID, middle.ID)
+	}
+
+	page = call("lost-refill", "GET", agents+"?page_size=1&page_token="+page.NextPageToken, "", "", http.StatusOK)
+	if !slices.Equal(listed(page), []string{oldest.ID}) || page.NextPageToken != "" {
+		t.Fatalf("404 refill page 2 answered %+v, want [%s] without next_page_token", page, oldest.ID)
+	}
+
+	// 4. 404 refill followed only by an unsettled row: must refill with the live row and omit next_page_token.
+	provider.answers("POST /agents", http.StatusInternalServerError, outage)
+	call("lost-then-unsettled", "POST", agents, helper, "unknown-after-refill", http.StatusInternalServerError)
+	provider.answers("POST /agents", 0, providerAgent("1", ""))
+	refilled := call("lost-then-unsettled", "POST", agents, helper, "refilled-live", http.StatusOK)
+	provider.answers("POST /agents", 0, providerAgent("3", ""))
+	lostLead := call("lost-then-unsettled", "POST", agents, helper, "lost-lead", http.StatusOK)
+	provider.recovers("POST /agents")
+
+	page = call("lost-then-unsettled", "GET", agents+"?page_size=1", "", "", http.StatusOK)
+	if !slices.Equal(listed(page), []string{refilled.ID}) || page.NextPageToken != "" || kept(lostLead.ID) != "deleted" {
+		t.Fatalf("404 refill before unsettled tail answered %+v (lead=%q), want [%s] without next_page_token", page, kept(lostLead.ID), refilled.ID)
+	}
+
+	// 5. All remaining rows return 404 upstream: must exhaust scan, tombstone all lost rows, and return empty list without next_page_token.
+	provider.answers("POST /agents", 0, providerAgent("4", ""))
+	lost1 := call("lost-all", "POST", agents, helper, "lost-1", http.StatusOK)
+	provider.answers("POST /agents", 0, providerAgent("5", ""))
+	lost2 := call("lost-all", "POST", agents, helper, "lost-2", http.StatusOK)
+	provider.recovers("POST /agents")
+
+	provider.answers("GET "+providerAgentPath("4"), http.StatusNotFound, lost)
+	provider.answers("GET "+providerAgentPath("5"), http.StatusNotFound, lost)
+	page = call("lost-all", "GET", agents+"?page_size=1", "", "", http.StatusOK)
+	if len(page.Agents) != 0 || page.NextPageToken != "" || kept(lost1.ID) != "deleted" || kept(lost2.ID) != "deleted" {
+		t.Fatalf("all-404 list answered %+v (states=%q,%q), want empty list without next_page_token", page, kept(lost1.ID), kept(lost2.ID))
+	}
+}

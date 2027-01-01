@@ -160,6 +160,73 @@ func TestGeminiUploadResumeAndOffsetMismatch(t *testing.T) {
 	}
 }
 
+func TestGeminiStartUploadCommands(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	upstream := &retainedUpstream{
+		replies: func(request string, nth int) map[string]string {
+			replies := geminiReplies(request, nth)
+			const finalize = "POST /upload/session-" + providerOwned
+			replies[finalize] = strings.Replace(replies[finalize], "files/"+providerOwned, fmt.Sprintf("files/%s-%d", providerOwned, nth), 1)
+			return replies
+		},
+		headers: geminiUploadHeaders,
+	}
+	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+		slug: "gemini-start-commands", model: "gemini-model", kind: "gemini", surface: "gemini", version: "/v1beta", secure: true,
+		operations: []string{"generation", "batch"}, upstream: upstream,
+	})
+	g.key(t, "owner")
+
+	const boundary = "gemini-boundary"
+	multipartBody := "--" + boundary + "\r\n" +
+		"Content-Type: application/json; charset=UTF-8\r\n\r\n" +
+		`{"file":{"display_name":"notes"}}` + "\r\n" +
+		"--" + boundary + "\r\n" +
+		"Content-Type: text/plain\r\n\r\n" +
+		"hello\r\n" +
+		"--" + boundary + "--\r\n"
+
+	reply, _ := g.send(t, "POST", "/gemini/upload/v1beta/files", geminiKey("owner", map[string]string{
+		"Content-Type":           "multipart/related; boundary=" + boundary,
+		"X-Goog-Upload-Protocol": "multipart",
+	}), multipartBody, 200)
+	if reply.Get("X-Goog-Upload-Status") != "final" || reply.Get("X-Goog-Upload-Size-Received") != "5" {
+		t.Fatalf("multipart upload returned headers %v, want final with 5 bytes received", reply)
+	}
+
+	reply, _ = g.send(t, "POST", "/gemini/upload/v1beta/files", geminiKey("owner", map[string]string{
+		"Content-Type":           "text/plain",
+		"X-Goog-Upload-Protocol": "resumable",
+		"X-Goog-Upload-Command":  "start, upload, finalize",
+	}), "hello", 200)
+	if reply.Get("X-Goog-Upload-Status") != "final" || reply.Get("X-Goog-Upload-Size-Received") != "5" {
+		t.Fatalf("start, upload, finalize returned headers %v, want final with 5 bytes received", reply)
+	}
+
+	reply, _ = g.send(t, "POST", "/gemini/upload/v1beta/files", geminiKey("owner", map[string]string{
+		"Content-Type":                        "text/plain",
+		"X-Goog-Upload-Protocol":              "resumable",
+		"X-Goog-Upload-Command":               "start, upload",
+		"X-Goog-Upload-Header-Content-Length": "10",
+		"X-Goog-Upload-Header-Content-Type":   "text/plain",
+	}), "hello", 200)
+	if reply.Get("X-Goog-Upload-Status") != "active" || reply.Get("X-Goog-Upload-Size-Received") != "5" || !strings.HasPrefix(reply.Get("X-Goog-Upload-URL"), g.server.URL+"/gemini/upload/") {
+		t.Fatalf("start, upload returned headers %v, want active session with 5 bytes received", reply)
+	}
+
+	sent := upstream.sent("POST /upload/session-" + providerOwned)
+	want := []string{"upload, finalize@0", "upload, finalize@0", "upload@0"}
+	if len(sent) != len(want) {
+		t.Fatalf("provider session received %d calls (%+v), want %d", len(sent), sent, len(want))
+	}
+	for i, w := range want {
+		if sent[i].body != "hello" || sent[i].upload != w {
+			t.Errorf("call %d = %+v, want body %q and upload %q", i, sent[i], "hello", w)
+		}
+	}
+}
+
 func TestGeminiInteractionsReserveOutputTokens(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)

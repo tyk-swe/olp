@@ -119,3 +119,34 @@ func firstDifference(got, want []uint32) string {
 	}
 	return "got " + strconv.Itoa(len(got)) + " tokens, want " + strconv.Itoa(len(want))
 }
+
+func BenchmarkCount(b *testing.B) {
+	for _, tc := range []struct {
+		name string
+		file string
+		enc  *Encoding
+	}{
+		{name: "cl100k_base", file: "cl100k_base.json", enc: CL100kBase},
+		{name: "o200k_base", file: "o200k_base.json", enc: O200kBase},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			fx := loadFixtures(b, tc.file)
+			if err := tc.enc.load(); err != nil {
+				b.Fatal(err)
+			}
+			var totalBytes int64
+			for _, f := range fx {
+				totalBytes += int64(len(f.Text))
+			}
+			b.SetBytes(totalBytes)
+			b.ReportAllocs()
+			for b.Loop() {
+				for _, f := range fx {
+					if _, err := tc.enc.Count(f.Text); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
+	}
+}

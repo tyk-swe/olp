@@ -190,7 +190,7 @@
     z-index: 20;
     top: 0;
     display: flex;
-    min-height: 3rem;
+    min-height: var(--topbar-height);
     align-items: center;
     gap: 0.5rem;
     padding: 0 2rem;
@@ -322,6 +322,9 @@
     right: 0.625rem;
   }
   @media (min-width: 64.001rem) {
+    .column:has(> .topbar.bare) {
+      --topbar-height: 0rem;
+    }
     .topbar.bare {
       display: none;
     }

@@ -28,6 +28,7 @@ var adapterCloakProfiles = map[code.Adapter]cloak.Profile{
 func resolveCloakProfile(target codeTarget, route code.Route, inbound codeIngress, model, client string) cloak.Profile {
 	vendor, endpoint := target.adapter, target.endpoint
 	if endpoint.Target == "" && endpoint.Protocol == inbound.protocol && endpoint.ClientPath == inbound.path &&
+		vendor.Adapter != code.AdapterClaude &&
 		!(vendor.Adapter == code.AdapterCodex && route.CodexCLIIdentity) &&
 		vendor.SupportsClientProtocol(client, endpoint.Protocol, model) {
 		return cloak.ProfileNone
@@ -45,8 +46,11 @@ func fingerprintConfig(adapter code.Adapter, profile cloak.Profile, headerOrder 
 		RawRedirects:       true,
 	}
 	switch {
-	case profile == cloak.ProfileClaudeCodeCLI:
+	case profile == cloak.ProfileClaudeCodeCLI || adapter == code.AdapterClaude:
 		cfg.Profile = egress.ProfileClaudeCodeNodeTLS
+		if headerOrder == nil {
+			headerOrder = cloak.ClaudeWireHeaderOrder
+		}
 		cfg.HeaderOrder = headerOrder
 		cfg.HeaderOrderKey = "claude-code-cli"
 	case profile == cloak.ProfileCodexCLI || adapter == code.AdapterCodex:
@@ -218,11 +222,24 @@ func endpointHost(rawURL string) string {
 	return strings.ToLower(parsed.Hostname())
 }
 
+func (a *codeAttempt) targetCloakProfile() cloak.Profile {
+	if a.cloakProfile != "" && a.cloakProfile != cloak.ProfileNone {
+		return a.cloakProfile
+	}
+	if profile, ok := adapterCloakProfiles[a.adapter]; ok {
+		return profile
+	}
+	return cloak.ProfileNone
+}
+
 func (a *codeAttempt) usesAnthropicBetas() bool {
-	switch a.cloakProfile {
+	if a.endpoint.Protocol != code.ProtocolMessages {
+		return false
+	}
+	switch a.targetCloakProfile() {
 	case cloak.ProfileClaudeCodeCLI, cloak.ProfileOpenCodeCLI, cloak.ProfileKimiCode,
 		cloak.ProfileZhipuGLM, cloak.ProfileQwenPlan, cloak.ProfileMiniMaxPlan, cloak.ProfileOpenDesignGo:
-		return a.endpoint.Protocol == code.ProtocolMessages
+		return true
 	default:
 		return false
 	}

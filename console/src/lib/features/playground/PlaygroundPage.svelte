@@ -212,7 +212,7 @@
   @media (min-width: 64.001rem) {
     .playground-grid > :global(.composer) {
       position: sticky;
-      top: 1.5rem;
+      top: calc(var(--topbar-height, 3rem) + 1.5rem);
       max-height: max(20rem, calc(100dvh - 10.5rem));
     }
   }

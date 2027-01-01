@@ -433,6 +433,91 @@ func TestOpenAPIRejectsPathTraversalAndInvalidHeaders(t *testing.T) {
 	}
 }
 
+func TestSerializePathParameterEdgeCases(t *testing.T) {
+	t.Run("valid edge cases", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			param   string
+			style   string
+			explode bool
+			val     any
+			want    string
+		}{
+			{"simple empty slice", "color", "simple", false, []any{}, ""},
+			{"simple empty slice explode", "color", "simple", true, []any{}, ""},
+			{"simple empty map", "color", "simple", false, map[string]any{}, ""},
+			{"simple empty map explode", "color", "simple", true, map[string]any{}, ""},
+			{"label empty slice", "color", "label", false, []any{}, "."},
+			{"label empty slice explode", "color", "label", true, []any{}, "."},
+			{"label empty map", "color", "label", false, map[string]any{}, "."},
+			{"label empty map explode", "color", "label", true, map[string]any{}, "."},
+			{"matrix empty slice", "color", "matrix", false, []any{}, ";color"},
+			{"matrix empty slice explode", "color", "matrix", true, []any{}, ";color"},
+			{"matrix empty map", "color", "matrix", false, map[string]any{}, ";color"},
+			{"matrix empty map explode", "color", "matrix", true, map[string]any{}, ";color"},
+			{"matrix empty scalar", "color", "matrix", false, "", ";color"},
+			{"matrix name escaped with empty slice", "a b", "matrix", false, []any{}, ";a%20b"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := serializePathParameter(tc.param, tc.style, tc.explode, tc.val)
+				if err != nil {
+					t.Fatalf("serializePathParameter() unexpected error: %v", err)
+				}
+				if got != tc.want {
+					t.Fatalf("serializePathParameter() = %q, want %q", got, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("errors and invalid tokens", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			param   string
+			style   string
+			explode bool
+			val     any
+			wantMsg string
+		}{
+			{"unsupported style", "color", "form", false, "blue", "Unsupported path parameter style."},
+			{"simple map invalid key", "color", "simple", false, map[string]any{"..": "ok"}, "Invalid path parameter."},
+			{"simple map invalid value explode", "color", "simple", true, map[string]any{"k": "../x"}, "Invalid path parameter."},
+			{"label slice invalid item", "color", "label", false, []any{"ok", ".."}, "Invalid path parameter."},
+			{"label slice invalid item explode", "color", "label", true, []any{"ok", "%2e%2e"}, "Invalid path parameter."},
+			{"label map invalid key", "color", "label", false, map[string]any{"..": "ok"}, "Invalid path parameter."},
+			{"label map invalid key explode", "color", "label", true, map[string]any{"bad\\key": "ok"}, "Invalid path parameter."},
+			{"label map invalid value", "color", "label", false, map[string]any{"k": "."}, "Invalid path parameter."},
+			{"label map invalid value explode", "color", "label", true, map[string]any{"k": "a\x00b"}, "Invalid path parameter."},
+			{"label scalar invalid", "color", "label", false, "..", "Invalid path parameter."},
+			{"matrix invalid name with empty slice", "..", "matrix", false, []any{}, "Invalid path parameter."},
+			{"matrix invalid name with empty map", "..", "matrix", true, map[string]any{}, "Invalid path parameter."},
+			{"matrix slice invalid item", "color", "matrix", false, []any{"ok", ".."}, "Invalid path parameter."},
+			{"matrix slice invalid item explode", "color", "matrix", true, []any{"ok", "."}, "Invalid path parameter."},
+			{"matrix map invalid key", "color", "matrix", false, map[string]any{"..": "ok"}, "Invalid path parameter."},
+			{"matrix map invalid key explode", "color", "matrix", true, map[string]any{"%2E%2E": "ok"}, "Invalid path parameter."},
+			{"matrix map invalid value", "color", "matrix", false, map[string]any{"k": "../admin"}, "Invalid path parameter."},
+			{"matrix map invalid value explode", "color", "matrix", true, map[string]any{"k": "bad\\val"}, "Invalid path parameter."},
+			{"matrix scalar invalid", "color", "matrix", false, "..", "Invalid path parameter."},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := serializePathParameter(tc.param, tc.style, tc.explode, tc.val)
+				if err == nil {
+					t.Fatalf("serializePathParameter() = %q, want error %q", got, tc.wantMsg)
+				}
+				var rpcErr *RPCError
+				if !errors.As(err, &rpcErr) {
+					t.Fatalf("error = %T (%v), want *RPCError", err, err)
+				}
+				if rpcErr.Code != -32602 || rpcErr.Message != tc.wantMsg {
+					t.Fatalf("RPCError = {Code:%d Message:%q}, want {Code:-32602 Message:%q}", rpcErr.Code, rpcErr.Message, tc.wantMsg)
+				}
+			})
+		}
+	})
+}
+
 func TestOpenAPIParameterizedBodyMediaTypes(t *testing.T) {
 	var gotContentType, gotBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -41,6 +41,10 @@ var claudeMessagesHeaderOrder = []string{
 	"anthropic-dangerous-direct-browser-access",
 	"anthropic-version",
 	"x-app",
+	"x-claude-1p-request-class",
+	"x-claude-code-prompt-id",
+	"x-claude-code-request-class",
+	"x-claude-code-sandy-plover",
 	"x-client-request-id",
 	"Connection",
 	"Host",
@@ -65,11 +69,19 @@ var claudeWireHeaderCaseMap = map[string]string{
 	"Anthropic-Dangerous-Direct-Browser-Access": "anthropic-dangerous-direct-browser-access",
 }
 
+func ClaudeWireHeaderOrder(method, requestTarget string) []string {
+	return claudeWireHeaderOrder(method, requestTarget)
+}
+
 func claudeWireHeaderOrder(_, requestTarget string) []string {
 	if strings.HasPrefix(requestTarget, "/v1/messages/count_tokens") || strings.Contains(requestTarget, "/count_tokens") {
 		return slices.Clone(claudeCountTokensHeaderOrder)
 	}
 	return slices.Clone(claudeMessagesHeaderOrder)
+}
+
+func ApplyClaudeWireHeaderCasing(headers http.Header) {
+	applyWireHeaderCasing(headers, claudeWireHeaderCaseMap)
 }
 
 func claudeWireHeaderCasing() map[string]string {

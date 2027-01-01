@@ -772,4 +772,115 @@ describe('ModelsPage provider filtering and refresh', () => {
     await eventually(() => expect(discoverB).toHaveBeenCalledTimes(1));
     await eventually(() => expect(document.querySelector('dialog[open]')).toBeNull());
   });
+
+  it('surfaces provider load errors on the filter while keeping ?provider= selectable and allows Cancel in the refresh dialog', async () => {
+    modelsUrl.href = `http://localhost/models?provider=${providerA.id}`;
+
+    serve(
+      routes({
+        'GET /api/v1/providers': () => problem(503, 'Provider directory unavailable.'),
+        'GET /api/v1/provider-models': { items: [], next_cursor: null }
+      }),
+      ['read', 'configure']
+    );
+
+    const { target } = mountWithState(ModelsPage, {}, { attach: true });
+
+    const providerSelect = await eventually(() => {
+      const select = findControl(target, 'Provider', HTMLSelectElement);
+      expect(select.getAttribute('aria-invalid')).toBe('true');
+      return select;
+    });
+    expect(target.textContent).toContain('Provider directory unavailable.');
+    expect(providerSelect.value).toBe(providerA.id);
+    expect(findButton(target, 'Refresh models')?.disabled).toBe(false);
+
+    // Clear provider filter so Refresh models opens RefreshProviderModelsDialog
+    setFieldValue(providerSelect, '');
+    flushSync();
+
+    clickButton(target, 'Refresh models');
+    const dialog = await eventually(() => {
+      const open = document.querySelector<HTMLElement>('dialog[open]');
+      expect(open).not.toBeNull();
+      return open!;
+    });
+
+    await eventually(() => expect(dialog.textContent).toContain('Provider directory unavailable.'));
+    expect(findButton(dialog, 'Reload')).toBeDefined();
+    expect(findButton(dialog, 'Cancel')).toBeDefined();
+
+    clickButton(dialog, 'Cancel');
+    flushSync();
+    await eventually(() => expect(document.querySelector('dialog[open]')).toBeNull());
+  });
+
+  it('recovers via Reload in RefreshProviderModelsDialog, disables duplicate requests while fetching, and clears the filter error', async () => {
+    let deferNext = false;
+    let resolveRetry!: (response: Response) => void;
+    const listProviders = vi.fn<() => Response | Promise<Response>>(() => {
+      if (!deferNext) {
+        return problem(503, 'Provider directory unavailable.');
+      }
+      return new Promise<Response>((resolve) => {
+        resolveRetry = resolve;
+      });
+    });
+
+    serve(
+      routes({
+        'GET /api/v1/providers': listProviders,
+        'GET /api/v1/provider-models': { items: [], next_cursor: null }
+      }),
+      ['read', 'configure']
+    );
+
+    const { target } = mountWithState(ModelsPage, {}, { attach: true });
+
+    await eventually(() => {
+      const select = findControl(target, 'Provider', HTMLSelectElement);
+      expect(select.getAttribute('aria-invalid')).toBe('true');
+      expect(target.textContent).toContain('Provider directory unavailable.');
+    });
+
+    clickButton(target, 'Refresh models');
+    const dialog = await eventually(() => {
+      const open = document.querySelector<HTMLElement>('dialog[open]');
+      expect(open).not.toBeNull();
+      return open!;
+    });
+
+    const reloadBtn = await eventually(() => {
+      expect(dialog.textContent).toContain('Provider directory unavailable.');
+      const btn = findButton(dialog, 'Reload');
+      expect(btn).toBeDefined();
+      expect(btn?.disabled).toBe(false);
+      return btn!;
+    });
+
+    deferNext = true;
+    const callsBeforeRetry = listProviders.mock.calls.length;
+    reloadBtn.click();
+    flushSync();
+
+    await eventually(() => expect(listProviders.mock.calls.length).toBe(callsBeforeRetry + 1));
+    await eventually(() => expect(dialog.textContent).toContain('Loading providers…'));
+    expect(findButton(dialog, 'Reload')).toBeUndefined();
+
+    resolveRetry(json({ items: [providerA, providerB], next_cursor: null }));
+
+    await eventually(() => {
+      const picker = findControl(dialog, 'Provider', HTMLSelectElement);
+      expect(picker.options.length).toBe(2);
+      expect(picker.value).toBe(providerA.id);
+    });
+
+    // Filter error on ModelsPage clears and options populate after refetch succeeds
+    await eventually(() => {
+      const filterSelect = findControl(target, 'Provider', HTMLSelectElement);
+      expect(filterSelect.getAttribute('aria-invalid')).toBeNull();
+      expect([...filterSelect.options].map((option) => option.textContent)).toContain(providerA.name);
+      expect(target.textContent).not.toContain('Provider directory unavailable.');
+    });
+  });
 });

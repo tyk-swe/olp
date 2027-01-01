@@ -34,6 +34,24 @@ func TestResumableUploadProtocol(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
+		name     string
+		declared declaredUpload
+		want     uploadCommand
+		header   string
+	}{
+		{"multipart or start upload finalize", declaredUpload{media: strings.NewReader("hello"), finalize: true}, uploadCommand{upload: true, finalize: true}, "upload, finalize"},
+		{"start upload", declaredUpload{media: strings.NewReader("hello")}, uploadCommand{upload: true}, "upload"},
+		{"start without media", declaredUpload{}, uploadCommand{}, ""},
+	} {
+		got := tc.declared.command()
+		if got != tc.want {
+			t.Errorf("%s: command() = %+v, want %+v", tc.name, got, tc.want)
+		}
+		if tc.header != "" && got.header() != tc.header {
+			t.Errorf("%s: command().header() = %q, want %q", tc.name, got.header(), tc.header)
+		}
+	}
+	for _, tc := range []struct {
 		raw    string
 		want   uploadCommand
 		header string

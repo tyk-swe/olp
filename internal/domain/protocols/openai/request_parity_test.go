@@ -218,6 +218,104 @@ func TestEncodeFieldsChatTokenLimits(t *testing.T) {
 	}
 }
 
+func TestEmbeddingsEncodingFormatValidation(t *testing.T) {
+	cases := []struct {
+		name      string
+		body      string
+		wantCode  string
+		wantParam string
+	}{
+		{
+			name: "omitted",
+			body: `{"model":"route","input":"hello"}`,
+		},
+		{
+			name: "null",
+			body: `{"model":"route","input":"hello","encoding_format":null}`,
+		},
+		{
+			name: "float",
+			body: `{"model":"route","input":"hello","encoding_format":"float"}`,
+		},
+		{
+			name: "base64",
+			body: `{"model":"route","input":"hello","encoding_format":"base64"}`,
+		},
+		{
+			name:      "empty string",
+			body:      `{"model":"route","input":"hello","encoding_format":""}`,
+			wantCode:  "invalid_value",
+			wantParam: "encoding_format",
+		},
+		{
+			name:      "unsupported int8",
+			body:      `{"model":"route","input":"hello","encoding_format":"int8"}`,
+			wantCode:  "invalid_value",
+			wantParam: "encoding_format",
+		},
+		{
+			name:      "unsupported binary",
+			body:      `{"model":"route","input":"hello","encoding_format":"binary"}`,
+			wantCode:  "invalid_value",
+			wantParam: "encoding_format",
+		},
+		{
+			name:      "number",
+			body:      `{"model":"route","input":"hello","encoding_format":123}`,
+			wantCode:  "invalid_value",
+			wantParam: "encoding_format",
+		},
+		{
+			name:      "boolean",
+			body:      `{"model":"route","input":"hello","encoding_format":true}`,
+			wantCode:  "invalid_value",
+			wantParam: "encoding_format",
+		},
+		{
+			name:      "array",
+			body:      `{"model":"route","input":"hello","encoding_format":[]}`,
+			wantCode:  "invalid_value",
+			wantParam: "encoding_format",
+		},
+		{
+			name:      "object",
+			body:      `{"model":"route","input":"hello","encoding_format":{}}`,
+			wantCode:  "invalid_value",
+			wantParam: "encoding_format",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := ParseSource([]byte(tc.body))
+			if err != nil {
+				t.Fatalf("ParseSource: %v", err)
+			}
+			accepted := sameValidation(t, wire.Embeddings, doc)
+			_, err = Parse(wire.Embeddings, []byte(tc.body))
+			if tc.wantCode == "" {
+				if err != nil {
+					t.Fatalf("expected valid request, got error: %v", err)
+				}
+				if !accepted {
+					t.Fatalf("expected sameValidation to accept request")
+				}
+				return
+			}
+			if accepted {
+				t.Fatalf("expected sameValidation to reject request")
+			}
+			var reqErr *wire.RequestError
+			if !errors.As(err, &reqErr) {
+				t.Fatalf("expected *wire.RequestError, got %T (%v)", err, err)
+			}
+			if reqErr.Code != tc.wantCode || reqErr.Param != tc.wantParam {
+				t.Fatalf("got code=%q param=%q, want code=%q param=%q", reqErr.Code, reqErr.Param, tc.wantCode, tc.wantParam)
+			}
+		})
+	}
+}
+
 func TestResponsesContinuationValidation(t *testing.T) {
 	cases := []struct {
 		name      string

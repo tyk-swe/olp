@@ -36,6 +36,10 @@ type declaredUpload struct {
 	named       bool
 }
 
+func (d declaredUpload) command() uploadCommand {
+	return uploadCommand{upload: d.media != nil, finalize: d.finalize}
+}
+
 func (d declaredUpload) startBody() []byte {
 	if !d.named {
 		return []byte{}
@@ -137,7 +141,7 @@ func (s stateSurface) startUpload(w http.ResponseWriter, r *http.Request) {
 		Limits:     s.kernel.Limits,
 		Guardrails: true,
 	}, func(ctx context.Context) *fault.Error {
-		u := upload{stateSurface: s, w: w, r: r, x: x, authority: authority, route: route, pin: p, state: sessionState{expected: declared.length, contentType: declared.contentType}, command: uploadCommand{finalize: declared.finalize}}
+		u := upload{stateSurface: s, w: w, r: r, x: x, authority: authority, route: route, pin: p, state: sessionState{expected: declared.length, contentType: declared.contentType}, command: declared.command()}
 		var staged chunk
 		if declared.media != nil {
 			staged, err = u.stage(ctx, declared.media)

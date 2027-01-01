@@ -26,6 +26,8 @@
     onClear: () => void;
   } = $props();
 
+  const filtering = $derived(Boolean(batchJobSearch(listState.applied)));
+
   function guardrailLabel(job: BatchJob): string {
     const summary = job.guardrail_summary;
     if (!summary) return 'Not scanned';
@@ -55,9 +57,11 @@
   loading="Loading batch jobs…"
   columns={['Route / operation', 'Provider', 'State', 'Item counts', 'Guardrails']}
   caption="Asynchronous batch jobs"
-  emptyTitle="No matching batch jobs"
-  emptyText="Adjust your filters or submit a batch request through the gateway to monitor jobs here."
-  filtering={Boolean(batchJobSearch(listState.applied))}
+  emptyTitle={filtering ? 'No matching batch jobs' : 'No batch jobs yet'}
+  emptyText={filtering
+    ? 'Adjust or clear your filters to view other batch jobs.'
+    : 'Submit a batch request through the gateway to monitor jobs here.'}
+  {filtering}
   itemLabel={['batch job', 'batch jobs']}
   failureMessage="Batch jobs are unavailable."
   pagesLabel="Batch job pages"

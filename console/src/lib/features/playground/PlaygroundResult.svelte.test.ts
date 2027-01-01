@@ -1,7 +1,8 @@
-import { routes, serve } from '#lib/session/test/transport.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { evalKeys } from '#lib/features/agents/publications/evalApi.js';
 import { findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import PlaygroundResult from './PlaygroundResult.svelte';
 import type { PlaygroundState } from './playgroundState.svelte';
@@ -442,4 +443,108 @@ it.each(['Save test case', 'Cancel'])('returns focus to the dataset disclosure a
   await eventually(() => expect(document.activeElement).toBe(trigger));
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
   expect(trigger.hasAttribute('aria-controls')).toBe(false);
+});
+
+describe('PlaygroundResult dataset query integration', () => {
+  it('fetches datasets lazily only when the disclosure opens and surfaces load errors', async () => {
+    let fetchCount = 0;
+    serve(
+      routes({
+        'GET /api/v1/evals/datasets': () => {
+          fetchCount += 1;
+          return json({ detail: 'Dataset service down' }, 503);
+        }
+      }),
+      ['read', 'configure']
+    );
+
+    const playground = makePlayground({
+      completedRequest: { input: 'Hi', model: 'support-chat' },
+      evaluationContext: { projectId: 'proj-1', variables: {} },
+      mutation: { data: { output_text: 'Hello' } }
+    });
+
+    const { target } = mountWithState(
+      PlaygroundResult,
+      { playground: playground as unknown as PlaygroundState },
+      { attach: true }
+    );
+
+    expect(fetchCount).toBe(0);
+
+    findButton(target, 'Save to dataset')!.click();
+    flushSync();
+
+    await eventually(() => {
+      expect(fetchCount).toBe(1);
+      expect(target.querySelector('[data-testid="save-to-dataset-panel"] .callout.danger')?.textContent).toContain(
+        'Dataset service down'
+      );
+    });
+  });
+
+  it('syncs scoped and unscoped dataset caches on create without invalidating datasetItems and keeps selection when item save fails', async () => {
+    const existing = { id: 'ds-existing', project_id: 'proj-1', name: 'Existing', item_count: 2 };
+    const created = { id: 'ds-new', project_id: 'proj-1', name: 'Playground Eval', item_count: 0 };
+
+    serve(
+      routes({
+        'GET /api/v1/evals/datasets': () => json({ items: [existing] }),
+        'POST /api/v1/evals/datasets': () => json(created, 201),
+        'POST /api/v1/evals/datasets/ds-new/items': () => json({ detail: 'Item save failed' }, 500)
+      }),
+      ['read', 'configure']
+    );
+
+    const playground = makePlayground({
+      completedRequest: { input: 'Prompt text', model: 'support-chat' },
+      evaluationContext: { projectId: 'proj-1', variables: { tier: 'pro' } },
+      mutation: { data: { output_text: 'Model reply' } }
+    });
+
+    const { target, client } = mountWithState(
+      PlaygroundResult,
+      { playground: playground as unknown as PlaygroundState },
+      {
+        attach: true,
+        configureClient: (queryClient) => {
+          queryClient.setQueryData(evalKeys.datasets(), { items: [existing] });
+          queryClient.setQueryData(evalKeys.datasetItems(existing.id), { items: [{ id: 'item-1' }] });
+        }
+      }
+    );
+
+    findButton(target, 'Save to dataset')!.click();
+    flushSync();
+
+    await eventually(() => expect(findControl(target, 'Target dataset', HTMLSelectElement).value).toBe('ds-existing'));
+
+    setFieldValue(findControl(target, 'Target dataset', HTMLSelectElement), '', 'change');
+    setFieldValue(findControl(target, 'New dataset name', HTMLInputElement), 'Playground Eval');
+
+    const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
+    findButton(target, 'Save test case')!.click();
+    flushSync();
+
+    await eventually(() =>
+      expect(target.querySelector('[data-testid="save-to-dataset-panel"] .callout.danger')?.textContent).toContain(
+        'Item save failed'
+      )
+    );
+
+    expect(findControl(target, 'Target dataset', HTMLSelectElement).value).toBe('ds-new');
+    expect(client.getQueryData<{ items: Array<{ id: string }> }>(evalKeys.datasets('proj-1'))?.items[0]?.id).toBe(
+      'ds-new'
+    );
+    expect(client.getQueryData<{ items: Array<{ id: string }> }>(evalKeys.datasets())?.items[0]?.id).toBe('ds-new');
+    expect(client.getQueryState(evalKeys.datasets('proj-1'))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(evalKeys.datasets())?.isInvalidated).toBe(true);
+    expect(client.getQueryState(evalKeys.datasetItems(existing.id))?.isInvalidated).toBe(false);
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: evalKeys.datasets('proj-1'),
+      exact: true,
+      refetchType: 'none'
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: evalKeys.datasets(), exact: true, refetchType: 'none' });
+  });
 });

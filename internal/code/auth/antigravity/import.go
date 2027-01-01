@@ -96,6 +96,11 @@ func (c CredentialImport) Verify(ctx context.Context, client *http.Client) (abi.
 	return abi.GrantRefresh{Profile: ProfileID, RefreshToken: string(encoded), Facts: identity.facts}, nil
 }
 
+func (c CredentialImport) VerifyWithAccessToken(ctx context.Context, client *http.Client, accessToken string) (abi.GrantRefresh, error) {
+	c.accessToken = accessToken
+	return c.Verify(ctx, client)
+}
+
 func (c CredentialImport) Secrets() []string {
 	return []string{c.accessToken, c.authorization.Token, c.authorization.ClientSecret}
 }
