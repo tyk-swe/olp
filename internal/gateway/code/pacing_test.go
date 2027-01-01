@@ -2,6 +2,7 @@ package code
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -185,6 +186,184 @@ func TestCodexPacerConcurrentRetryInPlaceThrottling(t *testing.T) {
 	if _, exists := p.entries["claude-acct"]; exists {
 		t.Fatal("non-Codex adapter should not record throttle in codexPacer")
 	}
+}
+
+func TestCodexPacerZeroValueInitialization(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 19, 4, 0, 0, 0, time.UTC)
+
+	p := &codexPacer{}
+	p.RecordSuccess("acct-absent", now)
+	if p.entries != nil {
+		t.Fatalf("RecordSuccess on absent account allocated entries map: %#v", p.entries)
+	}
+
+	if d := p.ReserveDelay("acct-1", now); d != 0 {
+		t.Fatalf("first ReserveDelay on zero-value pacer = %v, want 0", d)
+	}
+	if p.entries == nil {
+		t.Fatal("ReserveDelay did not initialize entries map")
+	}
+	if burst := p.ReserveDelay("acct-1", now); burst < codexPacerBaseGap || burst >= codexPacerBaseGap+codexPacerJitterSpan {
+		t.Fatalf("burst delay on zero-value pacer = %v, want [%v, %v)", burst, codexPacerBaseGap, codexPacerBaseGap+codexPacerJitterSpan)
+	}
+
+	pEscalate := &codexPacer{}
+	base := codeadapter.Classification{
+		Class:   codemode.CooldownRate,
+		Scope:   codeadapter.ScopeCredential,
+		RetryAt: now.Add(10 * time.Second),
+	}
+	first := pEscalate.EscalateCooldown("acct-2", base, now)
+	if pEscalate.entries == nil {
+		t.Fatal("EscalateCooldown did not initialize entries map")
+	}
+	if !first.RetryAt.Equal(base.RetryAt) {
+		t.Fatalf("first EscalateCooldown altered RetryAt = %v, want %v", first.RetryAt, base.RetryAt)
+	}
+	second := pEscalate.EscalateCooldown("acct-2", base, now.Add(time.Second))
+	if got := second.RetryAt.Sub(now.Add(time.Second)); got != 20*time.Second || !second.EvictEdgePool {
+		t.Fatalf("second EscalateCooldown = %+v (delta=%v), want 20s and EvictEdgePool", second, got)
+	}
+}
+
+func TestForwarderCodexPacingGuards(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 19, 4, 0, 0, 0, time.UTC)
+	base := codeadapter.Classification{
+		Class:   codemode.CooldownRate,
+		Scope:   codeadapter.ScopeCredential,
+		RetryAt: now.Add(10 * time.Second),
+	}
+	validAttempt := func(accountID string) *codeAttempt {
+		return &codeAttempt{
+			attemptSpec: attemptSpec{
+				adapter: codemode.AdapterCodex,
+				permit: sessions.Permit{
+					Account: codemode.Account{ID: accountID},
+				},
+			},
+		}
+	}
+
+	cases := []struct {
+		name      string
+		forwarder *Forwarder
+		attempt   *codeAttempt
+	}{
+		{
+			name:      "nil forwarder",
+			forwarder: nil,
+			attempt:   validAttempt("acct-1"),
+		},
+		{
+			name:      "nil pacer",
+			forwarder: &Forwarder{now: func() time.Time { return now }},
+			attempt:   validAttempt("acct-1"),
+		},
+		{
+			name: "nil attempt",
+			forwarder: &Forwarder{
+				pacer: newCodexPacer(),
+				now:   func() time.Time { return now },
+			},
+			attempt: nil,
+		},
+		{
+			name: "non-codex adapter",
+			forwarder: &Forwarder{
+				pacer: newCodexPacer(),
+				now:   func() time.Time { return now },
+			},
+			attempt: &codeAttempt{
+				attemptSpec: attemptSpec{
+					adapter: codemode.AdapterClaude,
+					permit: sessions.Permit{
+						Account: codemode.Account{ID: "acct-1"},
+					},
+				},
+			},
+		},
+		{
+			name: "empty account id",
+			forwarder: &Forwarder{
+				pacer: newCodexPacer(),
+				now:   func() time.Time { return now },
+			},
+			attempt: validAttempt(""),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if err := tc.forwarder.paceCodex(context.Background(), tc.attempt); err != nil {
+				t.Fatalf("paceCodex returned unexpected error: %v", err)
+			}
+			tc.forwarder.recordCodexSuccess(tc.attempt)
+			tc.forwarder.recordCodexThrottle(tc.attempt, now, base.RetryAt)
+			got := tc.forwarder.escalateCodexCooldown(tc.attempt, base, now)
+			if !got.RetryAt.Equal(base.RetryAt) || got.EvictEdgePool {
+				t.Fatalf("escalateCodexCooldown modified classification: %+v", got)
+			}
+			if tc.forwarder != nil && tc.forwarder.pacer != nil && len(tc.forwarder.pacer.entries) != 0 {
+				t.Fatalf("guarded call mutated pacer entries: %#v", tc.forwarder.pacer.entries)
+			}
+		})
+	}
+
+	t.Run("eligible codex attempt paces, escalates, and resets", func(t *testing.T) {
+		t.Parallel()
+
+		var slept []time.Duration
+		sleepErr := error(nil)
+		f := &Forwarder{
+			pacer: newCodexPacer(),
+			now:   func() time.Time { return now },
+			retrySleep: func(_ context.Context, d time.Duration) error {
+				slept = append(slept, d)
+				return sleepErr
+			},
+		}
+		attempt := validAttempt("acct-eligible")
+
+		if err := f.paceCodex(context.Background(), attempt); err != nil {
+			t.Fatalf("first paceCodex error = %v", err)
+		}
+		if len(slept) != 0 {
+			t.Fatalf("first paceCodex slept %v, want no sleep", slept)
+		}
+
+		if err := f.paceCodex(context.Background(), attempt); err != nil {
+			t.Fatalf("second paceCodex error = %v", err)
+		}
+		if len(slept) != 1 || slept[0] < codexPacerBaseGap || slept[0] >= codexPacerBaseGap+codexPacerJitterSpan {
+			t.Fatalf("second paceCodex slept %v, want 1 duration in [%v, %v)", slept, codexPacerBaseGap, codexPacerBaseGap+codexPacerJitterSpan)
+		}
+
+		sleepErr = errors.New("canceled")
+		if err := f.paceCodex(context.Background(), attempt); err == nil {
+			t.Fatal("paceCodex with failing sleep returned nil error, want refusal")
+		}
+
+		first := f.escalateCodexCooldown(attempt, base, now)
+		if !first.RetryAt.Equal(base.RetryAt) {
+			t.Fatalf("first escalateCodexCooldown = %v, want %v", first.RetryAt, base.RetryAt)
+		}
+		second := f.escalateCodexCooldown(attempt, base, now.Add(time.Second))
+		if got := second.RetryAt.Sub(now.Add(time.Second)); got != 20*time.Second || !second.EvictEdgePool {
+			t.Fatalf("second escalateCodexCooldown = %+v (delta=%v), want 20s and EvictEdgePool", second, got)
+		}
+
+		f.recordCodexSuccess(attempt)
+		afterSuccess := f.escalateCodexCooldown(attempt, base, now.Add(2*time.Second))
+		if !afterSuccess.RetryAt.Equal(base.RetryAt) {
+			t.Fatalf("escalateCodexCooldown after recordCodexSuccess = %v, want unescalated %v", afterSuccess.RetryAt, base.RetryAt)
+		}
+	})
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

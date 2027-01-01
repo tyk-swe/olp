@@ -312,6 +312,9 @@ func (r *running) listen(startup context.Context) error {
 	if r.serving.traceMetrics != nil {
 		live = append(live, r.serving.traceMetrics)
 	}
+	if r.serving.codeMetrics != nil {
+		live = append(live, r.serving.codeMetrics)
+	}
 	if r.stores.pool != nil {
 		live = append(live, database.PoolMetrics("primary", r.stores.pool), database.SessionMetrics(), database.LockMetrics(), access.TransactionMetrics())
 	}

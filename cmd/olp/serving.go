@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"sync/atomic"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/tyk-swe/olp/internal/agents"
 	"github.com/tyk-swe/olp/internal/agents/a2a"
 	"github.com/tyk-swe/olp/internal/agents/runs"
@@ -78,6 +80,7 @@ type serving struct {
 	agents       agentPlane
 	monitor      *agents.TaskMonitor
 	traceMetrics *traces.Metrics
+	codeMetrics  prometheus.Collector
 }
 
 func newServing(f foundation) (serving, error) {
@@ -121,7 +124,7 @@ func newServing(f foundation) (serving, error) {
 			Jobs:      f.media.service,
 			Store:     jobs.NewStore(stores.pool),
 		}, &traces.Store{Pool: stores.pool, Limiter: stores.limiter, Auth: f.core.auth, Metrics: s.traceMetrics})
-		gateway.RegisterCode(gw.Entry, gw.Services, f.public, &code.Services{
+		s.codeMetrics = gateway.RegisterCode(gw.Entry, gw.Services, f.public, &code.Services{
 			Runner:     f.core.runners,
 			Ledger:     codesessions.New(stores.pool),
 			Authorizer: &accounts.Authorizer{Pool: stores.pool, Credentials: f.core.rt, Plugins: f.core.pluginHost},

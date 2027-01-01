@@ -35,7 +35,7 @@ func (v Vendor) Classify(endpoint Endpoint, status int, body []byte, headers htt
 	if IsRunner(v.Adapter) {
 		return Classification{}, false
 	}
-	if edge, ok := classifyEdge(endpoint.Observation == ObserveCodex, status, body, headers, now); ok {
+	if edge, ok := classifyEdge(status, body, headers, now); ok {
 		return edge, true
 	}
 	if v.classify == nil {

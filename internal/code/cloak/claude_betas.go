@@ -3,9 +3,27 @@ package cloak
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
 )
+
+var validClaudeBetaTokenRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,62}[a-z0-9]$`)
+
+func isValidClaudeBetaToken(token string) bool {
+	return validClaudeBetaTokenRe.MatchString(token)
+}
+
+// ManagedClaudeBetas returns a sorted copy of all managed Anthropic-Beta tokens.
+func ManagedClaudeBetas() []string {
+	return slices.Sorted(maps.Keys(managedClaudeBetas))
+}
+
+// IsManagedClaudeBeta reports whether token is a known managed Anthropic-Beta token.
+func IsManagedClaudeBeta(token string) bool {
+	return managedClaudeBetas[strings.TrimSpace(token)]
+}
 
 const (
 	betaClaudeCode            = "claude-code-20250219"
@@ -74,8 +92,8 @@ type claudeBodyFeatures struct {
 	hasThread              bool
 }
 
-func buildClaudeBetas(body []byte, requestedValues []string, oauth, isSubagent, countTokens bool, suppressed []string) string {
-	requested, passthrough := parseRequestedBetas(requestedValues)
+func buildClaudeBetas(body []byte, requestedValues []string, oauth, isSubagent, countTokens bool, suppressed []string, passthroughAllowlist map[string]bool) string {
+	requested, passthrough := parseRequestedBetas(requestedValues, passthroughAllowlist)
 	features := inspectClaudeBody(body)
 	suppressedSet := make(map[string]bool, len(suppressed))
 	for _, s := range suppressed {
@@ -156,17 +174,21 @@ func appendFeatureBetas(add func(string), f claudeBodyFeatures, req map[string]b
 	}
 }
 
-func parseRequestedBetas(values []string) (map[string]bool, []string) {
+func parseRequestedBetas(values []string, allowlist map[string]bool) (map[string]bool, []string) {
 	req := make(map[string]bool)
 	var passthrough []string
 	for _, raw := range values {
 		for part := range strings.SplitSeq(raw, ",") {
 			token := strings.TrimSpace(part)
-			if token == "" {
+			if token == "" || !isValidClaudeBetaToken(token) {
 				continue
 			}
-			req[token] = true
-			if !managedClaudeBetas[token] && !slices.Contains(passthrough, token) {
+			if managedClaudeBetas[token] {
+				req[token] = true
+				continue
+			}
+			if allowlist[token] && !slices.Contains(passthrough, token) {
+				req[token] = true
 				passthrough = append(passthrough, token)
 			}
 		}

@@ -18,25 +18,46 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	codewire "github.com/tyk-swe/olp/internal/code/wire"
 )
 
 const (
-	vendorModel        = "fixture-model"
-	vendorAnswer       = "hello from the fixture vendor"
-	vendorInputTokens  = 4
-	vendorOutputTokens = 6
-	codexAccountID     = "acct-qualify"
-	codexUserID        = "user-qualify"
-	claudeToken        = "qualify-claude-subscription-token"
-	zaiKey             = "qualify-zai-coding-plan-key-1"
-	openCodeGoKey      = "qualify-opencode-go-key-1"
+	vendorModel          = "fixture-model"
+	antigravityModel     = "gemini-fixture-model"
+	vendorAnswer         = "hello from the fixture vendor"
+	vendorInputTokens    = 4
+	vendorOutputTokens   = 6
+	codexAccountID       = "acct-qualify"
+	codexUserID          = "user-qualify"
+	claudeToken          = "qualify-claude-subscription-token"
+	antigravityToken     = "qualify-antigravity-access-token"
+	antigravitySubject   = "qualify-google-subject"
+	antigravityProjectID = "qualify-cloudcode-project"
+	zaiKey               = "qualify-zai-coding-plan-key-1"
+	openCodeGoKey        = "qualify-opencode-go-key-1"
+	openDesignGoKey      = "sk-amr-qualify-opendesign-go-key-1"
+	miniMaxKey           = "sk-cp-qualify-minimax-plan-key-1"
+	kimiKey              = "qualify-kimi-code-key-1"
+	qwenKey              = "sk-sp-qualify-qwen-token-plan-key-1"
 )
+
+var requiredStainlessHeaders = []string{
+	"X-Stainless-Arch",
+	"X-Stainless-Lang",
+	"X-Stainless-OS",
+	"X-Stainless-Package-Version",
+	"X-Stainless-Runtime",
+	"X-Stainless-Runtime-Version",
+}
 
 type vendorRequest struct {
 	Model    string          `json:"model"`
@@ -48,10 +69,179 @@ type vendorRequest struct {
 	raw      []byte
 }
 
+type vendorMux struct {
+	*http.ServeMux
+	wsTurns atomic.Int64
+}
+
 func refuseVendor(w http.ResponseWriter, status int, body string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = io.WriteString(w, body)
+}
+
+func rejectWire(w http.ResponseWriter, format string, args ...any) {
+	http.Error(w, fmt.Sprintf(format, args...), http.StatusBadRequest)
+}
+
+func requestHost(r *http.Request) string {
+	host := strings.TrimSpace(r.Host)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.ToLower(host)
+}
+
+func hasBetaToken(headers http.Header, want string) bool {
+	for _, raw := range headers.Values("Anthropic-Beta") {
+		for part := range strings.SplitSeq(raw, ",") {
+			if strings.TrimSpace(part) == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func headerValueCI(headers http.Header, name string) string {
+	if v := strings.TrimSpace(headers.Get(name)); v != "" {
+		return v
+	}
+	for k, vals := range headers {
+		if strings.EqualFold(k, name) && len(vals) > 0 {
+			if v := strings.TrimSpace(vals[0]); v != "" {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
+func checkNotGoUserAgent(w http.ResponseWriter, r *http.Request) bool {
+	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
+	if strings.HasPrefix(strings.ToLower(ua), "go-http-client/") {
+		rejectWire(w, "unexpected Go default User-Agent %q", ua)
+		return false
+	}
+	return true
+}
+
+// Third-party plans accept the protocol, not the originating client's identity.
+func checkPlanHeaders(w http.ResponseWriter, r *http.Request, clientPrefix string) bool {
+	ua := strings.ToLower(strings.TrimSpace(r.UserAgent()))
+	if ua == "" || strings.HasPrefix(ua, "go-http-client/") || !strings.HasPrefix(ua, clientPrefix) {
+		rejectWire(w, "unexpected plan User-Agent %q", ua)
+		return false
+	}
+	for name := range r.Header {
+		lower := strings.ToLower(name)
+		switch lower {
+		case "originator", "session-id", "session_id", "thread-id", "chatgpt-account-id":
+		default:
+			if !strings.HasPrefix(lower, "x-stainless-") && !strings.HasPrefix(lower, "x-claude-code-") && !strings.HasPrefix(lower, "x-opencode-") && !strings.HasPrefix(lower, "x-codex-") {
+				continue
+			}
+		}
+		rejectWire(w, "unexpected client identity header on plan request: %s", name)
+		return false
+	}
+	return true
+}
+
+func checkClaudeWireHeaders(w http.ResponseWriter, r *http.Request, requireOAuthBeta bool) bool {
+	if got := r.URL.Query().Get("beta"); got != "true" {
+		rejectWire(w, "missing or invalid query parameter beta: got %q, want %q", got, "true")
+		return false
+	}
+	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
+	if !strings.HasPrefix(ua, "claude-cli/") {
+		rejectWire(w, "missing or invalid User-Agent: got %q, want prefix %q", ua, "claude-cli/")
+		return false
+	}
+	if ver := strings.TrimSpace(r.Header.Get("Anthropic-Version")); ver != "2023-06-01" {
+		rejectWire(w, "missing or invalid Anthropic-Version: got %q, want %q", ver, "2023-06-01")
+		return false
+	}
+	if len(r.Header.Values("Anthropic-Beta")) == 0 || strings.TrimSpace(r.Header.Get("Anthropic-Beta")) == "" {
+		rejectWire(w, "missing Anthropic-Beta header")
+		return false
+	}
+	if !requireOAuthBeta {
+		return checkPlanHeaders(w, r, "claude-cli/")
+	}
+	for _, beta := range []string{"oauth-2025-04-20", "claude-code-20250219"} {
+		if !hasBetaToken(r.Header, beta) {
+			rejectWire(w, "missing required Anthropic-Beta token %q in %q", beta, strings.Join(r.Header.Values("Anthropic-Beta"), ","))
+			return false
+		}
+	}
+	for _, name := range requiredStainlessHeaders {
+		if headerValueCI(r.Header, name) == "" {
+			rejectWire(w, "missing required Stainless header %s", name)
+			return false
+		}
+	}
+	if strings.TrimSpace(r.Header.Get("X-Claude-Code-Session-Id")) == "" {
+		rejectWire(w, "missing X-Claude-Code-Session-Id header")
+		return false
+	}
+	return true
+}
+
+func checkCodexWireHeaders(w http.ResponseWriter, r *http.Request, isWS bool) bool {
+	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
+	if ua == "" || strings.HasPrefix(strings.ToLower(ua), "go-http-client/") {
+		rejectWire(w, "missing or invalid Codex User-Agent: got %q", ua)
+		return false
+	}
+	if strings.TrimSpace(r.Header.Get("Originator")) == "" {
+		rejectWire(w, "missing Codex Originator header")
+		return false
+	}
+	if headerValueCI(r.Header, "Session-Id") == "" && headerValueCI(r.Header, "Thread-Id") == "" && headerValueCI(r.Header, "Session_id") == "" {
+		rejectWire(w, "missing Codex Session-Id/Thread-Id header")
+		return false
+	}
+	if isWS {
+		beta := strings.TrimSpace(r.Header.Get("Openai-Beta"))
+		if !strings.Contains(beta, "responses_websockets=") {
+			rejectWire(w, "missing or invalid Codex WebSocket Openai-Beta header: got %q", beta)
+			return false
+		}
+	}
+	return true
+}
+
+func checkOpenCodeWireHeaders(w http.ResponseWriter, r *http.Request, checkNoProject bool) bool {
+	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
+	if !strings.HasPrefix(strings.ToLower(ua), "opencode/") {
+		rejectWire(w, "missing or invalid OpenCode User-Agent: got %q, want prefix %q", ua, "opencode/")
+		return false
+	}
+	if strings.TrimSpace(r.Header.Get("X-Opencode-Session-Id")) == "" {
+		rejectWire(w, "missing X-Opencode-Session-Id header")
+		return false
+	}
+	if checkNoProject && r.Header.Get("X-Opencode-Project") != "" {
+		rejectWire(w, "unexpected X-Opencode-Project header on native OpenCode request: got %q", r.Header.Get("X-Opencode-Project"))
+		return false
+	}
+	return true
+}
+
+func checkAntigravityWireHeaders(w http.ResponseWriter, r *http.Request, stream bool) bool {
+	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
+	if !strings.HasPrefix(ua, "antigravity/hub/") {
+		rejectWire(w, "missing or invalid Antigravity User-Agent: got %q, want prefix %q", ua, "antigravity/hub/")
+		return false
+	}
+	if stream {
+		if got := r.URL.Query().Get("alt"); got != "sse" {
+			rejectWire(w, "missing or invalid Antigravity stream query alt: got %q, want %q", got, "sse")
+			return false
+		}
+	}
+	return true
 }
 
 func decodeVendor(w http.ResponseWriter, r *http.Request, errBody string) (vendorRequest, bool) {
@@ -70,10 +260,66 @@ func bearer(r *http.Request) string {
 	return r.Header.Get("Authorization")
 }
 
-func newVendorMux(codexToken string) *http.ServeMux {
-	mux := http.NewServeMux()
+func writeChatResponse(w http.ResponseWriter, stream bool) {
+	usage := fmt.Sprintf(`{"prompt_tokens":%d,"completion_tokens":%d,"total_tokens":%d}`, vendorInputTokens, vendorOutputTokens, vendorInputTokens+vendorOutputTokens)
+	if !stream {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":%q},"finish_reason":"stop"}],"usage":%s}`, vendorModel, vendorAnswer, usage)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	_, _ = fmt.Fprintf(w, "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":%q,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q},\"finish_reason\":null}]}\n\n", vendorModel, vendorAnswer)
+	_, _ = fmt.Fprintf(w, "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":%q,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":%s}\n\n", vendorModel, usage)
+	_, _ = io.WriteString(w, "data: [DONE]\n\n")
+}
+
+func responsesEvents(answer string) ([]map[string]any, map[string]any) {
+	message := map[string]any{"id": "msg_fixture", "type": "message", "role": "assistant", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": answer, "annotations": []any{}}}}
+	response := map[string]any{
+		"id": "resp_fixture", "object": "response", "created_at": 1, "model": vendorModel, "status": "completed", "error": nil, "incomplete_details": nil,
+		"output": []any{message},
+		"usage":  map[string]int{"input_tokens": vendorInputTokens, "output_tokens": vendorOutputTokens, "total_tokens": vendorInputTokens + vendorOutputTokens},
+	}
+	events := []map[string]any{
+		{"type": "response.created", "sequence_number": 0, "response": map[string]any{"id": "resp_fixture", "object": "response", "created_at": 1, "model": vendorModel, "status": "in_progress", "error": nil, "incomplete_details": nil, "output": []any{}, "usage": nil}},
+		{"type": "response.output_item.added", "sequence_number": 1, "output_index": 0, "item": map[string]any{"id": "msg_fixture", "type": "message", "role": "assistant", "status": "in_progress", "content": []any{}}},
+		{"type": "response.content_part.added", "sequence_number": 2, "item_id": "msg_fixture", "output_index": 0, "content_index": 0, "part": map[string]any{"type": "output_text", "text": "", "annotations": []any{}}},
+		{"type": "response.output_text.delta", "sequence_number": 3, "item_id": "msg_fixture", "output_index": 0, "content_index": 0, "delta": answer, "logprobs": []any{}},
+		{"type": "response.output_item.done", "sequence_number": 4, "output_index": 0, "item": message},
+		{"type": "response.completed", "sequence_number": 5, "response": response},
+	}
+	return events, response
+}
+
+func writeMessagesResponse(w http.ResponseWriter, request vendorRequest) {
+	answer, toolCall := messagesToolLoop(request)
+	if toolCall {
+		writeMessagesToolCall(w, request.firstTool())
+		return
+	}
+	if !request.Stream {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"id":"msg_fixture","type":"message","role":"assistant","model":%q,"content":[{"type":"text","text":%q}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":%d,"output_tokens":%d}}`, vendorModel, answer, vendorInputTokens, vendorOutputTokens)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	_, _ = fmt.Fprintf(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_fixture\",\"type\":\"message\",\"role\":\"assistant\",\"model\":%q,\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":%d,\"output_tokens\":0}}}\n\n", vendorModel, vendorInputTokens)
+	_, _ = io.WriteString(w, "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n")
+	_, _ = fmt.Fprintf(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":%q}}\n\n", answer)
+	_, _ = io.WriteString(w, "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n")
+	_, _ = fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":%d}}\n\n", vendorOutputTokens)
+	_, _ = io.WriteString(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+}
+
+func newVendorMux(codexToken string) *vendorMux {
+	vm := &vendorMux{ServeMux: http.NewServeMux()}
+	mux := vm.ServeMux
 	openAIError := `{"error":{"message":"unknown model","type":"invalid_request_error","code":"model_not_found"}}`
 	badKey := `{"error":{"message":"bad key","type":"invalid_request_error","code":"invalid_api_key"}}`
+	anthropicAuthErr := `{"type":"error","error":{"type":"authentication_error","message":"bad key"}}`
+	anthropicNotFoundErr := `{"type":"error","error":{"type":"not_found_error","message":"unknown model"}}`
+
+	// OpenCode Go chat completions (opencode.ai)
 	mux.HandleFunc("POST /inference/go/openai/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		if bearer(r) != "Bearer "+openCodeGoKey {
 			refuseVendor(w, http.StatusUnauthorized, badKey)
@@ -83,26 +329,43 @@ func newVendorMux(codexToken string) *http.ServeMux {
 		if !ok {
 			return
 		}
-		// The fixture uses a custom provider. Its own session must survive
-		// dispatch without the project header added by compatibility shaping.
-		if request.Stream && (r.Header.Get("X-Opencode-Session-Id") == "" || r.Header.Get("X-Opencode-Project") != "") {
-			http.Error(w, "expected native OpenCode headers", http.StatusBadRequest)
+		// Both cloaked synthetic probes and native OpenCode requests emit
+		// opencode/* User-Agent and X-Opencode-Session-Id; native streaming
+		// requests must not carry X-Opencode-Project from compatibility shaping.
+		if !checkOpenCodeWireHeaders(w, r, request.Stream) {
 			return
 		}
-		usage := fmt.Sprintf(`{"prompt_tokens":%d,"completion_tokens":%d,"total_tokens":%d}`, vendorInputTokens, vendorOutputTokens, vendorInputTokens+vendorOutputTokens)
-		if !request.Stream {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":%q},"finish_reason":"stop"}],"usage":%s}`, vendorModel, vendorAnswer, usage)
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprintf(w, "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":%q,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q},\"finish_reason\":null}]}\n\n", vendorModel, vendorAnswer)
-		_, _ = fmt.Fprintf(w, "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":%q,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":%s}\n\n", vendorModel, usage)
-		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+		writeChatResponse(w, request.Stream)
 	})
+
+	// OpenDesign Go / MiniMax chat completions (/v1/chat/completions)
+	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		expectedKey := openDesignGoKey
+		if requestHost(r) == "api.minimax.io" {
+			expectedKey = miniMaxKey
+		}
+		if bearer(r) != "Bearer "+expectedKey {
+			refuseVendor(w, http.StatusUnauthorized, badKey)
+			return
+		}
+		request, ok := decodeVendor(w, r, openAIError)
+		if !ok {
+			return
+		}
+		if !checkNotGoUserAgent(w, r) {
+			return
+		}
+		if request.Stream && !checkPlanHeaders(w, r, "opencode/") {
+			return
+		}
+		writeChatResponse(w, request.Stream)
+	})
+
+	// Codex & ZAI Responses over HTTP
 	responses := func(w http.ResponseWriter, r *http.Request) {
 		token, account := codexToken, codexAccountID
-		if r.URL.Path == "/api/v1/responses" {
+		isCodex := r.URL.Path == "/backend-api/codex/responses"
+		if !isCodex {
 			token, account = zaiKey, ""
 		}
 		if bearer(r) != "Bearer "+token || r.Header.Get("Chatgpt-Account-Id") != account {
@@ -113,75 +376,200 @@ func newVendorMux(codexToken string) *http.ServeMux {
 		if !ok {
 			return
 		}
-		if request.Stream && token == zaiKey && r.Header.Get("Originator") == "" {
-			http.Error(w, "expected native Codex originator", http.StatusBadRequest)
-			return
+		if isCodex {
+			if !checkCodexWireHeaders(w, r, false) {
+				return
+			}
+		} else {
+			if !checkNotGoUserAgent(w, r) {
+				return
+			}
+			if request.Stream && !checkPlanHeaders(w, r, "codex") {
+				return
+			}
 		}
 		answer, toolCall := responsesToolLoop(request)
 		if toolCall {
 			writeResponsesToolCall(w, request.firstTool(), slices.Contains(request.Include, "reasoning.encrypted_content"))
 			return
 		}
-		message := map[string]any{"id": "msg_fixture", "type": "message", "role": "assistant", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": answer, "annotations": []any{}}}}
-		response := map[string]any{
-			"id": "resp_fixture", "object": "response", "created_at": 1, "model": vendorModel, "status": "completed", "error": nil, "incomplete_details": nil,
-			"output": []any{message},
-			"usage":  map[string]int{"input_tokens": vendorInputTokens, "output_tokens": vendorOutputTokens, "total_tokens": vendorInputTokens + vendorOutputTokens},
-		}
+		events, response := responsesEvents(answer)
 		if !request.Stream {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(response)
 			return
 		}
-		created, _ := json.Marshal(map[string]any{"type": "response.created", "sequence_number": 0, "response": map[string]any{"id": "resp_fixture", "object": "response", "created_at": 1, "model": vendorModel, "status": "in_progress", "error": nil, "incomplete_details": nil, "output": []any{}, "usage": nil}})
-		added, _ := json.Marshal(map[string]any{"type": "response.output_item.added", "sequence_number": 1, "output_index": 0, "item": map[string]any{"id": "msg_fixture", "type": "message", "role": "assistant", "status": "in_progress", "content": []any{}}})
-		part, _ := json.Marshal(map[string]any{"type": "response.content_part.added", "sequence_number": 2, "item_id": "msg_fixture", "output_index": 0, "content_index": 0, "part": map[string]any{"type": "output_text", "text": "", "annotations": []any{}}})
-		delta, _ := json.Marshal(map[string]any{"type": "response.output_text.delta", "sequence_number": 3, "item_id": "msg_fixture", "output_index": 0, "content_index": 0, "delta": answer, "logprobs": []any{}})
-		item, _ := json.Marshal(map[string]any{"type": "response.output_item.done", "sequence_number": 4, "output_index": 0, "item": message})
-		terminal, _ := json.Marshal(map[string]any{"type": "response.completed", "sequence_number": 5, "response": response})
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprintf(w, "event: response.created\ndata: %s\n\nevent: response.output_item.added\ndata: %s\n\nevent: response.content_part.added\ndata: %s\n\nevent: response.output_text.delta\ndata: %s\n\nevent: response.output_item.done\ndata: %s\n\nevent: response.completed\ndata: %s\n\n", created, added, part, delta, item, terminal)
+		writeSSE(w, events...)
 	}
 	mux.HandleFunc("POST /backend-api/codex/responses", responses)
 	mux.HandleFunc("POST /api/v1/responses", responses)
-	messages := func(w http.ResponseWriter, r *http.Request) {
-		token := zaiKey
-		if r.URL.Path == "/v1/messages" {
-			token = claudeToken
-		}
-		if bearer(r) != "Bearer "+token {
-			refuseVendor(w, http.StatusUnauthorized, `{"type":"error","error":{"type":"authentication_error","message":"bad key"}}`)
+
+	// Codex Responses over WebSocket
+	mux.HandleFunc("GET /backend-api/codex/responses", func(w http.ResponseWriter, r *http.Request) {
+		if bearer(r) != "Bearer "+codexToken || r.Header.Get("Chatgpt-Account-Id") != codexAccountID {
+			refuseVendor(w, http.StatusUnauthorized, badKey)
 			return
 		}
-		request, ok := decodeVendor(w, r, `{"type":"error","error":{"type":"not_found_error","message":"unknown model"}}`)
+		if !checkCodexWireHeaders(w, r, true) {
+			return
+		}
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.CloseNow() }()
+		conn.SetReadLimit(codewire.MaxBody)
+		for {
+			kind, data, err := conn.Read(r.Context())
+			if err != nil {
+				return
+			}
+			if kind != websocket.MessageText && kind != websocket.MessageBinary {
+				continue
+			}
+			var frame struct {
+				Type  string `json:"type"`
+				Model string `json:"model"`
+			}
+			if err := json.Unmarshal(data, &frame); err != nil || frame.Type != "response.create" || frame.Model != vendorModel {
+				_ = conn.Close(websocket.StatusPolicyViolation, "invalid response.create frame")
+				return
+			}
+			vm.wsTurns.Add(1)
+			events, _ := responsesEvents(vendorAnswer)
+			for _, event := range events {
+				encoded, err := json.Marshal(event)
+				if err != nil {
+					return
+				}
+				if err := conn.Write(r.Context(), websocket.MessageText, encoded); err != nil {
+					return
+				}
+			}
+		}
+	})
+
+	// Anthropic Messages: Claude (api.anthropic.com) & OpenDesign Go (/v1/messages)
+	mux.HandleFunc("POST /v1/messages", func(w http.ResponseWriter, r *http.Request) {
+		if requestHost(r) == "amr-link.open-design.ai" {
+			if bearer(r) != "Bearer "+openDesignGoKey {
+				refuseVendor(w, http.StatusUnauthorized, anthropicAuthErr)
+				return
+			}
+			request, ok := decodeVendor(w, r, anthropicNotFoundErr)
+			if !ok {
+				return
+			}
+			if !checkNotGoUserAgent(w, r) {
+				return
+			}
+			if request.Stream && !checkClaudeWireHeaders(w, r, false) {
+				return
+			}
+			writeMessagesResponse(w, request)
+			return
+		}
+		if bearer(r) != "Bearer "+claudeToken {
+			refuseVendor(w, http.StatusUnauthorized, anthropicAuthErr)
+			return
+		}
+		if !checkClaudeWireHeaders(w, r, true) {
+			return
+		}
+		request, ok := decodeVendor(w, r, anthropicNotFoundErr)
 		if !ok {
 			return
 		}
-		if request.Stream && token == zaiKey && r.Header.Get("X-Claude-Code-Session-Id") == "" {
-			http.Error(w, "expected native Claude Code session", http.StatusBadRequest)
-			return
+		writeMessagesResponse(w, request)
+	})
+
+	// Coding-plan Anthropic Messages endpoints (ZAI, MiniMax, Qwen, Kimi)
+	planMessages := func(expectedToken string, apiKeyHeader bool) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if apiKeyHeader {
+				if r.Header.Get("X-Api-Key") != expectedToken || bearer(r) != "" {
+					refuseVendor(w, http.StatusUnauthorized, anthropicAuthErr)
+					return
+				}
+			} else if bearer(r) != "Bearer "+expectedToken {
+				refuseVendor(w, http.StatusUnauthorized, anthropicAuthErr)
+				return
+			}
+			request, ok := decodeVendor(w, r, anthropicNotFoundErr)
+			if !ok {
+				return
+			}
+			if !checkNotGoUserAgent(w, r) {
+				return
+			}
+			if request.Stream && !checkClaudeWireHeaders(w, r, false) {
+				return
+			}
+			writeMessagesResponse(w, request)
 		}
-		answer, toolCall := messagesToolLoop(request)
-		if toolCall {
-			writeMessagesToolCall(w, request.firstTool())
-			return
-		}
-		if !request.Stream {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = fmt.Fprintf(w, `{"id":"msg_fixture","type":"message","role":"assistant","model":%q,"content":[{"type":"text","text":%q}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":%d,"output_tokens":%d}}`, vendorModel, answer, vendorInputTokens, vendorOutputTokens)
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprintf(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_fixture\",\"type\":\"message\",\"role\":\"assistant\",\"model\":%q,\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":%d,\"output_tokens\":0}}}\n\n", vendorModel, vendorInputTokens)
-		_, _ = io.WriteString(w, "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n")
-		_, _ = fmt.Fprintf(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":%q}}\n\n", answer)
-		_, _ = io.WriteString(w, "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n")
-		_, _ = fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":%d}}\n\n", vendorOutputTokens)
-		_, _ = io.WriteString(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
 	}
-	mux.HandleFunc("POST /api/anthropic/v1/messages", messages)
-	mux.HandleFunc("POST /v1/messages", messages)
-	return mux
+	mux.HandleFunc("POST /api/anthropic/v1/messages", planMessages(zaiKey, false))
+	mux.HandleFunc("POST /anthropic/v1/messages", planMessages(miniMaxKey, false))
+	mux.HandleFunc("POST /apps/anthropic/v1/messages", planMessages(qwenKey, false))
+	mux.HandleFunc("POST /coding/v1/messages", planMessages(kimiKey, true))
+
+	// Antigravity Cloud Code Gemini endpoints (daily-cloudcode-pa.googleapis.com)
+	antigravityHandler := func(stream bool) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if bearer(r) != "Bearer "+antigravityToken {
+				refuseVendor(w, http.StatusUnauthorized, `{"error":{"code":401,"message":"bad key","status":"UNAUTHENTICATED"}}`)
+				return
+			}
+			if !checkAntigravityWireHeaders(w, r, stream) {
+				return
+			}
+			raw, readErr := io.ReadAll(r.Body)
+			body, decodeErr := codewire.Decode(raw, r.Header.Get("Content-Encoding"), codewire.MaxBody)
+			var envelope struct {
+				Project     string          `json:"project"`
+				Model       string          `json:"model"`
+				UserAgent   string          `json:"userAgent"`
+				RequestType string          `json:"requestType"`
+				Request     json.RawMessage `json:"request"`
+			}
+			if err := cmp.Or(readErr, decodeErr, json.Unmarshal(body, &envelope)); err != nil {
+				rejectWire(w, "invalid Antigravity request envelope: %v", err)
+				return
+			}
+			if envelope.Project != antigravityProjectID || envelope.Model != antigravityModel || envelope.UserAgent != "antigravity" || envelope.RequestType != "agent" || len(envelope.Request) == 0 {
+				rejectWire(w, "invalid Antigravity envelope fields: project=%q model=%q userAgent=%q requestType=%q", envelope.Project, envelope.Model, envelope.UserAgent, envelope.RequestType)
+				return
+			}
+			payload := map[string]any{
+				"response": map[string]any{
+					"candidates": []any{map[string]any{
+						"content": map[string]any{
+							"role":  "model",
+							"parts": []any{map[string]any{"text": vendorAnswer}},
+						},
+						"finishReason": "STOP",
+					}},
+					"usageMetadata": map[string]int{
+						"promptTokenCount":     vendorInputTokens,
+						"candidatesTokenCount": vendorOutputTokens,
+						"totalTokenCount":      vendorInputTokens + vendorOutputTokens,
+					},
+				},
+			}
+			encoded, _ := json.Marshal(payload)
+			if !stream {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write(encoded)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", encoded)
+		}
+	}
+	mux.HandleFunc("POST /v1internal:generateContent", antigravityHandler(false))
+	mux.HandleFunc("POST /v1internal:streamGenerateContent", antigravityHandler(true))
+
+	return vm
 }
 
 type vendorProxy struct {
@@ -217,6 +605,18 @@ func (l *singleConnListener) Accept() (net.Conn, error) {
 func (l *singleConnListener) Close() error   { return nil }
 func (l *singleConnListener) Addr() net.Addr { return l.conn.LocalAddr() }
 
+var fixtureVendorHosts = []string{
+	"chatgpt.com",
+	"api.z.ai",
+	"opencode.ai",
+	"api.anthropic.com",
+	"daily-cloudcode-pa.googleapis.com",
+	"api.kimi.ai",
+	"api.minimax.io",
+	"token-plan.ap-southeast-1.maas.aliyuncs.com",
+	"amr-link.open-design.ai",
+}
+
 func newVendorProxy(t *testing.T, handler http.Handler) vendorProxy {
 	t.Helper()
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -238,7 +638,7 @@ func newVendorProxy(t *testing.T, handler http.Handler) vendorProxy {
 	}
 	roots := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}))
 	certificates := map[string]tls.Certificate{}
-	for i, host := range []string{"chatgpt.com", "api.z.ai", "opencode.ai", "api.anthropic.com"} {
+	for i, host := range fixtureVendorHosts {
 		leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if err != nil {
 			t.Fatal(err)
@@ -295,4 +695,117 @@ func newVendorProxy(t *testing.T, handler http.Handler) vendorProxy {
 		}
 	}()
 	return vendorProxy{url: "http://" + listener.Addr().String(), roots: roots}
+}
+
+func TestVendorMuxRejectsInvalidWireHeaders(t *testing.T) {
+	codexToken, _ := codexFixtureToken()
+	vm := newVendorMux(codexToken)
+
+	validClaudeRequest := func() *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "https://api.anthropic.com/v1/messages?beta=true", strings.NewReader(`{"model":"fixture-model","messages":[{"role":"user","content":"hi"}]}`))
+		r.Header.Set("Authorization", "Bearer "+claudeToken)
+		r.Header.Set("User-Agent", "claude-cli/2.1.358 (external, cli)")
+		r.Header.Set("Anthropic-Version", "2023-06-01")
+		r.Header.Set("Anthropic-Beta", "claude-code-20250219,oauth-2025-04-20")
+		r.Header.Set("X-Claude-Code-Session-Id", "session-1")
+		for _, name := range requiredStainlessHeaders {
+			r.Header.Set(name, "test-value")
+		}
+		return r
+	}
+
+	validCodexRequest := func() *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "https://chatgpt.com/backend-api/codex/responses", strings.NewReader(`{"model":"fixture-model","input":"hi"}`))
+		r.Header.Set("Authorization", "Bearer "+codexToken)
+		r.Header.Set("Chatgpt-Account-Id", codexAccountID)
+		r.Header.Set("User-Agent", "codex_cli_rs/0.180.0")
+		r.Header.Set("Originator", "codex_cli_rs")
+		r.Header.Set("Session-Id", "session-1")
+		r.Header.Set("Thread-Id", "session-1")
+		return r
+	}
+
+	cases := []struct {
+		name    string
+		build   func() *http.Request
+		wantSub string
+	}{
+		{
+			name: "claude missing beta query",
+			build: func() *http.Request {
+				r := validClaudeRequest()
+				r.URL.RawQuery = ""
+				return r
+			},
+			wantSub: "beta",
+		},
+		{
+			name: "claude invalid User-Agent",
+			build: func() *http.Request {
+				r := validClaudeRequest()
+				r.Header.Set("User-Agent", "Go-http-client/1.1")
+				return r
+			},
+			wantSub: "User-Agent",
+		},
+		{
+			name: "claude invalid Anthropic-Version",
+			build: func() *http.Request {
+				r := validClaudeRequest()
+				r.Header.Set("Anthropic-Version", "2020-01-01")
+				return r
+			},
+			wantSub: "Anthropic-Version",
+		},
+		{
+			name: "claude missing Anthropic-Beta oauth token",
+			build: func() *http.Request {
+				r := validClaudeRequest()
+				r.Header.Set("Anthropic-Beta", "claude-code-20250219")
+				return r
+			},
+			wantSub: "Anthropic-Beta",
+		},
+		{
+			name: "claude missing X-Stainless header",
+			build: func() *http.Request {
+				r := validClaudeRequest()
+				r.Header.Del("X-Stainless-Runtime")
+				return r
+			},
+			wantSub: "X-Stainless-Runtime",
+		},
+		{
+			name: "codex missing Session-Id and Thread-Id",
+			build: func() *http.Request {
+				r := validCodexRequest()
+				r.Header.Del("Session-Id")
+				r.Header.Del("Thread-Id")
+				return r
+			},
+			wantSub: "Session-Id/Thread-Id",
+		},
+		{
+			name: "codex default Go User-Agent",
+			build: func() *http.Request {
+				r := validCodexRequest()
+				r.Header.Set("User-Agent", "Go-http-client/1.1")
+				return r
+			},
+			wantSub: "User-Agent",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			vm.ServeHTTP(rec, tc.build())
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body=%q", rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), tc.wantSub) {
+				t.Fatalf("body = %q, want substring %q", rec.Body.String(), tc.wantSub)
+			}
+		})
+	}
 }

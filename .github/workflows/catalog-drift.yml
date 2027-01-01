@@ -1,7 +1,9 @@
 name: Catalog drift
-# Compares the reference catalog with what each vendor lists and keeps one
-# issue up to date for a maintainer to review. Corrections land as reviewed
-# pull requests that re-sign the catalog; nothing here edits it.
+# Compares the reference catalog with what each vendor lists, runs read-only
+# code-mode drift probes (OAuth discovery/metadata, coding-plan upstream hosts,
+# and managed Anthropic beta tokens), and keeps one issue up to date for a
+# maintainer to review. Corrections land as reviewed pull requests; nothing
+# here edits the catalog or claude_betas.go.
 on:
   schedule:
     - cron: '17 6 * * 1'
@@ -32,7 +34,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Compare the catalog with vendor listings
+      - name: Compare the catalog and run code-mode drift probes
         env:
           OPENAI_API_KEY: ${{ secrets.OLP_LIVE_OPENAI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.OLP_LIVE_ANTHROPIC_API_KEY }}
