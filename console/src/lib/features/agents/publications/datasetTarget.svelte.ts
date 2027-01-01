@@ -1,27 +1,46 @@
 import { untrack } from 'svelte';
-import { listProjects, type Project } from '#lib/domain/projects/api.js';
+import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+import { projectQueries, type Project } from '#lib/domain/projects/api.js';
 import { errorMessage } from '#lib/management/http.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
-import { createEvalDataset, listEvalDatasets, type EvalDataset } from './evalApi.js';
+import { createEvalDataset, evalQueries, recordCreatedEvalDataset, type EvalDataset } from './evalApi.js';
 
 /**
  * The existing or new dataset that a save dialog writes to. `projectId` is the
  * caller's fixed project, or blank when the user chooses one for a new dataset.
  */
 export class DatasetTarget {
-  datasets = $state<EvalDataset[]>([]);
-  projects = $state<Project[]>([]);
-  loading = $state(true);
-  loadError = $state('');
   private selectedDatasetIdValue = $state('');
   private selectedProjectIdValue = $state('');
   private newDatasetNameValue = $state('');
   datasetError = $state('');
   projectError = $state('');
   nameError = $state('');
-  private reloadToken = $state(0);
+  private reloading = $state(false);
+  private initializedDatasetScope: string | null = null;
+  private initializedProjects = false;
+  private readonly queryClient = useQueryClient();
   private readonly role = useRole();
+  private readonly datasetsQuery;
+  private readonly projectsQuery;
   readonly canCreate = $derived(this.role.allows('POST /api/v1/evals/datasets'));
+
+  get datasets(): EvalDataset[] {
+    return this.datasetsQuery.isError ? [] : (this.datasetsQuery.data?.items ?? []);
+  }
+
+  get projects(): Project[] {
+    return !this.projectId() && !this.projectsQuery.isError ? (this.projectsQuery.data ?? []) : [];
+  }
+
+  get loading(): boolean {
+    return this.reloading || this.datasetsQuery.isPending || (!this.projectId() && this.projectsQuery.isPending);
+  }
+
+  get loadError(): string {
+    if (this.reloading || !this.datasetsQuery.isError) return '';
+    return errorMessage(this.datasetsQuery.error, 'Failed to load evaluation datasets.');
+  }
 
   get selectedDatasetId() {
     return this.selectedDatasetIdValue;
@@ -65,56 +84,86 @@ export class DatasetTarget {
     private readonly projectId: () => string | undefined,
     private readonly report: (message: string) => void
   ) {
+    this.datasetsQuery = createQuery(() => ({
+      ...evalQueries.datasets(this.projectId() || undefined),
+      notifyOnChangeProps: 'all'
+    }));
+    this.projectsQuery = createQuery(() => ({
+      ...projectQueries.all(),
+      enabled: !this.projectId(),
+      notifyOnChangeProps: 'all'
+    }));
+
     $effect(() => {
-      const controller = new AbortController();
-      const { signal } = controller;
-      const project = projectId();
-      void this.reloadToken;
-      // The setter reads the current value; tracking it here would rerun the load.
-      if (project) {
-        untrack(() => (this.selectedProjectId = project));
-      }
-      this.loading = true;
-      this.loadError = '';
-      this.clearErrors();
-      const load = async () => {
-        try {
-          const [datasetRes, projectList] = await Promise.all([
-            listEvalDatasets(project || undefined, signal),
-            !project ? listProjects(signal).catch(() => []) : Promise.resolve([])
-          ]);
-          if (signal.aborted) return;
-          this.datasets = datasetRes.items;
-          this.projects = projectList;
-          if (!this.datasets.some((dataset) => dataset.id === this.selectedDatasetId)) {
-            this.selectedDatasetId = this.datasets[0]?.id ?? '';
-          }
-          if (project) {
-            this.selectedProjectId = project;
-          } else if (!projectList.some((item) => item.id === this.selectedProjectId)) {
-            this.selectedProjectId = projectList[0]?.id ?? '';
-          }
-        } catch (cause) {
-          if (!signal.aborted) {
-            this.datasets = [];
-            this.selectedDatasetId = '';
-            this.loadError = errorMessage(cause, 'Failed to load evaluation datasets.');
-          }
-        } finally {
-          if (!signal.aborted) {
-            this.loading = false;
+      const project = this.projectId();
+      untrack(() => {
+        if (project) {
+          this.selectedProjectId = project;
+        }
+        this.clearErrors();
+      });
+    });
+
+    $effect(() => {
+      const project = this.projectId();
+      const scopeKey = project || '';
+      const datasets = this.datasets;
+      const datasetsSuccess = this.datasetsQuery.isSuccess;
+      const datasetsError = this.datasetsQuery.isError;
+      const projects = this.projects;
+      const projectsSettled = Boolean(project) || this.projectsQuery.isSuccess || this.projectsQuery.isError;
+
+      untrack(() => {
+        if (datasetsError) {
+          this.selectedDatasetId = '';
+          this.initializedDatasetScope = null;
+        } else if (datasetsSuccess) {
+          const currentValid =
+            Boolean(this.selectedDatasetId) && datasets.some((dataset) => dataset.id === this.selectedDatasetId);
+          if (this.selectedDatasetId && !currentValid) {
+            this.selectedDatasetId = datasets[0]?.id ?? '';
+            this.initializedDatasetScope = scopeKey;
+          } else if (this.initializedDatasetScope !== scopeKey) {
+            if (!currentValid) {
+              this.selectedDatasetId = datasets[0]?.id ?? '';
+            }
+            this.initializedDatasetScope = scopeKey;
           }
         }
-      };
-      void load();
-      return () => {
-        controller.abort();
-      };
+
+        if (project) {
+          this.selectedProjectId = project;
+          this.initializedProjects = false;
+        } else if (projectsSettled) {
+          const currentProjectValid =
+            Boolean(this.selectedProjectId) && projects.some((item) => item.id === this.selectedProjectId);
+          if (this.selectedProjectId && !currentProjectValid) {
+            this.selectedProjectId = projects[0]?.id ?? '';
+            this.initializedProjects = true;
+          } else if (!this.initializedProjects) {
+            if (!currentProjectValid) {
+              this.selectedProjectId = projects[0]?.id ?? '';
+            }
+            this.initializedProjects = true;
+          }
+        }
+      });
     });
   }
 
   reload() {
-    this.reloadToken += 1;
+    if (this.reloading) return;
+    this.reloading = true;
+    this.initializedDatasetScope = null;
+    this.initializedProjects = false;
+    this.clearErrors();
+    const refetches: Promise<unknown>[] = [this.datasetsQuery.refetch()];
+    if (!this.projectId()) {
+      refetches.push(this.projectsQuery.refetch());
+    }
+    void Promise.all(refetches).finally(() => {
+      this.reloading = false;
+    });
   }
 
   get offersProjects() {
@@ -168,7 +217,7 @@ export class DatasetTarget {
     const name = this.newDatasetName.trim();
     const owningProjectId = this.projectId() || this.selectedProjectId;
     const created = await createEvalDataset({ project_id: owningProjectId, name }, crypto.randomUUID());
-    this.datasets = [created, ...this.datasets];
+    recordCreatedEvalDataset(this.queryClient, created, this.projectId());
     this.selectedDatasetId = created.id;
     this.newDatasetName = '';
     this.clearErrors();

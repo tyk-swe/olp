@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { handoffFocusOnUnmount } from '#lib/a11y/focusHandoff.js';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
@@ -17,8 +19,8 @@
   import {
     createEvalDataset,
     createEvalDatasetItem,
-    listEvalDatasets,
-    type EvalDataset
+    evalQueries,
+    recordCreatedEvalDataset
   } from '#lib/features/agents/publications/evalApi.js';
   import OperationResult from './OperationResult.svelte';
   import type { PlaygroundToolExecution } from './api';
@@ -28,17 +30,32 @@
 
   let { playground }: { playground: PlaygroundState } = $props();
   let showRawFrames = $state(false);
+  const queryClient = useQueryClient();
   const access = useRole();
   const saveDatasetPanelId = $props.id();
   let saveDatasetOpen = $state(false);
   let saveEpoch = 0;
+  let initializedDatasetSelection = false;
   let inputDraft = $state('');
-  let datasets = $state<EvalDataset[]>([]);
   let selectedDatasetId = $state('');
   let newDatasetName = $state('');
   let expectedOutputDraft = $state('');
   let savingDataset = $state(false);
   let saveDatasetError = $state('');
+
+  const datasetProjectId = $derived(playground.evaluationContext?.projectId || undefined);
+  const datasetsQuery = createQuery(() => ({
+    ...evalQueries.datasets(datasetProjectId),
+    enabled: saveDatasetOpen,
+    notifyOnChangeProps: 'all'
+  }));
+  const datasets = $derived(saveDatasetOpen && !datasetsQuery.isError ? (datasetsQuery.data?.items ?? []) : []);
+  const datasetLoadError = $derived(
+    saveDatasetOpen && datasetsQuery.isError
+      ? errorMessage(datasetsQuery.error, 'Failed to load evaluation datasets.')
+      : ''
+  );
+  const displayedDatasetError = $derived(saveDatasetError || datasetLoadError);
 
   const response = $derived(playground.mutation.data);
   const toolExecutions = $derived<PlaygroundToolExecution[]>(
@@ -177,9 +194,9 @@
 
   function resetDatasetSave() {
     saveEpoch++;
+    initializedDatasetSelection = false;
     saveDatasetOpen = false;
     savingDataset = false;
-    datasets = [];
     selectedDatasetId = '';
     newDatasetName = '';
     expectedOutputDraft = '';
@@ -192,24 +209,40 @@
     resetDatasetSave();
   });
 
-  async function openSaveToDataset() {
+  $effect(() => {
+    if (!saveDatasetOpen) {
+      initializedDatasetSelection = false;
+      return;
+    }
+    const items = datasets;
+    const isSuccess = datasetsQuery.isSuccess;
+    if (!isSuccess) return;
+    untrack(() => {
+      if (selectedDatasetId && !items.some((ds) => ds.id === selectedDatasetId)) {
+        selectedDatasetId = !newDatasetName ? (items[0]?.id ?? '') : '';
+        initializedDatasetSelection = true;
+        return;
+      }
+      if (!initializedDatasetSelection) {
+        if (!selectedDatasetId && !newDatasetName && items.length > 0) {
+          selectedDatasetId = items[0].id;
+        }
+        initializedDatasetSelection = true;
+      }
+    });
+  });
+
+  function openSaveToDataset() {
     const request = playground.completedRequest;
     if (saveDatasetOpen || !request) return resetDatasetSave();
-    const epoch = ++saveEpoch;
+    saveEpoch++;
     saveDatasetOpen = true;
+    saveDatasetError = '';
     expectedOutputDraft = savableOutput;
     inputDraft =
       request.input ??
       request.messages?.findLast((message) => message.role === 'user')?.content ??
       (typeof request.request?.input === 'string' ? request.request.input : '');
-    try {
-      const list = await listEvalDatasets(playground.evaluationContext?.projectId);
-      if (epoch !== saveEpoch || request !== playground.completedRequest) return;
-      datasets = list.items;
-      if (!newDatasetName && datasets.length > 0) selectedDatasetId = datasets[0].id;
-    } catch (cause) {
-      if (epoch === saveEpoch) saveDatasetError = errorMessage(cause, 'Failed to load evaluation datasets.');
-    }
   }
 
   async function saveToDataset() {
@@ -236,8 +269,8 @@
           { project_id: context.projectId, name: newDatasetName.trim() },
           crypto.randomUUID()
         );
+        recordCreatedEvalDataset(queryClient, created, datasetProjectId);
         if (epoch !== saveEpoch || request !== playground.completedRequest) return;
-        datasets = [created, ...datasets];
         targetDatasetId = created.id;
         selectedDatasetId = created.id;
         newDatasetName = '';
@@ -389,7 +422,7 @@
         <Button
           variant="quiet"
           disabled={savingDataset}
-          onclick={() => void openSaveToDataset()}
+          onclick={openSaveToDataset}
           data-testid="save-to-dataset-btn"
           aria-expanded={saveDatasetOpen}
           aria-controls={saveDatasetOpen ? saveDatasetPanelId : undefined}
@@ -411,8 +444,8 @@
       use:handoffFocusOnUnmount={{ target: '[data-testid="save-to-dataset-btn"]' }}
     >
       <strong>Save run as evaluation test case</strong>
-      {#if saveDatasetError}
-        <Callout tone="danger">{saveDatasetError}</Callout>
+      {#if displayedDatasetError}
+        <Callout tone="danger">{displayedDatasetError}</Callout>
       {/if}
       <SelectField
         label="Target dataset"
