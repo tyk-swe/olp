@@ -108,6 +108,7 @@ func writeQuotedJSON(buf *bytes.Buffer, val string) {
 }
 
 func resolveClaudeSessionUUID(input RequestInput) string {
+	seed := claudeIdentitySeed(input)
 	for _, candidate := range []string{
 		strings.TrimSpace(getHeaderCI(input.Headers, "X-Claude-Code-Session-Id")),
 		strings.TrimSpace(input.SessionID),
@@ -117,11 +118,19 @@ func resolveClaudeSessionUUID(input RequestInput) string {
 			continue
 		}
 		if parsed, err := uuid.Parse(candidate); err == nil {
-			return parsed.String()
+			candidate = parsed.String()
 		}
-		return uuid.NewSHA1(uuid.NameSpaceOID, []byte("olp-claude-session\x00"+candidate)).String()
+		return uuid.NewSHA1(uuid.NameSpaceOID, []byte("olp-claude-session\x00"+seed+"\x00"+candidate)).String()
 	}
 	return uuid.NewString()
+}
+
+func deriveClaudePromptHeaderUUID(input RequestInput, promptID string) string {
+	seed := claudeIdentitySeed(input)
+	if parsed, err := uuid.Parse(promptID); err == nil {
+		promptID = parsed.String()
+	}
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("olp-claude-prompt-header\x00"+seed+"\x00"+promptID)).String()
 }
 
 func resolveClaudeAccountUUID(input RequestInput) string {
