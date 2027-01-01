@@ -232,14 +232,14 @@ func TestTranslateUserMedia(t *testing.T) {
 			wire.Chat:      `{"type":"file","file":{"filename":"` + fileName + `","file_data":"` + pdfURL + `"}}`,
 			wire.Responses: `{"type":"input_file","filename":"` + fileName + `","file_data":"` + pdfURL + `"}`,
 			wire.Anthropic: `{"type":"document","title":"` + fileName + `","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}`,
-			wire.Gemini:    `{"inlineData":{"displayName":"` + fileName + `","mimeType":"application/pdf","data":"eA=="}}`,
+			wire.Gemini:    `{"inlineData":{"mimeType":"application/pdf","data":"eA=="}}`,
 			wire.Bedrock:   `{"document":{"format":"pdf","name":"document-1-2","source":{"bytes":"eA=="}}}`,
 		}},
 		{"document", "url", map[wire.Format]string{
 			wire.Chat:      "",
 			wire.Responses: `{"type":"input_file","filename":"` + fileName + `","file_url":"` + remote + `"}`,
 			wire.Anthropic: `{"type":"document","title":"` + fileName + `","source":{"type":"url","url":"` + remote + `"}}`,
-			wire.Gemini:    `{"fileData":{"displayName":"` + fileName + `","mimeType":"application/pdf","fileUri":"` + remote + `"}}`,
+			wire.Gemini:    `{"fileData":{"mimeType":"application/pdf","fileUri":"` + remote + `"}}`,
 			wire.Bedrock:   "",
 		}},
 		{"audio", "inline", map[wire.Format]string{
@@ -267,6 +267,17 @@ func TestTranslateUserMedia(t *testing.T) {
 			wire.Chat: "", wire.Responses: "", wire.Anthropic: "", wire.Bedrock: "",
 			wire.Gemini: `{"fileData":{"mimeType":"video/mp4","fileUri":"https://example.test/clip.mp4"}}`,
 		}},
+	}
+	geminiSourceDocumentParts := map[string]map[wire.Format]string{
+		"inline": {
+			wire.Chat:      `{"type":"file","file":{"filename":"document-1-2.pdf","file_data":"` + pdfURL + `"}}`,
+			wire.Responses: `{"type":"input_file","filename":"document-1-2.pdf","file_data":"` + pdfURL + `"}`,
+			wire.Anthropic: `{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}`,
+		},
+		"url": {
+			wire.Responses: `{"type":"input_file","file_url":"` + remote + `"}`,
+			wire.Anthropic: `{"type":"document","source":{"type":"url","url":"` + remote + `"}}`,
+		},
 	}
 	for _, modality := range RequestModalities() {
 		if !slices.ContainsFunc(cases, func(tc mediaCase) bool { return tc.kind == modality || (tc.kind == "document" && modality == "file") }) {
@@ -302,6 +313,11 @@ func TestTranslateUserMedia(t *testing.T) {
 					if !mapped {
 						t.Fatalf("missing expectation for %s", target.format)
 					}
+					if source.format == wire.Gemini && row.kind == "document" {
+						if override, ok := geminiSourceDocumentParts[row.form][target.format]; ok {
+							wantPart = override
+						}
+					}
 					if wantPart == "" || (row.kind == "image" && row.form == "url" && target.format == wire.Gemini) {
 						requireMediaRefusal(t, err, source.path, row.kind)
 						return
@@ -318,6 +334,122 @@ func TestTranslateUserMedia(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestGeminiMediaEncodingOmitsDisplayName(t *testing.T) {
+	// Gemini Developer API generateContent Blob only defines mimeType/data and
+	// FileData only defines mimeType/fileUri (no displayName):
+	// https://ai.google.dev/api/generate-content, verified 2027-01-01.
+	t.Parallel()
+	const pdfURL = "data:application/pdf;base64,eA=="
+	const remote = "https://example.test/attach/report.pdf"
+	const fileName = "quarterly report.pdf"
+
+	t.Run("omits displayName when translating titled documents to gemini", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			source      wire.Format
+			body        string
+			allowRemote bool
+			want        string
+		}{
+			{
+				name:   "chat inline file",
+				source: wire.Chat,
+				body:   `{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"text","text":"describe"},{"type":"file","file":{"filename":"` + fileName + `","file_data":"` + pdfURL + `"}}]}]}`,
+				want:   `{"inlineData":{"mimeType":"application/pdf","data":"eA=="}}`,
+			},
+			{
+				name:   "responses inline file",
+				source: wire.Responses,
+				body:   `{"model":"route","max_output_tokens":16,"input":[{"role":"user","content":[{"type":"input_text","text":"describe"},{"type":"input_file","filename":"` + fileName + `","file_data":"` + pdfURL + `"}]}]}`,
+				want:   `{"inlineData":{"mimeType":"application/pdf","data":"eA=="}}`,
+			},
+			{
+				name:   "anthropic inline document",
+				source: wire.Anthropic,
+				body:   `{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"text","text":"describe"},{"type":"document","title":"` + fileName + `","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}]}]}`,
+				want:   `{"inlineData":{"mimeType":"application/pdf","data":"eA=="}}`,
+			},
+			{
+				name:        "anthropic url document",
+				source:      wire.Anthropic,
+				body:        `{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"text","text":"describe"},{"type":"document","title":"` + fileName + `","source":{"type":"url","url":"` + remote + `"}}]}]}`,
+				allowRemote: true,
+				want:        `{"fileData":{"mimeType":"application/pdf","fileUri":"` + remote + `"}}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				req, err := Parse(tc.source, []byte(tc.body), "route")
+				if err != nil {
+					t.Fatal(err)
+				}
+				prepared, _, err := PrepareTarget(req, wire.Gemini, "", "", "model", nil, tc.allowRemote)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, ok := prepared.Document().Lookup("/contents/0/parts/1")
+				if !ok {
+					t.Fatalf("missing part in %s", prepared.Document().Raw())
+				}
+				if bytes.Contains(got.Bytes(), []byte("displayName")) {
+					t.Fatalf("gemini media part must not include displayName: %s", got.Raw())
+				}
+				requireMediaPart(t, got.Bytes(), tc.want)
+			})
+		}
+	})
+
+	t.Run("preserves incoming gemini displayName when translating to other dialects", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			sourcePart  string
+			target      wire.Format
+			targetPath  string
+			allowRemote bool
+			want        string
+		}{
+			{
+				name:       "inline to chat",
+				sourcePart: `{"inlineData":{"displayName":"` + fileName + `","mimeType":"application/pdf","data":"eA=="}}`,
+				target:     wire.Chat,
+				targetPath: "/messages/0/content/1",
+				want:       `{"type":"file","file":{"filename":"` + fileName + `","file_data":"` + pdfURL + `"}}`,
+			},
+			{
+				name:       "inline to anthropic",
+				sourcePart: `{"inlineData":{"displayName":"` + fileName + `","mimeType":"application/pdf","data":"eA=="}}`,
+				target:     wire.Anthropic,
+				targetPath: "/messages/0/content/1",
+				want:       `{"type":"document","title":"` + fileName + `","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}`,
+			},
+			{
+				name:        "fileData to responses",
+				sourcePart:  `{"fileData":{"displayName":"` + fileName + `","mimeType":"application/pdf","fileUri":"` + remote + `"}}`,
+				target:      wire.Responses,
+				targetPath:  "/input/0/content/1",
+				allowRemote: true,
+				want:        `{"type":"input_file","filename":"` + fileName + `","file_url":"` + remote + `"}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				body := `{"generationConfig":{"maxOutputTokens":16},"contents":[{"role":"user","parts":[{"text":"describe"},` + tc.sourcePart + `]}]}`
+				req, err := Parse(wire.Gemini, []byte(body), "route")
+				if err != nil {
+					t.Fatal(err)
+				}
+				prepared, _, err := PrepareTarget(req, tc.target, "", "", "model", nil, tc.allowRemote)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, ok := prepared.Document().Lookup(tc.targetPath)
+				if !ok {
+					t.Fatalf("missing part at %s in %s", tc.targetPath, prepared.Document().Raw())
+				}
+				requireMediaPart(t, got.Bytes(), tc.want)
+			})
+		}
+	})
 }
 
 func TestMediaEncoderAllowlists(t *testing.T) {
