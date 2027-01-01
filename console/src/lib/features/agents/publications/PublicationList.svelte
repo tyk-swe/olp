@@ -1,7 +1,8 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
-  import type { PublicationKind, PublicationSummary } from '#lib/domain/publications/api.js';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import type { PromptCollection, PublicationKind, PublicationSummary } from '#lib/domain/publications/api.js';
 
   let {
     kind,
@@ -10,7 +11,10 @@
     canCreate,
     list,
     projects,
+    collections = [],
+    filtering = false,
     emptyTitle,
+    emptyDescription,
     onCreate,
     onOpen
   }: {
@@ -27,7 +31,10 @@
       refetch: () => Promise<unknown>;
     };
     projects: readonly { id: string; name: string }[];
+    collections?: readonly PromptCollection[];
+    filtering?: boolean;
     emptyTitle: string;
+    emptyDescription?: string;
     onCreate: (trigger: HTMLButtonElement) => void;
     onOpen: (trigger: HTMLButtonElement, id: string) => void;
   } = $props();
@@ -36,10 +43,15 @@
     prompts: 'Create a prompt draft to version and publish reusable prompt templates.',
     agents: 'Create an agent publication to expose a trusted A2A endpoint.'
   };
+
+  function collectionName(collectionId?: string | null) {
+    if (!collectionId) return '';
+    return collections.find((collection) => collection.id === collectionId)?.name ?? '';
+  }
 </script>
 
 {#snippet emptyAction()}
-  {#if canCreate}
+  {#if canCreate && !filtering}
     <Button
       variant="primary"
       disabled={busy}
@@ -69,13 +81,24 @@
     label="Publications"
     loading="Loading publications…"
     keepOnRefreshError
+    {filtering}
     {emptyTitle}
-    emptyText={emptyText[kind]}
+    emptyText={emptyDescription ?? emptyText[kind]}
     {emptyAction}
     columns={['Name', 'Project', 'Published revision', 'Inspect']}
   >
     {#snippet row(item)}
-      <td>{item.name}</td>
+      <td>
+        <div class="publication-name-cell">
+          <span>{item.name}</span>
+          {#if item.shared}
+            <StatusBadge label="Shared" tone="accent" />
+          {/if}
+          {#if kind === 'prompts' && collectionName(item.collection_id)}
+            <StatusBadge label={collectionName(item.collection_id)} tone="neutral" />
+          {/if}
+        </div>
+      </td>
       <td>{projects.find((project) => project.id === item.project_id)?.name ?? item.project_id}</td>
       <td>
         {#if item.revision_id}<code>{item.revision_id}</code>{:else}Draft only{/if}
@@ -94,3 +117,12 @@
     {/snippet}
   </QueryTable>
 </section>
+
+<style>
+  .publication-name-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+  }
+</style>

@@ -3,8 +3,10 @@ package publications
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -19,10 +21,43 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 )
 
+type optionalCollectionID struct {
+	Present bool
+	Value   *string
+}
+
+func (o *optionalCollectionID) UnmarshalJSON(data []byte) error {
+	o.Present = true
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "null" {
+		o.Value = nil
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	s = strings.TrimSpace(s)
+	if s == "" {
+		o.Value = nil
+		return nil
+	}
+	o.Value = &s
+	return nil
+}
+
+func (o optionalCollectionID) MarshalJSON() ([]byte, error) {
+	if !o.Present || o.Value == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(*o.Value)
+}
+
 type draftRequest struct {
 	agent.Draft
-	Credential        json.RawMessage `json:"credential,omitempty"`
-	EntraClientSecret *string         `json:"entra_client_secret,omitempty"`
+	Credential        json.RawMessage      `json:"credential,omitempty"`
+	EntraClientSecret *string              `json:"entra_client_secret,omitempty"`
+	CollectionID      optionalCollectionID `json:"collection_id"`
 }
 type labelRequest struct {
 	RevisionID                 string                    `json:"revision_id,omitempty"`
@@ -59,6 +94,14 @@ func decodeChange(r *http.Request, kind, action string) (change, error) {
 		if err := request.Draft.Validate(kind); err != nil {
 			return change{}, problem.Invalid("draft", err.Error())
 		}
+		if request.CollectionID.Present {
+			if kind != "prompt" && request.CollectionID.Value != nil {
+				return change{}, problem.Invalid("collection_id", "Only prompt publications can belong to a collection.")
+			}
+			if request.CollectionID.Value != nil && !ids.Valid(*request.CollectionID.Value) {
+				return change{}, problem.Invalid("collection_id", "Use a valid collection UUID.")
+			}
+		}
 		input, err := json.Marshal(request)
 		return change{draft: request, input: input}, err
 	case "label":
@@ -88,6 +131,15 @@ func (s *Server) current(r *http.Request, tx pgx.Tx, p authz.Principal, kind, ac
 		return nil, mapConflict(loadErr)
 	}
 	if err := p.Project(&current.ProjectID, authz.Change); err != nil {
+		if kind == "prompt" && errors.Is(err, problem.NotFound) && !current.Retired {
+			shared, shareErr := HasPromptShare(r.Context(), tx, current.ID, p)
+			if shareErr != nil {
+				return nil, shareErr
+			}
+			if shared {
+				return nil, problem.Forbidden()
+			}
+		}
 		return nil, err
 	}
 	return current, nil
@@ -103,11 +155,32 @@ func (s *Server) apply(r *http.Request, tx pgx.Tx, p authz.Principal, current *a
 		if err := AuthorizeTrustChange(p, current, draft); err != nil {
 			return agent.Publication{}, err
 		}
-		return SaveDraft(r.Context(), tx, p.UserID(), current, kind, draft, s.egress)
+		saved, err := SaveDraft(r.Context(), tx, p.UserID(), current, kind, draft, s.egress)
+		if err != nil {
+			return agent.Publication{}, err
+		}
+		if kind == "prompt" && input.draft.CollectionID.Present {
+			if err := SetPromptCollection(r.Context(), tx, &saved, input.draft.CollectionID.Value); err != nil {
+				return agent.Publication{}, err
+			}
+		}
+		return saved, nil
 	case "publish":
 		return Publish(r.Context(), tx, p.UserID(), *current)
 	case "retire", "label":
-		next := agent.Publication{ID: current.ID, Kind: current.Kind, ProjectID: current.ProjectID, Name: current.Name, ETag: ids.New(), Draft: current.Draft, RevisionID: current.RevisionID, Retired: action == "retire"}
+		next := agent.Publication{
+			ID:                  current.ID,
+			Kind:                current.Kind,
+			ProjectID:           current.ProjectID,
+			Name:                current.Name,
+			ETag:                ids.New(),
+			Draft:               current.Draft,
+			RevisionID:          current.RevisionID,
+			Retired:             action == "retire",
+			CollectionID:        current.CollectionID,
+			SourcePublicationID: current.SourcePublicationID,
+			SourceRevisionID:    current.SourceRevisionID,
+		}
 		if action == "label" {
 			targets, err := input.label.resolvedTargets()
 			if err != nil {

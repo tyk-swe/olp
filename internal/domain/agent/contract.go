@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/pricing"
@@ -58,15 +59,41 @@ type PromptLabelTarget struct {
 	Weight     int    `json:"weight"`
 }
 type Publication struct {
-	ID         string                         `json:"id"`
-	Kind       string                         `json:"kind"`
-	ProjectID  string                         `json:"project_id"`
-	Name       string                         `json:"name"`
-	ETag       string                         `json:"etag"`
-	Draft      Draft                          `json:"draft"`
-	RevisionID *string                        `json:"revision_id"`
-	Retired    bool                           `json:"retired"`
-	Labels     map[string][]PromptLabelTarget `json:"labels,omitempty"`
+	ID                  string                         `json:"id"`
+	Kind                string                         `json:"kind"`
+	ProjectID           string                         `json:"project_id"`
+	Name                string                         `json:"name"`
+	ETag                string                         `json:"etag"`
+	Draft               Draft                          `json:"draft"`
+	RevisionID          *string                        `json:"revision_id"`
+	Retired             bool                           `json:"retired"`
+	Labels              map[string][]PromptLabelTarget `json:"labels,omitempty"`
+	CollectionID        *string                        `json:"collection_id,omitempty"`
+	SourcePublicationID *string                        `json:"source_publication_id,omitempty"`
+	SourceRevisionID    *string                        `json:"source_revision_id,omitempty"`
+	Shared              bool                           `json:"shared,omitempty"`
+}
+
+type PromptCollection struct {
+	ID          string    `json:"id"`
+	ProjectID   string    `json:"project_id"`
+	ParentID    *string   `json:"parent_id,omitempty"`
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+	ETag        string    `json:"etag"`
+	CreatedBy   string    `json:"created_by"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type PromptShare struct {
+	ID                   string    `json:"id"`
+	PublicationID        string    `json:"publication_id"`
+	TargetProjectID      *string   `json:"target_project_id,omitempty"`
+	TargetOrganizationID *string   `json:"target_organization_id,omitempty"`
+	TargetName           string    `json:"target_name,omitempty"`
+	CreatedBy            string    `json:"created_by"`
+	CreatedAt            time.Time `json:"created_at"`
 }
 
 func (d Draft) Validate(kind string) error {

@@ -94,6 +94,9 @@ func (q *fakeRenderQueryer) Exec(context.Context, string, ...any) (pgconn.Comman
 }
 
 func (q *fakeRenderQueryer) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
+	if strings.Contains(sql, "olp.prompt_shares") {
+		return fakeBoolRow{val: false}
+	}
 	if strings.Contains(sql, "FROM olp.agent_publication_revisions") {
 		revID := args[1].(string)
 		rev, ok := q.revisions[revID]

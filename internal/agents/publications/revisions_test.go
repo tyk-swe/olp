@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,12 +72,35 @@ func (r fakePublicationRow) Scan(dest ...any) error {
 	*dest[5].(*agent.Draft) = r.pub.Draft
 	*dest[6].(**string) = r.pub.RevisionID
 	*dest[7].(*bool) = r.pub.Retired
+	if len(dest) > 8 {
+		*dest[8].(**string) = r.pub.CollectionID
+	}
+	if len(dest) > 9 {
+		*dest[9].(**string) = r.pub.SourcePublicationID
+	}
+	if len(dest) > 10 {
+		*dest[10].(**string) = r.pub.SourceRevisionID
+	}
+	return nil
+}
+
+type fakeBoolRow struct {
+	val bool
+	err error
+}
+
+func (r fakeBoolRow) Scan(dest ...any) error {
+	if r.err != nil {
+		return r.err
+	}
+	*dest[0].(*bool) = r.val
 	return nil
 }
 
 type fakeQueryer struct {
 	pub        *agent.Publication
 	pubErr     error
+	shared     bool
 	revisions  []RevisionSummary
 	lastArgs   []any
 	queryCalls int
@@ -86,7 +110,10 @@ func (q *fakeQueryer) Exec(context.Context, string, ...any) (pgconn.CommandTag, 
 	return pgconn.CommandTag{}, nil
 }
 
-func (q *fakeQueryer) QueryRow(_ context.Context, _ string, _ ...any) pgx.Row {
+func (q *fakeQueryer) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
+	if strings.Contains(sql, "olp.prompt_shares") {
+		return fakeBoolRow{val: q.shared}
+	}
 	return fakePublicationRow{pub: q.pub, err: q.pubErr}
 }
 
