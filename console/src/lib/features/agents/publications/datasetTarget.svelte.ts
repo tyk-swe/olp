@@ -19,6 +19,8 @@ export class DatasetTarget {
   private reloading = $state(false);
   private initializedDatasetScope: string | null = null;
   private initializedProjects = false;
+  private scopeEpoch = 0;
+  private queryScope: string | undefined;
   private readonly queryClient = useQueryClient();
   private readonly role = useRole();
   private readonly datasetsQuery;
@@ -94,9 +96,16 @@ export class DatasetTarget {
       notifyOnChangeProps: 'all'
     }));
 
+    this.queryScope = this.projectId() || undefined;
+
     $effect(() => {
       const project = this.projectId();
       untrack(() => {
+        const scope = project || undefined;
+        if (scope !== this.queryScope) {
+          this.queryScope = scope;
+          this.scopeEpoch += 1;
+        }
         if (project) {
           this.selectedProjectId = project;
         }
@@ -215,9 +224,12 @@ export class DatasetTarget {
   async create() {
     if (!this.validate()) return '';
     const name = this.newDatasetName.trim();
-    const owningProjectId = this.projectId() || this.selectedProjectId;
+    const queryScope = this.projectId() || undefined;
+    const epoch = this.scopeEpoch;
+    const owningProjectId = queryScope || this.selectedProjectId;
     const created = await createEvalDataset({ project_id: owningProjectId, name }, crypto.randomUUID());
-    recordCreatedEvalDataset(this.queryClient, created, this.projectId());
+    recordCreatedEvalDataset(this.queryClient, created, queryScope);
+    if (epoch !== this.scopeEpoch || queryScope !== (this.projectId() || undefined)) return '';
     this.selectedDatasetId = created.id;
     this.newDatasetName = '';
     this.clearErrors();

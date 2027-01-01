@@ -250,6 +250,7 @@
     if (savingDataset || !request) return;
     const epoch = saveEpoch;
     const context = playground.evaluationContext;
+    const queryProjectId = datasetProjectId;
     const item = {
       input: inputDraft,
       variables: context?.variables ?? {},
@@ -269,8 +270,9 @@
           { project_id: context.projectId, name: newDatasetName.trim() },
           crypto.randomUUID()
         );
-        recordCreatedEvalDataset(queryClient, created, datasetProjectId);
-        if (epoch !== saveEpoch || request !== playground.completedRequest) return;
+        recordCreatedEvalDataset(queryClient, created, queryProjectId);
+        if (epoch !== saveEpoch || request !== playground.completedRequest || datasetProjectId !== queryProjectId)
+          return;
         targetDatasetId = created.id;
         selectedDatasetId = created.id;
         newDatasetName = '';
