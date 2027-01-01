@@ -3,6 +3,7 @@ package routing
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -418,8 +419,25 @@ func TestMCPOpenAPIBindingStyleValidationAndClone(t *testing.T) {
 	}
 
 	orig := makeBinding("/items", MCPOpenAPIParameter{PropertyName: "tags", Name: "tags", In: "query", Style: "pipeDelimited", Explode: boolPtr(false)})
+	orig.Operations[0].OperationID = "listItems"
+	orig.Operations[0].Description = "List items"
+	orig.Operations[0].BodyMediaType = "application/json"
+	orig.Operations[0].BodyProperty = "payload"
+	orig.Operations[0].BodyIsRoot = true
+
 	cloned := orig.Clone()
+	if !reflect.DeepEqual(cloned.Operations[0], orig.Operations[0]) {
+		t.Fatalf("MCPOpenAPIBinding.Clone operation mismatch:\ngot:  %+v\nwant: %+v", cloned.Operations[0], orig.Operations[0])
+	}
+	cloned.Operations[0].InputSchema[0] = '['
+	cloned.Operations[0].Parameters[0].Name = "mutated"
 	*cloned.Operations[0].Parameters[0].Explode = true
+	if orig.Operations[0].InputSchema[0] != '{' {
+		t.Fatal("MCPOpenAPIBinding.Clone shared InputSchema backing bytes")
+	}
+	if orig.Operations[0].Parameters[0].Name != "tags" {
+		t.Fatal("MCPOpenAPIBinding.Clone shared Parameters slice")
+	}
 	if *orig.Operations[0].Parameters[0].Explode {
 		t.Fatal("MCPOpenAPIBinding.Clone shared Explode pointer")
 	}
@@ -537,8 +555,16 @@ func TestSnapshotOpenAPICompiledHandleSharingAndIsolation(t *testing.T) {
 	if zeroOp.ToolName() != "" || zeroOp.Method() != "" || zeroOp.Path() != "" || zeroOp.InputSchema() != nil || zeroOp.Parameters() != nil || zeroOp.ParameterCount() != 0 {
 		t.Fatal("zero CompiledMCPOpenAPIOperation returned non-zero values")
 	}
+	if got := zeroOp.MappingOperation(); !reflect.DeepEqual(got, MCPOpenAPIOperation{}) {
+		t.Fatalf("zero CompiledMCPOpenAPIOperation.MappingOperation() = %+v, want zero value", got)
+	}
 
 	snap, targetAlias := openAPIBenchmarkSnapshot(4)
+	snap.MCPServers[0].OpenAPI.Operations[0].BodyMediaType = "application/json"
+	snap.MCPServers[0].OpenAPI.Operations[0].BodyProperty = "payload"
+	snap.MCPServers[0].OpenAPI.Operations[0].BodyIsRoot = true
+	wantOp0 := snap.MCPServers[0].OpenAPI.Clone().Operations[0]
+
 	view, err := snap.CompiledView()
 	if err != nil {
 		t.Fatalf("CompiledView: %v", err)
@@ -587,6 +613,14 @@ func TestSnapshotOpenAPICompiledHandleSharingAndIsolation(t *testing.T) {
 	paramsCopy[0].Name = "mutated"
 	*paramsCopy[1].Explode = true
 	mappingCopy := op.MappingOperation()
+	if mappingCopy.InputSchema != nil {
+		t.Fatalf("CompiledMCPOpenAPIOperation.MappingOperation() InputSchema = %q, want nil", mappingCopy.InputSchema)
+	}
+	wantMappingOp0 := wantOp0
+	wantMappingOp0.InputSchema = nil
+	if !reflect.DeepEqual(mappingCopy, wantMappingOp0) {
+		t.Fatalf("CompiledMCPOpenAPIOperation.MappingOperation() mismatch:\ngot:  %+v\nwant: %+v", mappingCopy, wantMappingOp0)
+	}
 	mappingCopy.Parameters[0].Name = "mutated-mapping"
 	*mappingCopy.Parameters[1].Explode = true
 
@@ -600,6 +634,18 @@ func TestSnapshotOpenAPICompiledHandleSharingAndIsolation(t *testing.T) {
 	freshOp, found := fresh.OpenAPI.LookupOperation("op_000")
 	if !found {
 		t.Fatal("re-lookup op_000 not found")
+	}
+	if freshOp.ToolName() != wantOp0.ToolName ||
+		freshOp.OperationID() != wantOp0.OperationID ||
+		freshOp.Method() != wantOp0.Method ||
+		freshOp.Path() != wantOp0.Path ||
+		freshOp.Description() != wantOp0.Description ||
+		string(freshOp.InputSchema()) != string(wantOp0.InputSchema) ||
+		!reflect.DeepEqual(freshOp.Parameters(), wantOp0.Parameters) ||
+		freshOp.BodyMediaType() != wantOp0.BodyMediaType ||
+		freshOp.BodyProperty() != wantOp0.BodyProperty ||
+		freshOp.BodyIsRoot() != wantOp0.BodyIsRoot {
+		t.Fatalf("CompiledMCPOpenAPIOperation did not preserve all 10 fields")
 	}
 	if freshOp.InputSchema()[0] != '{' {
 		t.Fatal("CompiledMCPOpenAPIOperation.InputSchema exposed mutable backing bytes")

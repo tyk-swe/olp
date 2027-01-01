@@ -15,13 +15,21 @@ import (
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/auth/codex"
+	"github.com/tyk-swe/olp/internal/code/plans"
 	"github.com/tyk-swe/olp/internal/routing"
 )
+
+type healthRecord struct {
+	accountID   string
+	observation code.HealthObservation
+}
 
 type fakeStore struct {
 	due         []DueAccount
 	dueErr      error
 	observed    []code.Allowance
+	health      []healthRecord
+	healthErr   error
 	completed   []string
 	invalidated []string
 }
@@ -32,6 +40,14 @@ func (s *fakeStore) DueAllowanceReads(context.Context, time.Time, int, []string)
 
 func (s *fakeStore) ObserveAllowance(_ context.Context, _ string, allowance code.Allowance) error {
 	s.observed = append(s.observed, allowance)
+	return nil
+}
+
+func (s *fakeStore) ObserveHealth(_ context.Context, accountID string, observation code.HealthObservation) error {
+	if s.healthErr != nil {
+		return s.healthErr
+	}
+	s.health = append(s.health, healthRecord{accountID: accountID, observation: observation})
 	return nil
 }
 
@@ -50,15 +66,20 @@ type fakeAuthorizer struct {
 	calls int
 }
 
-func (a *fakeAuthorizer) AuthorizeCode(context.Context, routing.Configuration, code.Account, code.Dispatch) (code.Authorization, error) {
+func (a *fakeAuthorizer) AuthorizeCode(_ context.Context, _ routing.Configuration, account code.Account, _ code.Dispatch) (code.Authorization, error) {
 	a.calls++
 	if a.err != nil {
 		return code.Authorization{}, a.err
 	}
-	return code.Authorization{Principal: "principal", Headers: http.Header{
-		"Authorization":      {"Bearer token"},
-		"Chatgpt-Account-Id": {"account-1"},
-	}}, nil
+	return code.Authorization{
+		Principal:       account.Principal,
+		CredentialID:    account.CredentialID,
+		GrantGeneration: 7,
+		Headers: http.Header{
+			"Authorization":      {"Bearer token"},
+			"Chatgpt-Account-Id": {account.ID},
+		},
+	}, nil
 }
 
 type fakeLocker struct{ held map[string]bool }
@@ -119,11 +140,12 @@ func TestReadWritesActiveAllowanceFromUpstream(t *testing.T) {
 	if seen.Header.Get("Authorization") != "Bearer token" || seen.Header.Get("Chatgpt-Account-Id") != "account-1" {
 		t.Fatalf("credential headers must come from the authorizer, got %v", seen.Header)
 	}
-	if ua := seen.Header.Get("User-Agent"); ua != code.CodexCLIUserAgent || seen.Header.Get("Originator") != code.CodexOriginator {
-		t.Fatalf("codex allowance probe must set authentic User-Agent and Originator, got UA=%q Originator=%q", ua, seen.Header.Get("Originator"))
+	wantUA := code.CodexTUIUserAgentForAccount("principal")
+	if ua := seen.Header.Get("User-Agent"); ua != wantUA || seen.Header.Get("Originator") != code.CodexTUIOriginator {
+		t.Fatalf("codex allowance probe must set per-account codex-tui User-Agent and Originator, got UA=%q (want %q) Originator=%q (want %q)", ua, wantUA, seen.Header.Get("Originator"), code.CodexTUIOriginator)
 	}
-	if len(store.observed) != 1 || len(store.completed) != 1 {
-		t.Fatalf("observed %v completed %v", store.observed, store.completed)
+	if len(store.observed) != 1 || len(store.completed) != 1 || len(store.health) != 0 {
+		t.Fatalf("observed %v completed %v health %v", store.observed, store.completed, store.health)
 	}
 	for _, w := range store.observed[0].Windows {
 		if w.Evidence != code.AllowanceEvidenceActive {
@@ -151,5 +173,185 @@ func TestPassFailureOnlyWhenDueCannotBeRead(t *testing.T) {
 	outcome, progress := reader(store, &fakeAuthorizer{}, fakeLocker{}, nil).Pass(t.Context())
 	if outcome != worker.OutcomeFailure || progress {
 		t.Fatalf("pass = %v, progress %v", outcome, progress)
+	}
+}
+
+func TestReadCodexUserAgentFallsBackToAccountIDWhenPrincipalEmpty(t *testing.T) {
+	entry := dueAccount()
+	entry.Account.Principal = "   "
+	store := &fakeStore{due: []DueAccount{entry}}
+	var seen *http.Request
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		seen = r
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(validUsage))}, nil
+	})
+	outcome, progress := readFixture(t.Context(), reader(store, &fakeAuthorizer{}, fakeLocker{}, transport), entry)
+	if outcome != worker.OutcomeSuccess || !progress {
+		t.Fatalf("pass = %v, progress %v", outcome, progress)
+	}
+	wantUA := code.CodexTUIUserAgentForAccount("account-1")
+	if seen == nil || seen.Header.Get("User-Agent") != wantUA || seen.Header.Get("Originator") != code.CodexTUIOriginator {
+		t.Fatalf("got UA=%q Originator=%q, want UA=%q Originator=%q", seen.Header.Get("User-Agent"), seen.Header.Get("Originator"), wantUA, code.CodexTUIOriginator)
+	}
+}
+
+func TestReadClassifiesHTTP401RefusalAndUnavailableHealth(t *testing.T) {
+	entry := dueAccount()
+	store := &fakeStore{due: []DueAccount{entry}}
+	var refusedCred string
+	var refusedGen int64
+	transport := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":"invalid_token"}`))}, nil
+	})
+	r := reader(store, &fakeAuthorizer{}, fakeLocker{}, transport)
+	r.CredentialRefused = func(credentialID string, generation int64) {
+		refusedCred = credentialID
+		refusedGen = generation
+	}
+	outcome, progress := readFixture(t.Context(), r, entry)
+	if outcome != worker.OutcomeSuccess || progress {
+		t.Fatalf("401 outcome = %v, progress %v", outcome, progress)
+	}
+	if refusedCred != "credential" || refusedGen != 7 {
+		t.Fatalf("CredentialRefused = (%q, %d), want (%q, 7)", refusedCred, refusedGen, "credential")
+	}
+	if len(store.health) != 1 {
+		t.Fatalf("health observations = %+v, want 1", store.health)
+	}
+	got := store.health[0]
+	if got.accountID != "account-1" || got.observation.Status != "unavailable" || got.observation.RetryAt == nil || !got.observation.RetryAt.Equal(usageNow.Add(defaultRejectionCooldown)) {
+		t.Fatalf("401 health observation = %+v", got)
+	}
+	if len(store.invalidated) != 1 || len(store.completed) != 1 {
+		t.Fatalf("invalidated %v completed %v", store.invalidated, store.completed)
+	}
+}
+
+func TestReadClassifiesHTTP403RefusalAndCloudflareChallenge(t *testing.T) {
+	cases := []struct {
+		name        string
+		headers     http.Header
+		body        string
+		wantRefused bool
+		wantRetry   time.Duration
+	}{
+		{
+			name:        "credential forbidden refuses credential and marks unavailable",
+			headers:     http.Header{},
+			body:        `{"error":{"code":"account_deactivated","message":"account deactivated"}}`,
+			wantRefused: true,
+			wantRetry:   defaultRejectionCooldown,
+		},
+		{
+			name:        "cloudflare cf-mitigated challenge cools down without refusing credential",
+			headers:     http.Header{"Cf-Mitigated": {"challenge"}, "Retry-After": {"90"}},
+			body:        `<html>blocked</html>`,
+			wantRefused: false,
+			wantRetry:   90 * time.Second,
+		},
+		{
+			name:        "cloudflare html challenge cools down without refusing credential",
+			headers:     http.Header{},
+			body:        `<html><title>Just a moment...</title><script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1"></script>Cloudflare</html>`,
+			wantRefused: false,
+			wantRetry:   defaultRejectionCooldown,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			entry := dueAccount()
+			store := &fakeStore{due: []DueAccount{entry}}
+			refused := 0
+			transport := roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusForbidden, Header: tc.headers.Clone(), Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})
+			r := reader(store, &fakeAuthorizer{}, fakeLocker{}, transport)
+			r.CredentialRefused = func(string, int64) { refused++ }
+			outcome, progress := readFixture(t.Context(), r, entry)
+			if outcome != worker.OutcomeSuccess || progress {
+				t.Fatalf("403 outcome = %v, progress %v", outcome, progress)
+			}
+			if (refused > 0) != tc.wantRefused {
+				t.Fatalf("CredentialRefused calls = %d, wantRefused %v", refused, tc.wantRefused)
+			}
+			if len(store.health) != 1 {
+				t.Fatalf("health observations = %+v, want 1", store.health)
+			}
+			got := store.health[0]
+			wantRetryAt := usageNow.Add(tc.wantRetry)
+			if got.observation.Status != "unavailable" || got.observation.RetryAt == nil || !got.observation.RetryAt.Equal(wantRetryAt) {
+				t.Fatalf("403 health observation = %+v, want unavailable until %v", got, wantRetryAt)
+			}
+		})
+	}
+}
+
+func TestReadClassifiesHTTP429WithAndWithoutRetryAfter(t *testing.T) {
+	cases := []struct {
+		name       string
+		retryAfter string
+		wantDelay  time.Duration
+	}{
+		{name: "respects Retry-After seconds", retryAfter: "180", wantDelay: 3 * time.Minute},
+		{name: "missing Retry-After uses bounded default", retryAfter: "", wantDelay: defaultRejectionCooldown},
+		{name: "zero Retry-After uses bounded default", retryAfter: "0", wantDelay: defaultRejectionCooldown},
+		{name: "huge Retry-After is bounded", retryAfter: "99999999", wantDelay: maxRejectionCooldown},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			entry := dueAccount()
+			store := &fakeStore{due: []DueAccount{entry}}
+			refused := 0
+			headers := http.Header{}
+			if tc.retryAfter != "" {
+				headers.Set("Retry-After", tc.retryAfter)
+			}
+			transport := roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusTooManyRequests, Header: headers.Clone(), Body: io.NopCloser(strings.NewReader(`{"error":"rate_limited"}`))}, nil
+			})
+			r := reader(store, &fakeAuthorizer{}, fakeLocker{}, transport)
+			r.CredentialRefused = func(string, int64) { refused++ }
+			outcome, progress := readFixture(t.Context(), r, entry)
+			if outcome != worker.OutcomeSuccess || progress {
+				t.Fatalf("429 outcome = %v, progress %v", outcome, progress)
+			}
+			if refused != 0 {
+				t.Fatalf("429 must not refuse credential, got %d calls", refused)
+			}
+			if len(store.health) != 1 {
+				t.Fatalf("health observations = %+v, want 1", store.health)
+			}
+			got := store.health[0]
+			wantRetryAt := usageNow.Add(tc.wantDelay)
+			if got.observation.Status != "quota_limited" || got.observation.RetryAt == nil || !got.observation.RetryAt.Equal(wantRetryAt) {
+				t.Fatalf("429 health observation = %+v, want quota_limited until %v", got, wantRetryAt)
+			}
+		})
+	}
+}
+
+func TestReadMiniMaxActiveAllowanceUnchanged(t *testing.T) {
+	entry := DueAccount{
+		Account: code.Account{
+			ID: "minimax-1", ProjectID: "project", ProviderID: "provider", CredentialID: "credential",
+			Principal: "minimax-principal", Enabled: true, Models: []string{"MiniMax-M3"},
+		},
+		Configuration: routing.Configuration{Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: plans.MiniMaxProfile}},
+	}
+	store := &fakeStore{due: []DueAccount{entry}}
+	var seen *http.Request
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		seen = r
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(minimaxBody(minimaxBucket("MiniMax-M3", ""))))}, nil
+	})
+	outcome, progress := readFixture(t.Context(), reader(store, &fakeAuthorizer{}, fakeLocker{}, transport), entry)
+	if outcome != worker.OutcomeSuccess || !progress {
+		t.Fatalf("minimax pass = %v, progress %v", outcome, progress)
+	}
+	if seen == nil || seen.URL.String() != RemainsURL || seen.Header.Get("User-Agent") != code.ClaudeCLIUserAgent {
+		t.Fatalf("minimax request = %+v", seen)
+	}
+	if len(store.observed) != 1 || len(store.completed) != 1 || len(store.health) != 0 {
+		t.Fatalf("minimax observed %v completed %v health %v", store.observed, store.completed, store.health)
 	}
 }

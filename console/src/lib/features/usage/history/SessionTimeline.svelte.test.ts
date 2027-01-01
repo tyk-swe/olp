@@ -1,7 +1,7 @@
 import { getAllContexts, mount, unmount } from 'svelte';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { RequestListItem } from '#lib/domain/requests/api.js';
-import { json, routes, serve } from '#lib/session/test/transport.js';
+import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, mountState } from '#test/mount.js';
 import SessionTimeline from './SessionTimeline.svelte';
@@ -121,11 +121,15 @@ describe('SessionTimeline', () => {
             total_latency_ms: 400,
             avg_latency_ms: 400,
             max_latency_ms: 400,
+            wall_duration_ms: 1000,
+            first_started_at: '2026-01-01T12:00:00Z',
+            last_completed_at: '2026-01-01T12:00:01Z',
             input_tokens: 100,
             output_tokens: 50,
             cached_input_tokens: 0,
             cache_write_input_tokens: 0,
             estimated_cost: '0.0010',
+            charge: '0.0012',
             currency: 'USD',
             unpriced_count: 0
           })
@@ -151,5 +155,118 @@ describe('SessionTimeline', () => {
     expect(backLink?.textContent?.trim()).toBe('Back to sessions');
     clickButton(target, 'Clear session');
     expect(onClear).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards trace_id, search, and has_payload to the session summary endpoint', async () => {
+    const requestedUrls: URL[] = [];
+    serve(
+      routes({
+        'GET /api/v1/sessions/sess-42/summary': (request) => {
+          requestedUrls.push(new URL(request.url));
+          return json({
+            session_id: 'sess-42',
+            request_count: 1,
+            error_count: 0,
+            total_latency_ms: 400,
+            avg_latency_ms: 400,
+            max_latency_ms: 400,
+            wall_duration_ms: 1000,
+            first_started_at: '2026-01-01T12:00:00Z',
+            last_completed_at: '2026-01-01T12:00:01Z',
+            input_tokens: 100,
+            output_tokens: 50,
+            cached_input_tokens: 0,
+            cache_write_input_tokens: 0,
+            estimated_cost: '0.0010',
+            charge: '0.0012',
+            currency: 'USD',
+            unpriced_count: 0
+          });
+        }
+      }),
+      ['read', 'usage']
+    );
+
+    const { target, value: component } = mountState(({ target }) =>
+      mount(SessionTimeline, {
+        target,
+        props: {
+          items: pageItems,
+          sessionId: 'sess-42',
+          applied: { session_id: 'sess-42', trace_id: TRACE_ID, search: 'invoice', has_payload: true }
+        },
+        context: getAllContexts()
+      })
+    );
+    onTestFinished(() => unmount(component));
+
+    await eventually(() => {
+      expect(target.textContent).toContain('1 request');
+    });
+
+    expect(requestedUrls).toHaveLength(1);
+    const params = requestedUrls[0].searchParams;
+    expect(params.get('trace_id')).toBe(TRACE_ID);
+    expect(params.get('search')).toBe('invoice');
+    expect(params.get('has_payload')).toBe('true');
+    expect(params.has('route')).toBe(false);
+    expect(target.textContent).not.toContain('Showing ');
+  });
+
+  it('shows an inline Try again button on summary error and refetches on click', async () => {
+    let attempts = 0;
+    serve(
+      routes({
+        'GET /api/v1/sessions/sess-42/summary': () => {
+          attempts += 1;
+          if (attempts === 1) {
+            return problem(400, 'Search requires a narrower filter window.');
+          }
+          return json({
+            session_id: 'sess-42',
+            request_count: 4,
+            error_count: 1,
+            total_latency_ms: 2400,
+            avg_latency_ms: 600,
+            max_latency_ms: 900,
+            wall_duration_ms: 8000,
+            first_started_at: '2026-01-01T12:00:00Z',
+            last_completed_at: '2026-01-01T12:00:08Z',
+            input_tokens: 800,
+            output_tokens: 200,
+            cached_input_tokens: 0,
+            cache_write_input_tokens: 0,
+            estimated_cost: '0.0200',
+            charge: '0.0250',
+            currency: 'USD',
+            unpriced_count: 0
+          });
+        }
+      }),
+      ['read', 'usage']
+    );
+
+    const { target, value: component } = mountState(({ target }) =>
+      mount(SessionTimeline, {
+        target,
+        props: { items: pageItems, sessionId: 'sess-42', applied: { session_id: 'sess-42', search: 'timeout' } },
+        context: getAllContexts()
+      })
+    );
+    onTestFinished(() => unmount(component));
+
+    await eventually(() => {
+      expect(target.textContent).toContain('Search requires a narrower filter window.');
+    });
+
+    clickButton(target, 'Try again');
+
+    await eventually(() => {
+      expect(target.textContent?.replace(/\s+/g, ' ')).toContain('Showing 1 of 4');
+    });
+
+    expect(attempts).toBe(2);
+    expect(target.textContent).toContain('4 requests');
+    expect(target.textContent).toContain('1 error');
   });
 });

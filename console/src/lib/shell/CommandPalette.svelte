@@ -3,9 +3,11 @@
   import { onMount } from 'svelte';
   import type { EntityOption, EntitySourceResult } from '#lib/components/entityOptions.js';
   import type { IconName } from '#lib/components/icons.js';
+  import InlineQueryError from '#lib/components/InlineQueryError.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import { toasts } from '#lib/components/toasts.svelte.js';
   import { apiKeyOptions, projectOptions, providerOptions, routeIdOptions } from '#lib/domain/options.js';
+  import { errorMessage } from '#lib/management/http.js';
   import { resolveEntityLink, type EntityKind } from '#lib/navigation/entityLinks.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import type { PaletteEntry } from '#lib/shell/navigation.js';
@@ -152,20 +154,60 @@
     return ordered;
   });
 
+  type LabeledEntitySource = { readonly label: string; readonly source: EntitySourceResult };
+
+  function formatCategoryList(labels: readonly string[]): string {
+    if (labels.length <= 1) return labels[0] ?? '';
+    if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
+    return `${labels.slice(0, -1).join(', ')}, and ${labels[labels.length - 1]}`;
+  }
+
   const activeEntitySources = $derived.by(() => {
-    const sources: EntitySourceResult[] = [];
-    if ((scope === 'all' || scope === 'route') && routesQuery.isAllowed) sources.push(routesQuery);
-    if ((scope === 'all' || scope === 'provider') && providersQuery.isAllowed) sources.push(providersQuery);
-    if ((scope === 'all' || scope === 'api_key') && apiKeysQuery.isAllowed) sources.push(apiKeysQuery);
-    if ((scope === 'all' || scope === 'project') && projectsQuery.isAllowed) sources.push(projectsQuery);
+    const sources: LabeledEntitySource[] = [];
+    if ((scope === 'all' || scope === 'route') && routesQuery.isAllowed) {
+      sources.push({ label: 'Routes', source: routesQuery });
+    }
+    if ((scope === 'all' || scope === 'provider') && providersQuery.isAllowed) {
+      sources.push({ label: 'Providers', source: providersQuery });
+    }
+    if ((scope === 'all' || scope === 'api_key') && apiKeysQuery.isAllowed) {
+      sources.push({ label: 'API keys', source: apiKeysQuery });
+    }
+    if ((scope === 'all' || scope === 'project') && projectsQuery.isAllowed) {
+      sources.push({ label: 'Projects', source: projectsQuery });
+    }
     return sources;
   });
 
   const searchingEntities = $derived(
     hasEntityQuery &&
       activeEntitySources.length > 0 &&
-      (trimmedQuery !== debouncedQuery || activeEntitySources.some((source) => Boolean(source.isFetching)))
+      (trimmedQuery !== debouncedQuery || activeEntitySources.some(({ source }) => Boolean(source.isFetching)))
   );
+
+  const failedEntitySources = $derived(
+    entitySearchReady && trimmedQuery === debouncedQuery
+      ? activeEntitySources.filter(({ source }) => source.isError)
+      : []
+  );
+
+  const entityErrorQuery = $derived({
+    isError: failedEntitySources.length > 0,
+    error: failedEntitySources[0]?.source.error,
+    isFetching: failedEntitySources.some(({ source }) => Boolean(source.isFetching)),
+    refetch: () => Promise.all(failedEntitySources.map(({ source }) => source.refetch()))
+  });
+
+  const entityErrorMessage = $derived.by(() => {
+    const first = failedEntitySources[0];
+    if (!first) return undefined;
+    if (failedEntitySources.length === 1) {
+      return `Could not search ${first.label}: ${errorMessage(first.source.error)}`;
+    }
+    return `Could not search ${formatCategoryList(failedEntitySources.map((entry) => entry.label))}.`;
+  });
+
+  const showEmptyStatus = $derived(matches.length === 0 && failedEntitySources.length === 0);
 
   const activeIndex = $derived(matches.length > 0 ? Math.min(cursor, matches.length - 1) : -1);
   const selected = $derived(activeIndex >= 0 ? matches[activeIndex] : undefined);
@@ -268,6 +310,11 @@
       </button>
     {/each}
   </div>
+  {#if failedEntitySources.length > 0}
+    <div class="query-error">
+      <InlineQueryError query={entityErrorQuery} message={entityErrorMessage} />
+    </div>
+  {/if}
   {#if matches.length > 0}
     <div class="results" id="{id}-list" role="listbox" aria-label="Results">
       {#each groups as { group, entries: items } (group)}
@@ -301,9 +348,9 @@
     </div>
   {/if}
   <p
-    class:sr-only={matches.length > 0}
-    class:none={matches.length === 0}
-    class:muted={matches.length === 0}
+    class:sr-only={!showEmptyStatus}
+    class:none={showEmptyStatus}
+    class:muted={showEmptyStatus}
     role="status"
     aria-live="polite"
     aria-atomic="true"
@@ -311,6 +358,8 @@
     {#if matches.length === 0}
       {#if searchingEntities}
         Searching…
+      {:else if failedEntitySources.length > 0}
+        <!-- Failed entity searches are announced by InlineQueryError's role="alert". -->
       {:else if !hasEntityQuery && scope !== 'all' && scope !== 'pages'}
         Type at least 2 characters to search {currentScopeLabel.toLowerCase()}
       {:else}
@@ -459,6 +508,10 @@
     border-color: var(--primary);
     background: var(--primary);
     color: var(--primary-foreground);
+  }
+  .query-error {
+    flex: none;
+    padding: 0.625rem 1rem;
   }
   .results {
     min-height: 0;

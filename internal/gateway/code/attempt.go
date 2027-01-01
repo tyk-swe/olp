@@ -54,10 +54,13 @@ type attemptResult struct {
 
 type attemptEnd struct {
 	attemptResult
-	lease           *admission.Lease
-	providerLease   *admission.Lease
-	responseHeaders http.Header
-	pendingHealth   *codemode.HealthObservation
+	lease            *admission.Lease
+	providerLease    *admission.Lease
+	responseHeaders  http.Header
+	pendingHealth    *codemode.HealthObservation
+	cooldownObserved bool
+	cooldownClass    codeadapter.Classification
+	cooldownMatched  bool
 }
 
 type codeAttempt struct {
@@ -393,6 +396,9 @@ func (a *codeAttempt) evictEdgeHost() {
 }
 
 func (a *codeAttempt) observeCooldownClass(ctx context.Context, o codemode.Observation) (codeadapter.Classification, bool) {
+	if a.end.cooldownObserved {
+		return a.end.cooldownClass, a.end.cooldownMatched
+	}
 	if a.permit.Account.ID == "" {
 		return codeadapter.Classification{}, false
 	}
@@ -425,6 +431,9 @@ func (a *codeAttempt) observeCooldownClass(ctx context.Context, o codemode.Obser
 	}
 	if classification.SuppressFallback {
 		a.end.pendingHealth = nil
+		a.end.cooldownObserved = true
+		a.end.cooldownClass = classification
+		a.end.cooldownMatched = true
 		return classification, true
 	}
 	classification = codeadapter.WithCycleReset(classification, a.permit.Account.CycleAnchor, now)
@@ -432,7 +441,11 @@ func (a *codeAttempt) observeCooldownClass(ctx context.Context, o codemode.Obser
 	defer cancel()
 	err := a.forwarder.ledger.ObserveCooldownClass(writeCtx, a.permit.Account.ID, a.model, classification, now)
 	a.warnLedger("code cooldown classification unavailable", err)
-	return classification, err == nil
+	matched := err == nil
+	a.end.cooldownObserved = true
+	a.end.cooldownClass = classification
+	a.end.cooldownMatched = matched
+	return classification, matched
 }
 
 func (a *codeAttempt) deactivateAccount(ctx context.Context, classification codeadapter.Classification, now time.Time) {

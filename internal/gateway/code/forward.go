@@ -180,7 +180,7 @@ func (f *Forwarder) forwardCode(w http.ResponseWriter, req codeRequest, recovery
 		return
 	}
 	needsTransform := attempt.model != attempt.publicModel || cloaked.Uncloaker != nil || payload.translated
-	disableCompression := !needsTransform || attempt.adapter == code.AdapterCodex || attempt.cloakProfile == cloak.ProfileNone
+	disableCompression := !needsTransform || attempt.adapter == code.AdapterCodex || attempt.adapter == code.AdapterClaude || attempt.cloakProfile == cloak.ProfileNone
 	fp := fingerprintConfig(attempt.adapter, attempt.cloakProfile, cloaked.HeaderOrder, disableCompression)
 	client, pooled, err := f.codePooledClient(ctx, req.release, attempt, fp)
 	if err != nil {
@@ -255,6 +255,9 @@ func (f *Forwarder) dispatchCodeHTTP(ctx context.Context, r *http.Request, clien
 		if err := f.sleep(ctx, delay); err != nil {
 			return nil, code.Refuse(502, "code_upstream_unavailable")
 		}
+		if err := f.paceCodex(ctx, attempt); err != nil {
+			return nil, err
+		}
 	}
 }
 
@@ -326,7 +329,9 @@ func (f *Forwarder) inspectUpstreamStatus(ctx context.Context, attempt *codeAtte
 		attempt.evictEdgeHost()
 	}
 	if classification.RetryInPlace && inPlace < maxInPlaceRetries {
-		return true, clampInPlaceDelay(classification.RetryAt, now)
+		delay := clampInPlaceDelay(classification.RetryAt, now)
+		f.recordCodexThrottle(attempt, now, now.Add(delay))
+		return true, delay
 	}
 	return false, 0
 }
@@ -380,7 +385,7 @@ func buildCodeHTTPRequest(ctx context.Context, r *http.Request, attempt *codeAtt
 	}
 	plain := attempt.cloakProfile == "" || attempt.cloakProfile == cloak.ProfileNone
 	rewritten := cloaked.ContentEncoded == "" && (attempt.model != attempt.publicModel || !plain || payload.stripped)
-	preserveAcceptEncoding := plain || attempt.adapter == code.AdapterCodex && strings.TrimSpace(cloaked.Headers.Get("Accept-Encoding")) != ""
+	preserveAcceptEncoding := plain || (attempt.adapter == code.AdapterCodex || attempt.adapter == code.AdapterClaude) && strings.TrimSpace(cloaked.Headers.Get("Accept-Encoding")) != ""
 	request, err := newCodeHTTPRequest(ctx, target, cloaked.Body, cloaked.Headers, rewritten, needsTransform, preserveAcceptEncoding)
 	if err != nil {
 		return nil, err
@@ -396,6 +401,9 @@ func buildCodeHTTPRequest(ctx context.Context, r *http.Request, attempt *codeAtt
 	frameCodeHTTPRequest(request, pooled)
 	normalizeCodeUserAgent(request.Header)
 	cloaked.ApplyWireHeaderCasing(request.Header)
+	if attempt.adapter == code.AdapterClaude {
+		cloak.ApplyClaudeWireHeaderCasing(request.Header)
+	}
 	return request, nil
 }
 

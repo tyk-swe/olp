@@ -61,6 +61,16 @@
         <Skeleton label="Loading providers…" rows={2} />
       {:else if providersQuery.isError}
         <FormErrorSummary message={errorMessage(providersQuery.error, 'Providers could not be loaded.')} />
+        <div class="form-actions">
+          <Button variant="secondary" onclick={close} busy={false}>Cancel</Button>
+          <Button
+            busy={providersQuery.isFetching}
+            disabled={providersQuery.isFetching}
+            onclick={() => void providersQuery.refetch()}
+          >
+            Reload
+          </Button>
+        </div>
       {:else if providerList.length === 0}
         <p class="muted">No providers are configured yet. Add a provider first to discover models.</p>
         <div class="form-actions">

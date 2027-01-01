@@ -495,3 +495,238 @@ it('supports skill and container_file multipart uploads in ResourceDrawer create
   expect(capturedPath).toBe(`/v1/containers/${parentId}/files`);
   expect((capturedFormData as FormData | undefined)?.getAll('file')).toHaveLength(1);
 });
+
+it('guards native create route loading, retryable error, empty guidance, and shows 64 MiB upload hint', async () => {
+  let routeAttempt = 0;
+  const skillEndpoint = nativeEndpoint({
+    operation: 'skill',
+    surface: 'anthropic',
+    kind: 'skill',
+    action: 'create',
+    method: 'POST',
+    pattern: '/anthropic/v1/skills',
+    metered: false
+  });
+  const skillRoute = {
+    id: 'route-skill',
+    slug: 'skills-route',
+    state: 'active',
+    latest_revision: { operations: ['skill'] }
+  };
+
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/api/v1/provider-resources') return json({ items: [] });
+      if (url.pathname === '/api/v1/provider-resource-contracts') return json({ endpoints: [skillEndpoint] });
+      if (url.pathname === '/api/v1/routes') {
+        routeAttempt += 1;
+        if (routeAttempt === 1) return json({ title: 'Routes unavailable' }, 500);
+        if (routeAttempt === 2) return json({ items: [] });
+        return json({ items: [skillRoute] });
+      }
+      return json({});
+    },
+    ['read']
+  );
+
+  const { target } = mountWithState(ProviderResourcesPage, undefined, { attach: true });
+  await eventually(() => expect(findButton(target, 'Create resource')).toBeDefined());
+
+  clickButton(target, 'Create resource');
+  flushSync();
+
+  const dialog = target.querySelector('dialog')!;
+  await eventually(() => expect(dialog.querySelector('option[value="skill"]')).not.toBeNull());
+
+  setFieldValue(findControl(dialog, 'Resource family', HTMLSelectElement), 'skill');
+  await eventually(() => {
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('Routes unavailable');
+    expect(findButton(dialog, 'Retry')).toBeDefined();
+  });
+  expect(dialog.textContent).toContain('64 MiB total.');
+  expect(findButton(dialog, 'Create resource')?.disabled).toBe(true);
+
+  // Retrying into an empty route list shows family-specific empty guidance
+  clickButton(dialog, 'Retry');
+  await eventually(() => expect(dialog.textContent).toContain('No published route supports skill creation.'));
+  expect(dialog.querySelector('select[required]')).toBeNull();
+});
+
+it('guards non-agent inspect and delete tabs on contracts without blocking managed-agent rows', async () => {
+  let resolveContracts!: (response: Response) => void;
+  let contractAttempt = 0;
+  let failContracts = true;
+  const cacheEndpoints = [
+    nativeEndpoint({
+      operation: 'context_cache',
+      surface: 'gemini',
+      kind: 'context_cache',
+      action: 'get',
+      method: 'GET',
+      pattern: '/gemini/v1beta/cachedContents/{id}',
+      metered: false
+    }),
+    nativeEndpoint({
+      operation: 'context_cache',
+      surface: 'gemini',
+      kind: 'context_cache',
+      action: 'delete',
+      method: 'DELETE',
+      pattern: '/gemini/v1beta/cachedContents/{id}',
+      metered: false
+    })
+  ];
+
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/api/v1/provider-resources') return json({ items: [agentRow, retained] });
+      if (url.pathname === '/api/v1/provider-resource-contracts') {
+        contractAttempt += 1;
+        if (contractAttempt === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveContracts = resolve;
+          });
+        }
+        if (failContracts) return json({ title: 'Contracts offline' }, 500);
+        return json({ endpoints: cacheEndpoints });
+      }
+      return json({ items: [] });
+    },
+    ['read']
+  );
+
+  const { target } = mountWithState(ProviderResourcesPage, undefined, { attach: true });
+  await eventually(() => expect(target.textContent).toContain(retained.id));
+  const rows = [...target.querySelectorAll('tbody tr')];
+
+  // Non-agent Inspect shows loading skeleton while contracts are pending, never unsupported copy
+  clickButton(rows[1], 'Inspect');
+  flushSync();
+  let dialog = target.querySelector('dialog')!;
+  expect(dialog.textContent).not.toContain('Live provider inspection is not available');
+  expect(dialog.textContent).toContain('Loading supported resource actions…');
+
+  // Fail contracts: single retryable error inside inspect tab, no unsupported copy
+  await eventually(() => expect(resolveContracts).toBeDefined());
+  resolveContracts(json({ title: 'Contracts offline' }, 500));
+  await eventually(() => {
+    const alerts = dialog.querySelectorAll('[role="alert"]');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].textContent).toContain('Contracts offline');
+  });
+  expect(dialog.textContent).not.toContain('Live provider inspection is not available');
+
+  // Switch to Delete on the same non-agent row while contracts are still errored: single error, no unsupported copy
+  dialog.querySelector<HTMLButtonElement>('button[aria-label=Close]')!.click();
+  await eventually(() => expect(target.querySelector('dialog')).toBeNull());
+  clickButton(rows[1], 'Delete');
+  flushSync();
+  dialog = target.querySelector('dialog')!;
+  await eventually(() => {
+    const alerts = dialog.querySelectorAll('[role="alert"]');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].textContent).toContain('Contracts offline');
+  });
+  expect(dialog.textContent).not.toContain('Deletion is not supported');
+
+  // Managed-agent row inspect and delete remain available even when contracts fail
+  dialog.querySelector<HTMLButtonElement>('button[aria-label=Close]')!.click();
+  await eventually(() => expect(target.querySelector('dialog')).toBeNull());
+  clickButton(rows[0], 'Delete');
+  flushSync();
+  dialog = target.querySelector('dialog')!;
+  expect(findButton(dialog, 'Delete resource')).toBeDefined();
+  expect(dialog.querySelector('[role="alert"]')).toBeNull();
+
+  // Retry contracts from non-agent delete tab recovers Delete resource action
+  dialog.querySelector<HTMLButtonElement>('button[aria-label=Close]')!.click();
+  await eventually(() => expect(target.querySelector('dialog')).toBeNull());
+  clickButton(rows[1], 'Delete');
+  flushSync();
+  dialog = target.querySelector('dialog')!;
+  await eventually(() => expect(findButton(dialog, 'Retry')).toBeDefined());
+  failContracts = false;
+  clickButton(dialog, 'Retry');
+  await eventually(() => expect(findButton(dialog, 'Delete resource')).toBeDefined());
+});
+
+it('clears dirty state after file download and resets stale parents on family switch in ResourceDrawer', async () => {
+  const hex32 = (digit: string) => digit.repeat(32);
+  const fileRow = providerResource({
+    id: `container_file_${hex32('9')}`,
+    kind: 'container_file',
+    provider_name: 'OpenAI',
+    route: 'prod-openai',
+    upstream_model: 'gpt-4.1',
+    retained_settlement: undefined
+  });
+  const containerFileGetEndpoint = nativeEndpoint({
+    operation: 'container_file',
+    surface: 'openai',
+    kind: 'container_file',
+    action: 'get',
+    method: 'GET',
+    pattern: '/v1/containers/{parent0}/files/{id}',
+    ancestors: ['container'],
+    metered: false
+  });
+  const containerFileContentEndpoint = nativeEndpoint({
+    operation: 'container_file',
+    surface: 'openai',
+    kind: 'container_file',
+    action: 'content',
+    method: 'GET',
+    pattern: '/v1/containers/{parent0}/files/{id}/content',
+    ancestors: ['container'],
+    metered: false
+  });
+
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  URL.createObjectURL = vi.fn(() => 'blob:mock-download');
+  URL.revokeObjectURL = vi.fn();
+  onTestFinished(() => {
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+  });
+
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/api/v1/provider-resources') return json({ items: [fileRow] });
+      if (url.pathname === '/api/v1/provider-resource-contracts') {
+        return json({ endpoints: [containerFileContentEndpoint, containerFileGetEndpoint] });
+      }
+      if (url.pathname === '/api/v1/routes') return json({ items: [] });
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    },
+    ['read']
+  );
+
+  const { target } = mountWithState(ProviderResourcesPage, undefined, { attach: true });
+  await eventually(() => expect(target.textContent).toContain(fileRow.id));
+
+  // Run content download on row, verify stale parent clears on action switch without discard prompt, and close cleanly
+  clickButton(target.querySelector('tbody tr')!, 'Run action');
+  flushSync();
+  const dialog = target.querySelector('dialog')!;
+  await eventually(() => expect(findButton(dialog, 'Fetch file content')).toBeDefined());
+
+  setFieldValue(findControl(dialog, 'Inference API key'), 'olp_download_key');
+  setFieldValue(findControl(dialog, 'container parent ID'), `container_${hex32('1')}`);
+  submitForm(dialog);
+
+  await eventually(() => expect(dialog.querySelector('a[download]')).not.toBeNull());
+
+  // Switch to Inspect tab after download: no discard prompt because changed was cleared, and parents reset
+  dialog.querySelector<HTMLInputElement>('input[type="radio"][value="inspect"]')!.click();
+  flushSync();
+  await eventually(() => expect(findButton(dialog, 'Inspect resource')).toBeDefined());
+  expect(findControl(dialog, 'container parent ID').value).toBe('');
+
+  // Close drawer cleanly without a discard confirmation dialog
+  dialog.querySelector<HTMLButtonElement>('button[aria-label=Close]')!.click();
+  await eventually(() => expect(target.querySelector('dialog')).toBeNull());
+});

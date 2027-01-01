@@ -121,6 +121,22 @@ func QueryJSON(ctx context.Context, db Queryer, sql string, args ...any) ([]map[
 	return QueryRowsFunc(ctx, db, jsonRow, sql, args...)
 }
 
+func QueryStringMap(ctx context.Context, db Queryer, sql string, args ...any) (map[string]string, error) {
+	entries, err := QueryRowsFunc(ctx, db, func(row pgx.CollectableRow) ([2]string, error) {
+		var key, value string
+		err := row.Scan(&key, &value)
+		return [2]string{key, value}, err
+	}, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		result[entry[0]] = entry[1]
+	}
+	return result, nil
+}
+
 func jsonRow(row pgx.CollectableRow) (map[string]any, error) {
 	var document []byte
 	if err := row.Scan(&document); err != nil {

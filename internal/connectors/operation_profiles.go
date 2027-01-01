@@ -297,6 +297,9 @@ func (c Config) ApplySemantic(req *http.Request) error {
 		req.Header.Set("Anthropic-Version", p.DialectRevision)
 	}
 	for name, value := range c.SemanticHeaders {
+		if p.Hosting == "bedrock-anthropic-invoke" && strings.EqualFold(name, "Anthropic-Beta") {
+			continue
+		}
 		req.Header.Set(name, value)
 	}
 	if len(c.QuerySettings) > 0 {

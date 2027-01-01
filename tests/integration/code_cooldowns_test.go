@@ -501,6 +501,86 @@ func TestCodeMiniMaxActiveAllowance(t *testing.T) {
 	journey.requireActiveAccount(t, pool, "messages", "minimax-active-conv-0")
 }
 
+func TestDueAllowanceReadsExcludesUnhealthyCooledDownAndRevoked(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	journey := seedActiveAllowance(t, pool, "codex-subscription", "model")
+	first, second := journey.first, journey.second
+	store := journey.store
+	base := time.Now().UTC().Truncate(time.Second)
+
+	dueIDs := func(now time.Time) []string {
+		t.Helper()
+		due, err := store.DueAllowanceReads(t.Context(), now, 50, []string{"codex-subscription"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, len(due))
+		for i, entry := range due {
+			ids[i] = entry.Account.ID
+		}
+		return ids
+	}
+
+	if got := dueIDs(base); len(got) != 2 {
+		t.Fatalf("baseline due accounts = %v, want both accounts", got)
+	}
+
+	// Active unavailable health excludes first; once unavailable_until elapses, first is eligible again.
+	retryAt := base.Add(5 * time.Minute)
+	if err := store.ObserveHealth(t.Context(), first, code.HealthObservation{Status: "unavailable", ObservedAt: base, RetryAt: &retryAt}); err != nil {
+		t.Fatal(err)
+	}
+	if got := dueIDs(base); len(got) != 1 || got[0] != second {
+		t.Fatalf("active unavailable health must exclude first, got %v", got)
+	}
+	if got := dueIDs(retryAt); len(got) != 2 {
+		t.Fatalf("expired unavailable_until must re-include first, got %v", got)
+	}
+
+	// Active quota_limited health excludes first.
+	quotaRetry := base.Add(10 * time.Minute)
+	if err := store.ObserveHealth(t.Context(), first, code.HealthObservation{Status: "quota_limited", ObservedAt: base.Add(time.Second), RetryAt: &quotaRetry}); err != nil {
+		t.Fatal(err)
+	}
+	if got := dueIDs(base.Add(2 * time.Second)); len(got) != 1 || got[0] != second {
+		t.Fatalf("active quota_limited health must exclude first, got %v", got)
+	}
+
+	// Model-scoped cooldown on second does not exclude second; credential-scoped cooldown does.
+	mustExec(t, pool, `INSERT INTO olp.code_account_cooldowns(account_id,model,class,retry_at,observed_at) VALUES($1,'model','capacity',$2,$3)`, second, base.Add(10*time.Minute), base)
+	if got := dueIDs(base.Add(2 * time.Second)); len(got) != 1 || got[0] != second {
+		t.Fatalf("model-scoped cooldown must not exclude second, got %v", got)
+	}
+	mustExec(t, pool, `INSERT INTO olp.code_account_cooldowns(account_id,model,class,retry_at,observed_at) VALUES($1,NULL,'rate',$2,$3)`, second, base.Add(10*time.Minute), base)
+	if got := dueIDs(base.Add(2 * time.Second)); len(got) != 0 {
+		t.Fatalf("credential-scoped cooldown must exclude second, got %v", got)
+	}
+
+	// Clear health/cooldowns and verify lapsed grants, expired grants, and revoked credentials are excluded.
+	mustExec(t, pool, `DELETE FROM olp.code_account_cooldowns WHERE account_id IN ($1,$2)`, first, second)
+	mustExec(t, pool, `UPDATE olp.code_accounts SET health='healthy', unavailable_until=NULL WHERE id IN ($1,$2)`, first, second)
+	if got := dueIDs(base); len(got) != 2 {
+		t.Fatalf("healthy accounts without cooldowns must both be due, got %v", got)
+	}
+
+	mustExec(t, pool, `UPDATE olp.provider_grants g SET lapsed_at=now() FROM olp.code_accounts a WHERE a.id=$1 AND g.credential_id=a.credential_id`, first)
+	if got := dueIDs(base); len(got) != 1 || got[0] != second {
+		t.Fatalf("lapsed grant must exclude first, got %v", got)
+	}
+
+	mustExec(t, pool, `UPDATE olp.provider_grants g SET lapsed_at=NULL, expires_at=now()-interval '1 minute' FROM olp.code_accounts a WHERE a.id=$1 AND g.credential_id=a.credential_id`, first)
+	if got := dueIDs(base); len(got) != 1 || got[0] != second {
+		t.Fatalf("expired grant must exclude first, got %v", got)
+	}
+
+	mustExec(t, pool, `UPDATE olp.provider_grants g SET expires_at=NULL FROM olp.code_accounts a WHERE a.id=$1 AND g.credential_id=a.credential_id`, first)
+	mustExec(t, pool, `UPDATE olp.provider_credentials c SET revoked_at=now() FROM olp.code_accounts a WHERE a.id=$1 AND c.id=a.credential_id`, first)
+	if got := dueIDs(base); len(got) != 1 || got[0] != second {
+		t.Fatalf("revoked credential must exclude first, got %v", got)
+	}
+}
+
 func TestCodeAccountExtraUsageIsKimiOnly(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
