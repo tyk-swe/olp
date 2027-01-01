@@ -40,3 +40,14 @@ func TestMergePreservesUnitEvidenceAndValues(t *testing.T) {
 		t.Fatalf("vendor values lost in merge: %+v", cents)
 	}
 }
+
+func TestHealthObservationValidationDeactivated(t *testing.T) {
+	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
+	retry := now.Add(time.Minute)
+	if err := (code.HealthObservation{Status: "deactivated", ObservedAt: now}).Validate(); err != nil {
+		t.Fatalf("Validate(deactivated) = %v, want nil", err)
+	}
+	if err := (code.HealthObservation{Status: "deactivated", ObservedAt: now, RetryAt: &retry}).Validate(); err == nil {
+		t.Fatal("Validate(deactivated with RetryAt) = nil, want error")
+	}
+}

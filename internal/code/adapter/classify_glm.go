@@ -10,6 +10,12 @@ import (
 )
 
 func classifyGLM(_ Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		if code, message, ok := glmEnvelope(body); ok && isAccountDeactivated("", code, message) {
+			return deactivatedClassification("glm_account_deactivated"), true
+		}
+		return classifyStandardRevocation(body, "glm_account_deactivated")
+	}
 	if status != 429 {
 		return Classification{}, false
 	}

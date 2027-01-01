@@ -12,6 +12,12 @@ import (
 )
 
 func classifyMiniMax(_ Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		if classifyMiniMaxRevocation(body) {
+			return deactivatedClassification("minimax_account_deactivated"), true
+		}
+		return classifyStandardRevocation(body, "minimax_account_deactivated")
+	}
 	if status != 429 {
 		return Classification{}, false
 	}
@@ -28,6 +34,44 @@ func classifyMiniMax(_ Endpoint, status int, body []byte, headers http.Header, n
 		return Classification{Class: codemode.CooldownRate, Scope: ScopeCredential, RetryAt: retryAtFrom(time.Time{}, false, headers, now), Envelope: "minimax_" + code}, true
 	}
 	return Classification{}, false
+}
+
+func classifyMiniMaxRevocation(body []byte) bool {
+	document, ok := parseErrorDocument(body)
+	if !ok {
+		return false
+	}
+	root := document.Root()
+	if baseResp, ok := root.Lookup("base_resp"); ok && baseResp.Kind() == oif.Object {
+		msg, _ := lookupStringField(baseResp, "status_msg")
+		var codeStr string
+		if codeVal, ok := baseResp.Lookup("status_code"); ok {
+			if n, ok := minimaxNumber(codeVal); ok {
+				codeStr = strconv.FormatInt(n, 10)
+			} else if s, ok := codeVal.Text(); ok {
+				codeStr = s
+			}
+		}
+		if isAccountDeactivated("", codeStr, msg) {
+			return true
+		}
+	}
+	if failure, ok := root.Lookup("error"); ok && failure.Kind() == oif.Object {
+		typeName, _ := lookupStringField(failure, "type")
+		msg, _ := lookupStringField(failure, "message")
+		var codeStr string
+		if codeVal, ok := failure.Lookup("code"); ok {
+			if n, ok := minimaxNumber(codeVal); ok {
+				codeStr = strconv.FormatInt(n, 10)
+			} else if s, ok := codeVal.Text(); ok {
+				codeStr = s
+			}
+		}
+		if isAccountDeactivated(typeName, codeStr, msg) {
+			return true
+		}
+	}
+	return false
 }
 
 func minimaxBusinessCode(body []byte) (string, bool) {

@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -357,11 +358,46 @@ func (s *Store) ObserveHealth(ctx context.Context, accountID string, observation
 		return err
 	}
 	_, err := s.pool.Exec(ctx, `UPDATE olp.code_accounts SET health=$2,health_observed_at=$3,
-		unavailable_until=CASE WHEN $2='healthy' THEN NULL
+		unavailable_until=CASE WHEN $2 IN ('healthy','deactivated') THEN NULL
 			ELSE greatest(unavailable_until,coalesce($4::timestamptz,$3::timestamptz+interval '1 minute')) END
-		WHERE id=$1 AND (health_observed_at IS NULL OR health_observed_at<$3)
+		WHERE id=$1 AND health<>'deactivated' AND (health_observed_at IS NULL OR health_observed_at<$3)
 		AND ($2<>'healthy' OR unavailable_until IS NULL OR unavailable_until<=now())`, accountID, observation.Status, observation.ObservedAt, observation.RetryAt)
 	return err
+}
+
+// DeactivateAccount permanently marks a code account as deactivated, clears
+// unavailable_until, and lapses its active provider grant in one transaction.
+// It is idempotent so concurrent in-flight requests do not emit duplicate
+// grant-lapse notifications or fail transactions.
+func (s *Store) DeactivateAccount(ctx context.Context, accountID, reason string, observedAt time.Time) error {
+	if accountID == "" || observedAt.IsZero() {
+		return codemode.Refuse(400, "code_health_invalid")
+	}
+	if reason == "" {
+		reason = "account_deactivated"
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var credentialID *string
+	err = tx.QueryRow(ctx, `UPDATE olp.code_accounts
+		SET health='deactivated',health_observed_at=$2,unavailable_until=NULL
+		WHERE id=$1 AND health<>'deactivated'
+		RETURNING credential_id::text`, accountID, observedAt).Scan(&credentialID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if credentialID != nil && *credentialID != "" {
+		if _, err = grants.Lapse(ctx, tx, *credentialID, reason); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Store) ObserveAllowanceCharge(ctx context.Context, attemptID string, charge json.RawMessage) error {

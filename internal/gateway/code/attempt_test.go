@@ -83,10 +83,17 @@ func (r *stalledRejectionBody) Close() error {
 	return nil
 }
 
+type recordedDeactivation struct {
+	account    string
+	reason     string
+	observedAt time.Time
+}
+
 type fakeCodeLedger struct {
 	admitPermit      sessions.Permit
 	connectionPermit sessions.Permit
 	health           []code.HealthObservation
+	deactivations    []recordedDeactivation
 	cooldowns        []recordedCooldown
 	outcomes         []code.Outcome
 	settlements      []code.Usage
@@ -231,6 +238,10 @@ func (f *fakeCodeLedger) Settle(_ context.Context, _ string, usage code.Usage) e
 func (f *fakeCodeLedger) Abort(context.Context, string) error { return nil }
 func (f *fakeCodeLedger) ObserveHealth(_ context.Context, _ string, observation code.HealthObservation) error {
 	f.health = append(f.health, observation)
+	return nil
+}
+func (f *fakeCodeLedger) DeactivateAccount(_ context.Context, account, reason string, observedAt time.Time) error {
+	f.deactivations = append(f.deactivations, recordedDeactivation{account: account, reason: reason, observedAt: observedAt})
 	return nil
 }
 func (f *fakeCodeLedger) ObserveAllowance(context.Context, string, code.Allowance) error {
@@ -559,4 +570,51 @@ func TestInspectUpstreamStatusPreservesStreamAndClassifiesBoundedPrefix(t *testi
 			t.Fatalf("body = %q, want %q", got, body)
 		}
 	})
+}
+
+func TestObserveCooldownClassDeactivatesAccountWithoutTemporaryHealth(t *testing.T) {
+	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
+	ledger := &fakeCodeLedger{}
+	attempt := codexAttempt(t, ledger, now)
+	attempt.end.dispatched = true
+	attempt.response(t.Context(), http.StatusForbidden, http.Header{})
+	classification, ok := attempt.observeCooldownClass(t.Context(), code.Observation{
+		Status:        http.StatusForbidden,
+		RejectionBody: []byte(`{"error":{"type":"account_suspended","message":"Your account has been suspended"}}`),
+	})
+	if !ok || !classification.DeactivateCredential || !classification.SuppressFallback {
+		t.Fatalf("observeCooldownClass = %+v, %v, want DeactivateCredential & SuppressFallback", classification, ok)
+	}
+	attempt.finish(t.Context())
+	if len(ledger.deactivations) != 1 || ledger.deactivations[0].account != "account" || ledger.deactivations[0].reason != "codex_account_deactivated" || !ledger.deactivations[0].observedAt.Equal(now) {
+		t.Fatalf("deactivations = %+v, want 1 deactivation for account at %s", ledger.deactivations, now)
+	}
+	if len(ledger.health) != 0 {
+		t.Fatalf("health = %+v, want no temporary unavailable observation after deactivation", ledger.health)
+	}
+	if len(ledger.cooldowns) != 0 {
+		t.Fatalf("cooldowns = %+v, want no cooldown after deactivation", ledger.cooldowns)
+	}
+}
+
+func TestTransientUnauthorizedDoesNotDeactivateAccount(t *testing.T) {
+	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
+	ledger := &fakeCodeLedger{}
+	attempt := codexAttempt(t, ledger, now)
+	attempt.end.dispatched = true
+	attempt.response(t.Context(), http.StatusUnauthorized, http.Header{})
+	classification, ok := attempt.observeCooldownClass(t.Context(), code.Observation{
+		Status:        http.StatusUnauthorized,
+		RejectionBody: []byte(`{"error":{"type":"authentication_error","code":"token_expired","message":"Access token expired"}}`),
+	})
+	if ok || classification.DeactivateCredential {
+		t.Fatalf("observeCooldownClass(transient 401) = %+v, %v, want unclassified", classification, ok)
+	}
+	attempt.finish(t.Context())
+	if len(ledger.deactivations) != 0 {
+		t.Fatalf("deactivations = %+v, want none for transient 401", ledger.deactivations)
+	}
+	if len(ledger.health) != 1 || ledger.health[0].Status != "unavailable" {
+		t.Fatalf("health = %+v, want temporary unavailable observation for transient 401", ledger.health)
+	}
 }

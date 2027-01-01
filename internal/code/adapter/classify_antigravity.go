@@ -19,13 +19,10 @@ func classifyAntigravity(_ Endpoint, status int, body []byte, headers http.Heade
 	details, _ := document.Lookup("/error/details")
 	reason, reset, hasReset := antigravityDetails(details, now)
 	if status == http.StatusForbidden && strings.EqualFold(rpcStatus, "PERMISSION_DENIED") && isAntigravityTOSViolation(reason, message) {
-		return Classification{
-			Class:                code.CooldownEntitlement,
-			Scope:                ScopeCredential,
-			Envelope:             "antigravity_tos_violation",
-			SuppressFallback:     true,
-			DeactivateCredential: true,
-		}, true
+		return deactivatedClassification("antigravity_tos_violation"), true
+	}
+	if (status == http.StatusUnauthorized || status == http.StatusForbidden) && isAccountDeactivated(rpcStatus, reason, message) {
+		return deactivatedClassification("antigravity_account_deactivated"), true
 	}
 	if status != http.StatusTooManyRequests {
 		return Classification{}, false
