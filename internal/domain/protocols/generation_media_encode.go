@@ -33,17 +33,15 @@ type (
 		Text string `json:"text"`
 	}
 	gemInlineData struct {
-		DisplayName string `json:"displayName,omitempty"`
-		Data        string `json:"data"`
-		MIMEType    string `json:"mimeType"`
+		Data     string `json:"data"`
+		MIMEType string `json:"mimeType"`
 	}
 	gemInlinePart struct {
 		InlineData gemInlineData `json:"inlineData"`
 	}
 	gemFileData struct {
-		DisplayName string `json:"displayName,omitempty"`
-		FileURI     string `json:"fileUri"`
-		MIMEType    string `json:"mimeType"`
+		FileURI  string `json:"fileUri"`
+		MIMEType string `json:"mimeType"`
 	}
 	gemFilePart struct {
 		FileData gemFileData `json:"fileData"`
@@ -212,9 +210,9 @@ func encodeGeminiMedia(p Part) (any, error) {
 		return nil, p.refusal("Gemini requires a MIME type")
 	}
 	if p.URL != "" {
-		return gemFilePart{FileData: gemFileData{FileURI: p.URL, MIMEType: p.MIME, DisplayName: p.Filename}}, nil
+		return gemFilePart{FileData: gemFileData{FileURI: p.URL, MIMEType: p.MIME}}, nil
 	}
-	return gemInlinePart{InlineData: gemInlineData{Data: p.Data, MIMEType: p.MIME, DisplayName: p.Filename}}, nil
+	return gemInlinePart{InlineData: gemInlineData{Data: p.Data, MIMEType: p.MIME}}, nil
 }
 
 type openAIFile struct {
