@@ -27,6 +27,7 @@ import (
 
 type preparedProvider struct {
 	invocation invoke.Invocation
+	config     connectors.Config
 	// admitted is what the attempt is admitted under: the larger of the
 	// caller's request and the one this provider is sent.
 	admitted           estimate.Bounds
@@ -147,14 +148,19 @@ func (x *requestPreparation) buildStrict(provider *routing.Provider, targetID, m
 	receipt := plan.Receipt()
 	admitted, demand := x.preparedEstimate(model, effective)
 	return preparedProvider{
-		plan: plan, receipt: &receipt, invocation: invoke.Invocation{Prepared: plan.Prepared(), Wire: plan.Wire()},
+		plan: plan, receipt: &receipt, config: plan.Config(), invocation: invoke.Invocation{Prepared: plan.Prepared(), Wire: plan.Wire()},
 		parameters: x.parametersFor(effective), guardrailSegments: input.Segments,
 		guardrailDecisions: input.Decisions, admitted: admitted, demand: demand,
 	}, err
 }
 
 func (x *requestPreparation) buildTransformed(provider *routing.Provider, model string) (preparedProvider, error) {
-	invocation, err := x.prepareTransformed(provider, provider.Connector(), model)
+	cfg := provider.Connector()
+	sourceFamily := x.model.generation.parsed.Family
+	if targetWire, err := cfg.TargetFamily(sourceFamily); err == nil {
+		cfg = cfg.WithTransformedCallerHeaders(sourceFamily, targetWire, x.semantics.semanticHeaders)
+	}
+	invocation, err := x.prepareTransformed(provider, cfg, model)
 	if err != nil {
 		return preparedProvider{}, err
 	}
@@ -179,7 +185,7 @@ func (x *requestPreparation) buildTransformed(provider *routing.Provider, model 
 	}
 	admitted, demand := x.preparedEstimate(model, native)
 	return preparedProvider{
-		invocation: invocation, parameters: x.parametersFor(native),
+		invocation: invocation, config: cfg, parameters: x.parametersFor(native),
 		guardrailSegments: input.Segments, guardrailDecisions: input.Decisions, admitted: admitted, demand: demand,
 	}, nil
 }
@@ -226,7 +232,7 @@ func (x *requestPreparation) generationRequest(provider *routing.Provider, targe
 	if err != nil {
 		return generationRequest{}, err
 	}
-	config := provider.Connector()
+	config := prepared.config
 	if prepared.plan != nil {
 		config = prepared.plan.Config()
 	}

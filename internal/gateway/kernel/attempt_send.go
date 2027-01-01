@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -69,8 +68,6 @@ func (run attemptRun) send(plan attemptPlan, fact events.AttemptFact) (attemptSe
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "olp/gateway")
 	req.Header.Set("Accept", plan.reader.Accept())
-	config := run.sendingConfig(plan)
-	exchange.config = config
 	if end := run.authenticate(plan, exchange, req); end != nil {
 		return unsent, end
 	}
@@ -79,7 +76,7 @@ func (run attemptRun) send(plan attemptPlan, fact events.AttemptFact) (attemptSe
 		return unsent, ended(ClassCredential, nil)
 	}
 	parallel, end := run.announce(plan)
-	announced := attemptSent{plan: plan, config: config, fact: fact, parallel: parallel}
+	announced := attemptSent{plan: plan, config: plan.config, fact: fact, parallel: parallel}
 	if end != nil {
 		return announced, end
 	}
@@ -87,14 +84,7 @@ func (run attemptRun) send(plan attemptPlan, fact events.AttemptFact) (attemptSe
 	if err != nil {
 		return announced, ended(run.state.classify(err, false), nil)
 	}
-	return run.accept(attemptSent{plan: plan, config: config, fact: fact, parallel: parallel, response: resp}, req.URL)
-}
-
-func (run attemptRun) sendingConfig(plan attemptPlan) connectors.Config {
-	if plan.contract != nil {
-		return plan.config
-	}
-	return plan.config.WithTransformedCallerHeaders(run.x.model.generation.parsed.Family, plan.format, run.x.Input.semantics.semanticHeaders)
+	return run.accept(attemptSent{plan: plan, config: plan.config, fact: fact, parallel: parallel, response: resp}, req.URL)
 }
 
 func (run attemptRun) authenticate(plan attemptPlan, exchange *boundExchange, req *http.Request) *attemptEnd {
