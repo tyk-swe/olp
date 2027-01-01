@@ -88,6 +88,7 @@ export function customFilteredUrlList<Form extends object, Query>(
     }
 
     function applySearch(next: string) {
+      validation = null;
       if (next === page.url.searchParams.toString()) {
         Object.assign(getState(), fromUrl(page.url.searchParams));
       } else {
@@ -117,9 +118,9 @@ export function customFilteredUrlList<Form extends object, Query>(
         const query = validate();
         if (query) applySearch(search(query));
       },
-      reset() {
+      reset(next = '') {
         validation = null;
-        applySearch('');
+        applySearch(next);
       }
     };
   }

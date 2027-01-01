@@ -37,7 +37,7 @@
   const queryFilters = $derived(apiRequestFilters(filters.applied));
 
   function tabHref(view: RequestView): string {
-    const next = { ...filters.applied, view: view === 'requests' ? undefined : view };
+    const next = { ...filters.applied, view: view === 'requests' ? undefined : view, from: undefined };
     const search = requestSearch(next);
     return resolve(`requests${search ? `?${search}` : ''}`);
   }
@@ -85,17 +85,15 @@
   }
 
   function resetFilters() {
-    if (activeView === 'requests') {
-      filters.reset();
-      return;
-    }
-    filters.applySearch(`view=${activeView}`);
+    filters.reset(activeView === 'requests' ? '' : `view=${activeView}`);
   }
 
   function clearSession() {
     const next = { ...filters.applied };
     delete next.session_id;
+    delete next.from;
     listState.sessionId = '';
+    listState.from = '';
     filters.applySearch(requestSearch(next));
   }
 </script>

@@ -386,13 +386,15 @@ describe('RequestResultsList accessible names', () => {
 
     // Direct Trace link present only for row with trace_id (desktop + mobile)
     const desktopTraceLinks = target.querySelectorAll<HTMLAnchorElement>(
-      `.desktop-results a[href="/traces/${traceId}"]`
+      `.desktop-results a[href="/traces/${traceId}?return=session_id%3Dsess_9f2a4c81"]`
     );
     expect(desktopTraceLinks).toHaveLength(1);
     expect(visibleLabel(desktopTraceLinks[0])).toBe('Trace');
     expect(accessibleName(desktopTraceLinks[0])).toBe('Trace request req-1');
 
-    const mobileTraceLinks = target.querySelectorAll<HTMLAnchorElement>(`.mobile-results a[href="/traces/${traceId}"]`);
+    const mobileTraceLinks = target.querySelectorAll<HTMLAnchorElement>(
+      `.mobile-results a[href="/traces/${traceId}?return=session_id%3Dsess_9f2a4c81"]`
+    );
     expect(mobileTraceLinks).toHaveLength(1);
     expect(visibleLabel(mobileTraceLinks[0])).toBe('Trace');
     expect(accessibleName(mobileTraceLinks[0])).toBe('Trace request req-1');
@@ -596,7 +598,89 @@ describe('RequestResultsList accessible names', () => {
 
     await eventually(() => {
       const traceLink = target.querySelector<HTMLAnchorElement>('.desktop-results a[aria-label="Trace request req-1"]');
-      expect(traceLink?.getAttribute('href')).toBe('/traces/0123456789abcdef0123456789abcdef?project_id=proj-alpha');
+      expect(traceLink?.getAttribute('href')).toBe(
+        '/traces/0123456789abcdef0123456789abcdef?project_id=proj-alpha&return=project_id%3Dproj-alpha'
+      );
+    });
+  });
+
+  it('preserves active filters on inline session links and shows Back to sessions when from=sessions', async () => {
+    const withSession = [{ ...sampleRequests[0], session_id: 'sess-alpha' }];
+    serve(
+      routes({
+        'GET /api/v1/requests': () => json({ items: withSession, next_cursor: null }),
+        'GET /api/v1/sessions/sess-alpha/summary': () =>
+          json({
+            session_id: 'sess-alpha',
+            request_count: 1,
+            error_count: 0,
+            total_latency_ms: 480,
+            avg_latency_ms: 480,
+            max_latency_ms: 480,
+            input_tokens: 120,
+            output_tokens: 45,
+            cached_input_tokens: 0,
+            cache_write_input_tokens: 0,
+            estimated_cost: '0.0012',
+            currency: 'USD',
+            unpriced_count: 0
+          })
+      }),
+      ['read', 'usage']
+    );
+    const listState = requestUrl.state(
+      new URLSearchParams(
+        'project_id=proj-alpha&route=support-chat&model=gpt-4.1&status_class=errors&session_id=sess-alpha&from=sessions&attribution=team%3Dcore'
+      )
+    );
+
+    const { target, value: component } = mountState(
+      ({ target }) => {
+        const requests = createQuery(() => requestQueries.page(listState.applied));
+        return mount(RequestResultsList, {
+          target,
+          props: {
+            requests,
+            listState,
+            queryProblem: null,
+            exporting: false,
+            exportError: '',
+            pollInterval: false,
+            onPollChange: () => {},
+            onClearSession: () => {},
+            onExport: () => {}
+          },
+          context: getAllContexts()
+        });
+      },
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    await eventually(() => {
+      const sessionLink = target.querySelector<HTMLAnchorElement>('.desktop-results a.session-link');
+      expect(sessionLink).not.toBeNull();
+      const parsed = new URL(sessionLink!.getAttribute('href')!, 'http://console.test');
+      expect(parsed.searchParams.get('session_id')).toBe('sess-alpha');
+      expect(parsed.searchParams.get('project_id')).toBe('proj-alpha');
+      expect(parsed.searchParams.get('route')).toBe('support-chat');
+      expect(parsed.searchParams.get('model')).toBe('gpt-4.1');
+      expect(parsed.searchParams.get('status_class')).toBe('errors');
+      expect(parsed.searchParams.get('from')).toBe('sessions');
+      expect(parsed.searchParams.getAll('attribution')).toEqual(['team=core']);
+
+      const backLink = target.querySelector<HTMLAnchorElement>('.session-actions a');
+      expect(backLink?.textContent?.trim()).toBe('Back to sessions');
+      const backUrl = new URL(backLink!.getAttribute('href')!, 'http://console.test');
+      expect(backUrl.pathname).toBe('/requests');
+      expect(backUrl.searchParams.get('view')).toBe('sessions');
+      expect(backUrl.searchParams.get('session_id')).toBeNull();
+      expect(backUrl.searchParams.get('from')).toBeNull();
+      expect(backUrl.searchParams.get('project_id')).toBe('proj-alpha');
+      expect(backUrl.searchParams.get('route')).toBe('support-chat');
+      expect(backUrl.searchParams.get('model')).toBe('gpt-4.1');
+      expect(backUrl.searchParams.get('status_class')).toBe('errors');
+      expect(backUrl.searchParams.getAll('attribution')).toEqual(['team=core']);
     });
   });
 });

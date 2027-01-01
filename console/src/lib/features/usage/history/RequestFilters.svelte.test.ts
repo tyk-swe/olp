@@ -263,6 +263,36 @@ describe('RequestFilters', () => {
     expect(openTraceLink?.getAttribute('href')).toContain(`traces/${traceId}`);
   });
 
+  it('forwards project_id and active explorer return query on the Open trace link', () => {
+    const traceId = '0123456789abcdef0123456789abcdef';
+    const stateRef = $state(
+      requestUrl.state(new URLSearchParams(`view=traces&project_id=${projectId}&status_class=errors`))
+    );
+    stateRef.traceId = traceId;
+
+    const { target, value: component } = mountState(({ target }) =>
+      mount(RequestFilters, {
+        target,
+        props: {
+          listState: stateRef,
+          onApply: (event: SubmitEvent) => event.preventDefault(),
+          onReset: () => {},
+          onStatusClassChange: () => {}
+        }
+      })
+    );
+    onTestFinished(() => unmount(component));
+
+    const openTraceLink = [...target.querySelectorAll<HTMLAnchorElement>('a')].find(
+      (link) => link.textContent?.trim() === 'Open trace'
+    );
+    expect(openTraceLink).toBeDefined();
+    const parsed = new URL(openTraceLink!.getAttribute('href')!, 'http://console.test');
+    expect(parsed.pathname).toBe(`/traces/${traceId}`);
+    expect(parsed.searchParams.get('project_id')).toBe(projectId);
+    expect(parsed.searchParams.get('return')).toBe(`view=traces&project_id=${projectId}&status_class=errors`);
+  });
+
   it('shows Session ID in the primary filter bar without opening More filters', () => {
     const stateRef = $state(requestUrl.state(new URLSearchParams('session_id=sess_9f2a4c81')));
     const { target, value: component } = mountState(({ target }) => {

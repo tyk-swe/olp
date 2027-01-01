@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/code"
-	"github.com/tyk-swe/olp/internal/code/cloak"
 	"github.com/tyk-swe/olp/internal/domain/surface"
 	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
@@ -292,7 +291,7 @@ func buildResearchUpstreamRequest(ctx context.Context, r *http.Request, target s
 	if ua := strings.TrimSpace(r.Header.Get("User-Agent")); ua != "" && !strings.HasPrefix(strings.ToLower(ua), "go-http-client") {
 		request.Header.Set("User-Agent", ua)
 	} else {
-		request.Header.Set("User-Agent", cloak.OpenCodeUserAgent)
+		request.Header.Set("User-Agent", code.OpenCodeUserAgent)
 	}
 	if r.Method == http.MethodPost {
 		request.Header.Set("Content-Type", "application/json")

@@ -10,7 +10,13 @@
   import type { CursorPage } from '#lib/management/http.js';
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import type { ExportError } from '#lib/editing/exportController.svelte.js';
-  import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
+  import {
+    requestSearch,
+    sessionDrilldownSearch,
+    sessionsReturnSearch,
+    traceWaterfallSearch,
+    type RequestListState
+  } from '#lib/features/usage/history/requestListState.js';
   import type { JsonlExportFormat } from '#lib/features/usage/history/api.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RequestListItem, RequestPollInterval } from '#lib/domain/requests/api.js';
@@ -107,10 +113,21 @@
     return `${formatInteger(request.cached_input_tokens)} cached · ${formatInteger(request.cache_write_input_tokens)} cache write`;
   }
 
+  const backToSessionsHref = $derived(
+    listState.applied.from === 'sessions' ? resolve(`requests?${sessionsReturnSearch(listState.applied)}`) : undefined
+  );
+
+  function sessionHref(sessionId: string): string {
+    const search = sessionDrilldownSearch(listState.applied, sessionId, {
+      fromSessions: listState.applied.from === 'sessions'
+    });
+    return resolve(`requests${search ? `?${search}` : ''}`);
+  }
+
   function traceHref(traceId: string): string {
-    const projectId = listState.applied.project_id ?? page.url.searchParams.get('project_id');
-    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
-    return resolve(`traces/${encodeURIComponent(traceId)}${query}`);
+    const projectId = listState.applied.project_id ?? page.url.searchParams.get('project_id') ?? undefined;
+    const search = traceWaterfallSearch({ projectId, returnSearch: requestSearch(listState.applied) });
+    return resolve(`traces/${encodeURIComponent(traceId)}${search ? `?${search}` : ''}`);
   }
 
   function detailHref(requestId: string): string {
@@ -125,7 +142,7 @@
   {#if request.session_id}
     <a
       class="session-link mono"
-      href={resolve(`requests?session_id=${encodeURIComponent(request.session_id)}`)}
+      href={sessionHref(request.session_id)}
       aria-label={`${request.session_id} — filter by session`}
     >
       {request.session_id}
@@ -214,6 +231,7 @@
     sessionId={listState.applied.session_id}
     applied={listState.applied}
     pollInterval={listState.cursor ? false : pollInterval}
+    backHref={backToSessionsHref}
     onClear={onClearSession}
   />
 {/if}

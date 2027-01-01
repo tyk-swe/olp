@@ -9,22 +9,19 @@ import (
 )
 
 func validateResponses(fields map[string]json.RawMessage, doc oif.Value) error {
-	input, valid := lookupValue(fields, doc, "input")
-	if !valid {
-		return invalid("input", "input must be a string or a non-empty array.")
-	}
-	hasContinuation := hasNonNull(fields, "previous_response_id") || hasNonNull(fields, "conversation") || hasNonNull(fields, "prompt")
-	if !(hasContinuation && (input.Kind() == oif.Absent || input.Kind() == oif.Null)) {
-		if err := validateResponsesInputValue(input); err != nil {
-			return err
-		}
-	}
-	if raw, present := fields["previous_response_id"]; present && !isNull(raw) {
-		if _, ok := stringField(fields, "previous_response_id"); !ok {
+	hasPreviousResponseID := hasNonNull(fields, "previous_response_id")
+	hasConversation := hasNonNull(fields, "conversation")
+	if hasPreviousResponseID {
+		id, ok := stringField(fields, "previous_response_id")
+		if !ok {
 			return invalid("previous_response_id", "previous_response_id must be a string.")
 		}
+		if id == "" {
+			return invalid("previous_response_id", "previous_response_id must be a nonempty identifier.")
+		}
 	}
-	if raw, present := fields["conversation"]; present && !isNull(raw) {
+	if hasConversation {
+		raw := fields["conversation"]
 		var id string
 		if json.Unmarshal(raw, &id) != nil {
 			var conversation map[string]json.RawMessage
@@ -34,6 +31,19 @@ func validateResponses(fields map[string]json.RawMessage, doc oif.Value) error {
 		}
 		if id == "" {
 			return invalid("conversation", "conversation must have a nonempty identifier.")
+		}
+	}
+	if hasPreviousResponseID && hasConversation {
+		return invalid("conversation", "previous_response_id and conversation cannot both be set.")
+	}
+	input, valid := lookupValue(fields, doc, "input")
+	if !valid {
+		return invalid("input", "input must be a string or a non-empty array.")
+	}
+	hasContinuation := hasPreviousResponseID || hasConversation || hasNonNull(fields, "prompt")
+	if !(hasContinuation && (input.Kind() == oif.Absent || input.Kind() == oif.Null)) {
+		if err := validateResponsesInputValue(input); err != nil {
+			return err
 		}
 	}
 	for _, name := range []string{"background", "store"} {
