@@ -79,6 +79,7 @@ export const ruleEvents = eventDefinitions({
     'project',
     [{ key: 'lead_time_seconds', label: 'Lead time seconds', inputmode: 'numeric' }]
   ],
+  'key.rotated': ['Key automatically rotated', 'project'],
   'report.spend': ['Spend report', 'project'],
   'spend.spike': [
     'Daily spend spike',

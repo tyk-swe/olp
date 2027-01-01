@@ -21,11 +21,19 @@ type API struct {
 	server         *access.Server
 	overlaps       *keys.OverlapRecorder
 	auth           *secrets.AuthKey
+	keys           *secrets.KeyRing
+	installation   string
 	spendRefresher SpendRefresher
 }
 
 func NewAPI(server *access.Server, overlaps *keys.OverlapRecorder, auth *secrets.AuthKey) *API {
 	return &API{server: server, overlaps: overlaps, auth: auth}
+}
+
+func (a *API) WithSecretStore(ring *secrets.KeyRing, installation string) *API {
+	a.keys = ring
+	a.installation = installation
+	return a
 }
 
 func (a *API) WithSpendRefresher(refresher SpendRefresher) *API {
@@ -41,6 +49,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "PATCH /api/v1/api-keys/{api_key_id}", a.updateAPIKey)
 	a.server.Route(mux, "POST /api/v1/api-keys/{api_key_id}/revoke", a.revokeAPIKey)
 	a.server.Route(mux, "POST /api/v1/api-keys/{api_key_id}/rotate", a.rotateAPIKey)
+	a.server.Route(mux, "POST /api/v1/api-keys/{api_key_id}/claim-rotated-secret", a.claimRotatedAPIKeySecret)
 	a.server.Route(mux, "POST /api/v1/api-keys/{api_key_id}/pause", a.pauseAPIKey)
 	a.server.Route(mux, "POST /api/v1/api-keys/{api_key_id}/resume", a.resumeAPIKey)
 	a.server.Route(mux, "GET /api/v1/api-keys/{api_key_id}/pause-rollout", a.pauseRollout)
@@ -49,6 +58,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "POST /api/v1/personal-api-keys", a.createPersonalAPIKey)
 	a.server.Route(mux, "PATCH /api/v1/personal-api-keys/{api_key_id}", a.updatePersonalAPIKey)
 	a.server.Route(mux, "POST /api/v1/personal-api-keys/{api_key_id}/rotate", a.rotatePersonalAPIKey)
+	a.server.Route(mux, "POST /api/v1/personal-api-keys/{api_key_id}/claim-rotated-secret", a.claimRotatedPersonalAPIKeySecret)
 	a.server.Route(mux, "POST /api/v1/personal-api-keys/{api_key_id}/pause", a.pausePersonalAPIKey)
 	a.server.Route(mux, "POST /api/v1/personal-api-keys/{api_key_id}/resume", a.resumePersonalAPIKey)
 	a.server.Route(mux, "POST /api/v1/personal-api-keys/{api_key_id}/revoke", a.revokePersonalAPIKey)

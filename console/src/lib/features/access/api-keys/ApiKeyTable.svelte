@@ -22,6 +22,7 @@
     selected = $bindable<string[]>([]),
     selectAllCheckbox = $bindable<HTMLInputElement | null>(null),
     onRotate,
+    onClaimRotatedSecret,
     onPause,
     onResume,
     onRevoke
@@ -37,6 +38,7 @@
     selected?: string[];
     selectAllCheckbox?: HTMLInputElement | null;
     onRotate: (key: ApiKey) => void;
+    onClaimRotatedSecret?: (key: ApiKey) => void;
     onPause: (key: ApiKey) => void;
     onResume: (key: ApiKey) => void;
     onRevoke: (key: ApiKey) => void;
@@ -138,7 +140,14 @@
           {key.rotated_at ? `Rotated ${formatDate(key.rotated_at)}` : 'Never rotated'}
         </small>
         {#if key.rotation_due_at}<br /><small>
-            Rotation due {formatDate(key.rotation_due_at)}
+            {key.auto_rotate ? 'Auto-rotates' : 'Rotation due'}
+            {formatDate(key.rotation_due_at)}
+          </small>{/if}
+        {#if key.rotated_secret_claim_expires_at && !key.revoked_at}<br /><StatusBadge
+            label="Rotated secret ready"
+            tone="accent"
+          /><br /><small>
+            Claim until {formatDate(key.rotated_secret_claim_expires_at)}
           </small>{/if}
         {#each key.active_overlaps ?? [] as overlap (overlap.lookup_id)}<br /><small>
             Previous {overlap.lookup_id} valid until {formatDate(overlap.expires_at)}
@@ -212,6 +221,11 @@
                 </button>
               {/if}
               {#if !key.workload_issuer_id}
+                {#if key.rotated_secret_claim_expires_at && onClaimRotatedSecret}
+                  <button type="button" onclick={() => onClaimRotatedSecret(key)} disabled={busy}>
+                    {busyKey === `claim-${key.id}` ? 'Claiming…' : 'Claim rotated secret'}
+                  </button>
+                {/if}
                 <button type="button" onclick={() => onRotate(key)} disabled={busy}>
                   {busyKey === `rotate-${key.id}` ? 'Rotating…' : 'Rotate'}
                 </button>

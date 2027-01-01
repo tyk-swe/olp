@@ -39,6 +39,8 @@ export type ApiKeyFormState = BehaviorForm & {
   allowedAgents: string;
   allowedRouteGroups: string;
   rotationIntervalDays: string;
+  autoRotate: boolean;
+  autoRotateOverlapSeconds: string;
   allowedCIDRs: string;
   requestsPerMinute: string;
   tokensPerMinute: string;
@@ -82,6 +84,8 @@ export function createApiKeyFormState(editing: ApiKey | null = null): ApiKeyForm
     allowedAgents: (editing?.allowed_agents ?? []).join(', '),
     allowedRouteGroups: (editing?.allowed_route_groups ?? []).join(', '),
     rotationIntervalDays: editing?.rotation_interval_days?.toString() ?? '',
+    autoRotate: editing?.auto_rotate ?? false,
+    autoRotateOverlapSeconds: editing?.auto_rotate_overlap_seconds?.toString() ?? '',
     allowedCIDRs: editing?.allowed_cidrs?.join('\n') ?? '',
     requestsPerMinute: editing?.requests_per_minute?.toString() ?? '',
     tokensPerMinute: editing?.tokens_per_minute?.toString() ?? '',
@@ -132,6 +136,40 @@ function optionalDecimal(value: string): string | null {
  * field holds whole local minutes, so re-sending it would round the stored
  * instant down; an unchanged expiry is left out of the update instead.
  */
+export type RotationForm = Pick<ApiKeyFormState, 'rotationIntervalDays' | 'autoRotate' | 'autoRotateOverlapSeconds'>;
+
+export function rotationInput(form: RotationForm) {
+  return {
+    rotation_interval_days: form.rotationIntervalDays.trim() ? Number(form.rotationIntervalDays) : null,
+    auto_rotate: form.autoRotate,
+    auto_rotate_overlap_seconds: form.autoRotate ? optionalWholeNumber(form.autoRotateOverlapSeconds) : null
+  };
+}
+
+export function rotationErrors(form: RotationForm): FieldErrors<'rotationIntervalDays' | 'autoRotateOverlapSeconds'> {
+  const interval = form.rotationIntervalDays.trim()
+    ? wholeNumber(
+        form.rotationIntervalDays,
+        { min: 1, max: 3650 },
+        'Rotation interval must be a whole number of days from 1 to 3650.'
+      )
+    : form.autoRotate
+      ? 'Set a rotation interval before enabling automatic rotation.'
+      : undefined;
+  const overlap =
+    form.autoRotate && form.autoRotateOverlapSeconds.trim()
+      ? wholeNumber(
+          form.autoRotateOverlapSeconds,
+          { min: 60, max: 86400 },
+          'Auto-rotation overlap must be a whole number of seconds from 60 to 86400.'
+        )
+      : undefined;
+  return {
+    ...(interval ? { rotationIntervalDays: interval } : {}),
+    ...(overlap ? { autoRotateOverlapSeconds: overlap } : {})
+  };
+}
+
 function expiryUnchanged(state: ApiKeyFormState, editing: ApiKey | null = null): boolean {
   return Boolean(editing?.expires_at && state.expiresAt === dateTimeLocalValue(editing.expires_at));
 }
@@ -147,7 +185,7 @@ export function buildApiKeyPolicyInput(state: ApiKeyFormState, editing: ApiKey |
     allowed_toolsets: groupNames(state.allowedToolsets),
     allowed_agents: groupNames(state.allowedAgents),
     allowed_route_groups: state.allowAllRoutes ? [] : groupNames(state.allowedRouteGroups),
-    rotation_interval_days: state.rotationIntervalDays.trim() ? Number(state.rotationIntervalDays) : null,
+    ...rotationInput(state),
     allowed_cidrs: keyCIDRs(state.allowedCIDRs),
     requests_per_minute: optionalWholeNumber(state.requestsPerMinute),
     tokens_per_minute: optionalWholeNumber(state.tokensPerMinute),
@@ -203,6 +241,8 @@ export const serverFields = {
   priority: 'priority',
   max_priority: 'maxPriority',
   rotation_interval_days: 'rotationIntervalDays',
+  auto_rotate: 'autoRotate',
+  auto_rotate_overlap_seconds: 'autoRotateOverlapSeconds',
   allowed_toolsets: 'allowedToolsets',
   allowed_agents: 'allowedAgents',
   allowed_route_groups: 'allowedRouteGroups',
@@ -278,13 +318,6 @@ export function compileApiKeyPolicy(
     }),
     ...(incompleteExpiry ? { expiresAt: INCOMPLETE_DATE_TIME } : {})
   };
-  const rotationError = form.rotationIntervalDays.trim()
-    ? wholeNumber(
-        form.rotationIntervalDays,
-        { min: 1, max: 3650 },
-        'Rotation interval must be a whole number of days from 1 to 3650.'
-      )
-    : undefined;
   const limitTemplate = form.limitTemplate.trim();
   const limitTemplateError =
     limitTemplate && (!project || !validRouteSlug(limitTemplate))
@@ -311,7 +344,7 @@ export function compileApiKeyPolicy(
     namedLimitOverflowError;
   const fieldErrors: FieldErrors<PolicyField> = {
     ...errors,
-    ...(rotationError ? { rotationIntervalDays: rotationError } : {}),
+    ...rotationErrors(form),
     ...(limitTemplateError ? { limitTemplate: limitTemplateError } : {}),
     ...(routeGroupError ? { allowedRouteGroups: routeGroupError } : {}),
     ...(namedLimitError && !namedLimitOverflowError ? { namedLimits: namedLimitError } : {}),

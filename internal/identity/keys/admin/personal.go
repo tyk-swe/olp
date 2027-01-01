@@ -30,6 +30,9 @@ var personalKeyPatchFields = []string{
 	"allowed_route_groups",
 	"allow_all_routes",
 	"expires_at",
+	"rotation_interval_days",
+	"auto_rotate",
+	"auto_rotate_overlap_seconds",
 }
 
 var (
@@ -38,15 +41,18 @@ var (
 )
 
 type personalKeyInput struct {
-	Name               string     `json:"name"`
-	ProjectID          string     `json:"project_id"`
-	DailyCostLimit     *string    `json:"daily_cost_limit"`
-	WeeklyCostLimit    *string    `json:"weekly_cost_limit"`
-	MonthlyCostLimit   *string    `json:"monthly_cost_limit"`
-	AllowedRoutes      []string   `json:"allowed_routes"`
-	AllowedRouteGroups []string   `json:"allowed_route_groups"`
-	AllowAllRoutes     bool       `json:"allow_all_routes"`
-	ExpiresAt          *time.Time `json:"expires_at"`
+	Name                     string     `json:"name"`
+	ProjectID                string     `json:"project_id"`
+	DailyCostLimit           *string    `json:"daily_cost_limit"`
+	WeeklyCostLimit          *string    `json:"weekly_cost_limit"`
+	MonthlyCostLimit         *string    `json:"monthly_cost_limit"`
+	AllowedRoutes            []string   `json:"allowed_routes"`
+	AllowedRouteGroups       []string   `json:"allowed_route_groups"`
+	AllowAllRoutes           bool       `json:"allow_all_routes"`
+	ExpiresAt                *time.Time `json:"expires_at"`
+	RotationIntervalDays     *int       `json:"rotation_interval_days"`
+	AutoRotate               bool       `json:"auto_rotate"`
+	AutoRotateOverlapSeconds *int       `json:"auto_rotate_overlap_seconds"`
 }
 
 func (a *API) personalAPIKeys(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
@@ -214,14 +220,17 @@ func (a *API) createPersonalAPIKey(r *http.Request, _ authz.Principal) (httpkit.
 			Name:           raw.Name,
 			ProjectID:      &parsedProject,
 			KeyPolicy: authority.KeyPolicy{
-				Scopes:                 []string{"inference", "models_read"},
-				AllowedRoutes:          raw.AllowedRoutes,
-				AllowedRouteGroups:     raw.AllowedRouteGroups,
-				AllowedAttributionKeys: []string{},
-				DailyCostLimit:         raw.DailyCostLimit,
-				WeeklyCostLimit:        raw.WeeklyCostLimit,
-				MonthlyCostLimit:       raw.MonthlyCostLimit,
-				ExpiresAt:              raw.ExpiresAt,
+				Scopes:                   []string{"inference", "models_read"},
+				AllowedRoutes:            raw.AllowedRoutes,
+				AllowedRouteGroups:       raw.AllowedRouteGroups,
+				AllowedAttributionKeys:   []string{},
+				DailyCostLimit:           raw.DailyCostLimit,
+				WeeklyCostLimit:          raw.WeeklyCostLimit,
+				MonthlyCostLimit:         raw.MonthlyCostLimit,
+				ExpiresAt:                raw.ExpiresAt,
+				RotationIntervalDays:     raw.RotationIntervalDays,
+				AutoRotate:               raw.AutoRotate,
+				AutoRotateOverlapSeconds: raw.AutoRotateOverlapSeconds,
 			},
 		}
 		enforced, err := enforcePersonalGuardrails(requested, policy, time.Now(), true)

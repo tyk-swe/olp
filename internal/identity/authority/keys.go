@@ -18,6 +18,8 @@ type KeyPolicy struct {
 	BudgetFallbacks           BudgetFallbacks        `json:"budget_fallbacks,omitempty"`
 	RegionalLimits            RegionalLimits         `json:"regional_limits"`
 	RotationIntervalDays      *int                   `json:"rotation_interval_days"`
+	AutoRotate                bool                   `json:"auto_rotate,omitempty"`
+	AutoRotateOverlapSeconds  *int                   `json:"auto_rotate_overlap_seconds,omitempty"`
 	AllowedRouteGroups        []string               `json:"allowed_route_groups"`
 	RequiredAttributionKeys   []string               `json:"required_attribution_keys"`
 	AttributionDefaults       map[string]string      `json:"attribution_defaults"`

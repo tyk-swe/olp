@@ -20,6 +20,8 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/keys"
 	keysadmin "github.com/tyk-swe/olp/internal/identity/keys/admin"
 	"github.com/tyk-swe/olp/internal/overview"
+	"github.com/tyk-swe/olp/internal/platform/worker"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -103,6 +105,56 @@ func TestRoutingPolicyWritesMoveOnlyTheirKeysETag(t *testing.T) {
 	if got := current(target); got == written.etag {
 		t.Errorf("deleting the key policy kept ETag %q", got)
 	}
+}
+
+func TestScheduledKeyRotationHandsOffTheSecretOnce(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	ownerID, projectID := keyOwner(t, pool)
+	var security managementSecurity
+	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server, s managementSecurity) {
+		security = s
+		keysadmin.NewAPI(server, keys.NewOverlapRecorder(pool, slog.New(slog.DiscardHandler)), s.auth).
+			WithSecretStore(s.store.Keys, s.store.Installation).Register(mux)
+	})
+	reply := expectStatus(t, "create", client.call(t, "POST", "/api/v1/api-keys", "",
+		fmt.Sprintf(`{"name":"rotating","project_id":%q,"allow_all_routes":true,"rotation_interval_days":1,"auto_rotate":true}`, projectID)), http.StatusCreated)
+	var key struct{ ID string }
+	if err := json.Unmarshal(reply.body, &key); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, pool, `UPDATE olp.api_keys SET rotated_at=now()-interval '2 days' WHERE id=$1`, key.ID)
+
+	rotator := &keys.RotationWorker{
+		Pool: pool, Auth: security.auth, Keys: security.store.Keys, Installation: security.store.Installation,
+		AdvanceAuthority: func(ctx context.Context, tx pgx.Tx, keyID string) error {
+			_, err := release.AdvanceKeyAuthority(ctx, tx, keyID)
+			return err
+		},
+		Log: slog.New(slog.DiscardHandler),
+	}
+	outcome, progress := rotator.Pass(t.Context())
+	if outcome != worker.OutcomeSuccess || !progress {
+		t.Fatalf("pass = (%v, %t), want a successful rotation", outcome, progress)
+	}
+	if err := worker.New(worker.TaskKeyRotation, "").Checkpoint(t.Context(), pool, outcome, progress); err != nil {
+		t.Fatal(err)
+	}
+
+	claim := "/api/v1/api-keys/" + key.ID + "/claim-rotated-secret"
+	claimed := expectStatus(t, "claim", client.call(t, "POST", claim, "", ""), http.StatusOK)
+	var handoff struct{ Secret string }
+	if err := json.Unmarshal(claimed.body, &handoff); err != nil {
+		t.Fatal(err)
+	}
+	gateway := release.NewManager(release.ManagerConfig{Pool: pool, Installation: security.store.Installation, Auth: security.auth, Log: slog.New(slog.DiscardHandler)})
+	if err := gateway.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gateway.Authenticate(handoff.Secret); err != nil {
+		t.Fatalf("claimed secret does not authenticate: %v", err)
+	}
+	expectStatus(t, "claim again", client.call(t, "POST", claim, "", ""), http.StatusNotFound)
 }
 
 func keyOwner(t *testing.T, pool *pgxpool.Pool) (string, string) {

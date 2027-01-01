@@ -383,3 +383,79 @@ func TestDecodeRotationOverlapBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestKeyValidationAutoRotate(t *testing.T) {
+	t.Parallel()
+	days30 := 30
+	overlap60 := 60
+	overlap86400 := 86400
+	overlap59 := 59
+	overlap86401 := 86401
+
+	// Existing rotation_interval_days defaults auto_rotate to false.
+	got, err := validateAndNormalizeKey(keyInput{Name: "manual-key", KeyPolicy: authority.KeyPolicy{
+		Scopes: []string{"inference"}, AllowedRoutes: []string{}, RotationIntervalDays: &days30,
+	}}, false)
+	if err != nil {
+		t.Fatalf("manual rotation_interval_days rejected: %v", err)
+	}
+	if got.AutoRotate || got.AutoRotateOverlapSeconds != nil {
+		t.Fatalf("expected auto_rotate=false and overlap=nil, got (%v, %v)", got.AutoRotate, got.AutoRotateOverlapSeconds)
+	}
+
+	// auto_rotate without rotation_interval_days is rejected.
+	if _, err := validateAndNormalizeKey(keyInput{Name: "missing-interval", KeyPolicy: authority.KeyPolicy{
+		Scopes: []string{"inference"}, AllowedRoutes: []string{}, AutoRotate: true,
+	}}, false); err == nil {
+		t.Fatal("accepted auto_rotate=true without rotation_interval_days")
+	}
+
+	// auto_rotate defaults overlap to 86400 when omitted.
+	got, err = validateAndNormalizeKey(keyInput{Name: "auto-default", KeyPolicy: authority.KeyPolicy{
+		Scopes: []string{"inference"}, AllowedRoutes: []string{}, RotationIntervalDays: &days30, AutoRotate: true,
+	}}, false)
+	if err != nil {
+		t.Fatalf("valid auto_rotate rejected: %v", err)
+	}
+	if !got.AutoRotate || got.AutoRotateOverlapSeconds == nil || *got.AutoRotateOverlapSeconds != 86400 {
+		t.Fatalf("expected auto_rotate=true and default overlap=86400, got (%v, %v)", got.AutoRotate, got.AutoRotateOverlapSeconds)
+	}
+
+	// Bounds: 60 and 86400 accepted; 59 and 86401 rejected.
+	for _, validOverlap := range []*int{&overlap60, &overlap86400} {
+		got, err = validateAndNormalizeKey(keyInput{Name: "auto-bounds", KeyPolicy: authority.KeyPolicy{
+			Scopes: []string{"inference"}, AllowedRoutes: []string{}, RotationIntervalDays: &days30, AutoRotate: true, AutoRotateOverlapSeconds: validOverlap,
+		}}, false)
+		if err != nil || got.AutoRotateOverlapSeconds == nil || *got.AutoRotateOverlapSeconds != *validOverlap {
+			t.Fatalf("valid overlap %d failed: got (%v, %v)", *validOverlap, got.AutoRotateOverlapSeconds, err)
+		}
+	}
+	for _, badOverlap := range []*int{&overlap59, &overlap86401} {
+		if _, err := validateAndNormalizeKey(keyInput{Name: "auto-bad", KeyPolicy: authority.KeyPolicy{
+			Scopes: []string{"inference"}, AllowedRoutes: []string{}, RotationIntervalDays: &days30, AutoRotate: true, AutoRotateOverlapSeconds: badOverlap,
+		}}, false); err == nil {
+			t.Fatalf("accepted out-of-bounds auto_rotate_overlap_seconds=%d", *badOverlap)
+		}
+	}
+
+	// Patching auto_rotate and clearing rotation_interval_days while auto_rotate=true.
+	req := httptest.NewRequest("PATCH", "/", strings.NewReader(`{"rotation_interval_days":14,"auto_rotate":true,"auto_rotate_overlap_seconds":3600}`))
+	req.Header.Set("Content-Type", "application/json")
+	patch, err := decodeKeyPatch(req)
+	if err != nil {
+		t.Fatalf("decodeKeyPatch rejected auto_rotate fields: %v", err)
+	}
+	key := storedKey{document: []byte(`{"name":"key","scopes":["inference"],"allowed_routes":[]}`)}
+	patched, _, err := key.patched(patch)
+	if err != nil {
+		t.Fatalf("patched rejected auto_rotate: %v", err)
+	}
+	if !patched.AutoRotate || patched.AutoRotateOverlapSeconds == nil || *patched.AutoRotateOverlapSeconds != 3600 {
+		t.Fatalf("patched auto_rotate = (%v, %v)", patched.AutoRotate, patched.AutoRotateOverlapSeconds)
+	}
+
+	keyWithAuto := storedKey{document: []byte(`{"name":"key","scopes":["inference"],"allowed_routes":[],"rotation_interval_days":14,"auto_rotate":true,"auto_rotate_overlap_seconds":3600}`)}
+	if _, _, err := keyWithAuto.patched(map[string]json.RawMessage{"rotation_interval_days": json.RawMessage("null")}); err == nil {
+		t.Fatal("allowed clearing rotation_interval_days while auto_rotate=true")
+	}
+}

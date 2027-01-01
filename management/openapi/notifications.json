@@ -1177,6 +1177,42 @@
           "notifications"
         ]
       }
+    },
+    "key.rotated": {
+      "post": {
+        "description": "Posted when an API key is automatically rotated by the scheduled rotation worker. Contains metadata only — never plaintext secrets.",
+        "operationId": "key_rotated_webhook",
+        "parameters": [
+          {
+            "description": "sha256=<hex HMAC-SHA256 of the exact body>, keyed by the destination's signing secret; absent when the destination has none.",
+            "in": "header",
+            "name": "X-OLP-Signature",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyRotatedEvent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Delivered. Any other status, or none within five seconds, fails the attempt; a delivery is attempted up to five times, 2^(attempts-1) minutes apart."
+          }
+        },
+        "summary": "An API key was automatically rotated",
+        "tags": [
+          "notifications"
+        ]
+      }
     }
   },
   "components": {
@@ -1919,11 +1955,12 @@
         "type": "object"
       },
       "NotificationEvent": {
-        "description": "What a notification rule subscribes its destination to. budget.threshold: an API key's or budget group's spend crossed a threshold in a window. key.expiring: an API key expires or reaches its rotation date within its configured lead_time_seconds. provider.grant.lapsed: a grant can no longer be refreshed. Generic events (budget.exhausted, provider.circuit.*, provider.error_rate, route.latency, provider.credential.failing, model.retirement, runtime.install_failed, worker.stale, report.spend, spend.spike) evaluate configured signals; budget.exhausted, route.latency, model.retirement and report.spend may be project-scoped, spend.spike requires a project, the rest are installation-wide. Metadata-only deduplicated trigger/recovery deliveries; cooldown repeats share incident keys; no request content or credential material is included.",
+        "description": "What a notification rule subscribes its destination to. budget.threshold: an API key's or budget group's spend crossed a threshold in a window. key.expiring: an API key expires or reaches its rotation date within its configured lead_time_seconds. key.rotated: an API key was automatically rotated by the scheduled rotation worker (metadata only, never plaintext secrets). provider.grant.lapsed: a grant can no longer be refreshed. Generic events (budget.exhausted, key.rotated, provider.circuit.*, provider.error_rate, route.latency, provider.credential.failing, model.retirement, runtime.install_failed, worker.stale, report.spend, spend.spike) evaluate configured signals; budget.exhausted, key.rotated, route.latency, model.retirement and report.spend may be project-scoped, spend.spike requires a project, the rest are installation-wide. Metadata-only deduplicated trigger/recovery deliveries; cooldown repeats share incident keys; no request content or credential material is included.",
         "enum": [
           "budget.exhausted",
           "budget.threshold",
           "key.expiring",
+          "key.rotated",
           "model.retirement",
           "provider.circuit.closed",
           "provider.circuit.open",
@@ -2353,6 +2390,68 @@
           "project_id",
           "due_at",
           "reason"
+        ]
+      },
+      "KeyRotatedEvent": {
+        "description": "Metadata-only webhook body for a key.rotated event. Never contains plaintext API key secrets.",
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "const": "key.rotated"
+          },
+          "rule_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rule_name": {
+            "type": "string"
+          },
+          "api_key_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "api_key_name": {
+            "type": "string"
+          },
+          "lookup_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "rotated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "overlap_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "claim_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "event",
+          "rule_id",
+          "rule_name",
+          "api_key_id",
+          "api_key_name",
+          "lookup_id",
+          "project_id",
+          "rotated_at"
         ]
       }
     }

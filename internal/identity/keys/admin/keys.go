@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -60,6 +61,12 @@ func validateUniqueItems(items []string, field string, minLen, maxLen int, valid
 func validateAndNormalizeKey(input keyInput, expirationChanged bool) (keyInput, error) {
 	if days := input.RotationIntervalDays; days != nil && (*days < 1 || *days > 3650) {
 		return keyInput{}, problem.Invalid("rotation_interval_days", "Use a rotation interval of 1–3650 days, or null.")
+	}
+	if input.AutoRotate && input.RotationIntervalDays == nil {
+		return keyInput{}, problem.Invalid("rotation_interval_days", "Automatic rotation requires rotation_interval_days.")
+	}
+	if overlap := input.AutoRotateOverlapSeconds; overlap != nil && (*overlap < keys.MinAutoRotateOverlapSeconds || *overlap > keys.MaxAutoRotateOverlapSeconds) {
+		return keyInput{}, problem.Invalid("auto_rotate_overlap_seconds", "Use an automatic rotation overlap of 60–86400 seconds.")
 	}
 	if err := validateUniqueItems(input.AllowedRouteGroups, "allowed_route_groups", 0, 64, ids.ValidRouteSlug, "Use at most 64 route groups.", "Use unique valid group names."); err != nil {
 		return keyInput{}, err
@@ -142,6 +149,10 @@ func validateAndNormalizeKey(input keyInput, expirationChanged bool) (keyInput, 
 		return keyInput{}, problem.Invalid("expires_at", "Choose a future expiry.")
 	}
 	out := input
+	if out.AutoRotate && out.AutoRotateOverlapSeconds == nil {
+		defaultOverlap := keys.DefaultAutoRotateOverlapSeconds
+		out.AutoRotateOverlapSeconds = &defaultOverlap
+	}
 	out.RouteLimits = routeLimits
 	out.ModelLimits = modelLimits
 	out.BudgetFallbacks = budgetFallbacks
@@ -165,7 +176,9 @@ const keyFields = `'run_limits',k.policy->'run_limits','allowed_toolsets',COALES
  'rotation_due_at',CASE WHEN k.policy->>'rotation_interval_days' IS NOT NULL THEN COALESCE(k.rotated_at,k.created_at)+make_interval(secs=>86400.0*(k.policy->>'rotation_interval_days')::int) END,
  'id',k.id,'lookup_id',k.lookup_id,'name',k.name,'project_id',k.project_id,'project_name',pr.name,'budget_group_id',k.budget_group_id,'created_by',k.created_by,'created_by_email',u.email,'etag',k.etag,'created_at',k.created_at,'expires_at',k.expires_at,'revoked_at',k.revoked_at,'paused_at',k.paused_at,'rotated_at',k.rotated_at,'scopes',k.policy->'scopes','allowed_routes',k.policy->'allowed_routes',
  'regional_limits',COALESCE(NULLIF(k.policy->'regional_limits','null'::jsonb),'{}'::jsonb),'limit_template',k.policy->'limit_template','route_limits',COALESCE(NULLIF(k.policy->'route_limits','null'::jsonb),'{}'::jsonb),'allowed_route_groups',COALESCE(NULLIF(k.policy->'allowed_route_groups','null'::jsonb),'[]'::jsonb),'allowed_cidrs',COALESCE(NULLIF(k.policy->'allowed_cidrs','null'::jsonb),'[]'::jsonb),'requests_per_minute',k.policy->'requests_per_minute','tokens_per_minute',k.policy->'tokens_per_minute','max_concurrency',k.policy->'max_concurrency','allowed_attribution_keys',COALESCE(NULLIF(k.policy->'allowed_attribution_keys','null'::jsonb),'[]'::jsonb),'allow_provider_state',COALESCE(k.policy->'allow_provider_state','false'::jsonb),'forbid_response_cache',COALESCE(k.policy->'forbid_response_cache','false'::jsonb),'response_metadata',COALESCE(k.policy->'response_metadata','false'::jsonb),'required_attribution_keys',COALESCE(NULLIF(k.policy->'required_attribution_keys','null'::jsonb),'[]'::jsonb),'attribution_defaults',COALESCE(NULLIF(k.policy->'attribution_defaults','null'::jsonb),'{}'::jsonb),'end_user_policy',k.policy->'end_user_policy','end_user_source',k.policy->'end_user_source','priority',k.policy->'priority','max_priority',k.policy->'max_priority','effective_limits',k.effective_limits,'cost_basis',COALESCE(k.policy->>'cost_basis','cost'),'enforcement_mode',COALESCE(k.policy->>'enforcement_mode','hard')`
-const keyExtraFields = `'personal',k.personal,'spend_reset_at',k.spend_reset_at,'model_limits',COALESCE(NULLIF(k.policy->'model_limits','null'::jsonb),'{}'::jsonb),'budget_fallbacks',COALESCE(NULLIF(k.policy->'budget_fallbacks','null'::jsonb),'{}'::jsonb),'total_cost_limit',k.policy->'total_cost_limit','budget_duration',k.policy->'budget_duration','throttle_percent',k.policy->'throttle_percent','throttle_requests_per_minute',k.policy->'throttle_requests_per_minute','throttle_tokens_per_minute',k.policy->'throttle_tokens_per_minute','rollover_overspend',COALESCE(k.policy->'rollover_overspend','false'::jsonb),'rollover_unused_cap',k.policy->'rollover_unused_cap'`
+const rotatedSecretClaimExpiresSQL = `(SELECT s.expires_at FROM olp.secrets s WHERE s.id=k.id AND s.purpose='rotated_api_key_secret' AND s.expires_at>now() AND k.revoked_at IS NULL)`
+
+const keyExtraFields = `'personal',k.personal,'spend_reset_at',k.spend_reset_at,'auto_rotate',COALESCE(k.policy->'auto_rotate','false'::jsonb),'auto_rotate_overlap_seconds',k.policy->'auto_rotate_overlap_seconds','rotated_secret_claim_expires_at',` + rotatedSecretClaimExpiresSQL + `,'model_limits',COALESCE(NULLIF(k.policy->'model_limits','null'::jsonb),'{}'::jsonb),'budget_fallbacks',COALESCE(NULLIF(k.policy->'budget_fallbacks','null'::jsonb),'{}'::jsonb),'total_cost_limit',k.policy->'total_cost_limit','budget_duration',k.policy->'budget_duration','throttle_percent',k.policy->'throttle_percent','throttle_requests_per_minute',k.policy->'throttle_requests_per_minute','throttle_tokens_per_minute',k.policy->'throttle_tokens_per_minute','rollover_overspend',COALESCE(k.policy->'rollover_overspend','false'::jsonb),'rollover_unused_cap',k.policy->'rollover_unused_cap'`
 const keyFrom = " FROM olp.api_keys_with_limits k JOIN olp.users u ON u.id=k.created_by LEFT JOIN olp.projects pr ON pr.id=k.project_id"
 
 const overlapErrorAt = `GREATEST(o.last_recording_error_at, ($2::jsonb->>o.lookup_id)::timestamptz)`
@@ -195,64 +208,67 @@ func (a *API) keyBudgetSQL() string {
 }
 
 type apiKeyListItem struct {
-	ActiveOverlaps            json.RawMessage `json:"active_overlaps"`
-	AllowProviderState        json.RawMessage `json:"allow_provider_state"`
-	AllowedAgents             json.RawMessage `json:"allowed_agents"`
-	AllowedAttributionKeys    json.RawMessage `json:"allowed_attribution_keys"`
-	AllowedCIDRs              json.RawMessage `json:"allowed_cidrs"`
-	AllowedRouteGroups        json.RawMessage `json:"allowed_route_groups"`
-	AllowedRoutes             json.RawMessage `json:"allowed_routes"`
-	AllowedToolsets           json.RawMessage `json:"allowed_toolsets"`
-	AttributionDefaults       json.RawMessage `json:"attribution_defaults"`
-	Budget                    json.RawMessage `json:"budget"`
-	BudgetDuration            json.RawMessage `json:"budget_duration"`
-	BudgetFallbacks           json.RawMessage `json:"budget_fallbacks"`
-	BudgetGroupID             *string         `json:"budget_group_id"`
-	CostBasis                 string          `json:"cost_basis"`
-	CreatedAt                 string          `json:"created_at"`
-	CreatedBy                 string          `json:"created_by"`
-	CreatedByEmail            string          `json:"created_by_email"`
-	EffectiveLimits           json.RawMessage `json:"effective_limits"`
-	EndUserPolicy             json.RawMessage `json:"end_user_policy"`
-	EndUserSource             json.RawMessage `json:"end_user_source"`
-	EnforcementMode           string          `json:"enforcement_mode"`
-	ETag                      string          `json:"etag"`
-	ExpiresAt                 *string         `json:"expires_at"`
-	ForbidResponseCache       json.RawMessage `json:"forbid_response_cache"`
-	ID                        string          `json:"id"`
-	LimitTemplate             json.RawMessage `json:"limit_template"`
-	LookupID                  string          `json:"lookup_id"`
-	MaxConcurrency            json.RawMessage `json:"max_concurrency"`
-	MaxPriority               json.RawMessage `json:"max_priority"`
-	ModelLimits               json.RawMessage `json:"model_limits"`
-	Name                      string          `json:"name"`
-	PausedAt                  *string         `json:"paused_at"`
-	Personal                  bool            `json:"personal"`
-	Priority                  json.RawMessage `json:"priority"`
-	ProjectID                 *string         `json:"project_id"`
-	ProjectName               *string         `json:"project_name"`
-	RegionalLimits            json.RawMessage `json:"regional_limits"`
-	RequestsPerMinute         json.RawMessage `json:"requests_per_minute"`
-	RequiredAttributionKeys   json.RawMessage `json:"required_attribution_keys"`
-	ResponseMetadata          json.RawMessage `json:"response_metadata"`
-	RevokedAt                 *string         `json:"revoked_at"`
-	RolloverOverspend         json.RawMessage `json:"rollover_overspend"`
-	RolloverUnusedCap         json.RawMessage `json:"rollover_unused_cap"`
-	RotatedAt                 *string         `json:"rotated_at"`
-	RotationDueAt             *string         `json:"rotation_due_at"`
-	RotationIntervalDays      json.RawMessage `json:"rotation_interval_days"`
-	RouteLimits               json.RawMessage `json:"route_limits"`
-	RunLimits                 json.RawMessage `json:"run_limits"`
-	Scopes                    json.RawMessage `json:"scopes"`
-	SpendResetAt              *string         `json:"spend_reset_at"`
-	ThrottlePercent           json.RawMessage `json:"throttle_percent"`
-	ThrottleRequestsPerMinute json.RawMessage `json:"throttle_requests_per_minute"`
-	ThrottleTokensPerMinute   json.RawMessage `json:"throttle_tokens_per_minute"`
-	TokensPerMinute           json.RawMessage `json:"tokens_per_minute"`
-	TotalCostLimit            json.RawMessage `json:"total_cost_limit"`
-	WorkloadDigest            *string         `json:"workload_digest"`
-	WorkloadIssuerID          *string         `json:"workload_issuer_id"`
-	WorkloadMapping           *string         `json:"workload_mapping"`
+	ActiveOverlaps              json.RawMessage `json:"active_overlaps"`
+	AllowProviderState          json.RawMessage `json:"allow_provider_state"`
+	AllowedAgents               json.RawMessage `json:"allowed_agents"`
+	AllowedAttributionKeys      json.RawMessage `json:"allowed_attribution_keys"`
+	AllowedCIDRs                json.RawMessage `json:"allowed_cidrs"`
+	AllowedRouteGroups          json.RawMessage `json:"allowed_route_groups"`
+	AllowedRoutes               json.RawMessage `json:"allowed_routes"`
+	AllowedToolsets             json.RawMessage `json:"allowed_toolsets"`
+	AttributionDefaults         json.RawMessage `json:"attribution_defaults"`
+	AutoRotate                  json.RawMessage `json:"auto_rotate"`
+	AutoRotateOverlapSeconds    json.RawMessage `json:"auto_rotate_overlap_seconds"`
+	Budget                      json.RawMessage `json:"budget"`
+	BudgetDuration              json.RawMessage `json:"budget_duration"`
+	BudgetFallbacks             json.RawMessage `json:"budget_fallbacks"`
+	BudgetGroupID               *string         `json:"budget_group_id"`
+	CostBasis                   string          `json:"cost_basis"`
+	CreatedAt                   string          `json:"created_at"`
+	CreatedBy                   string          `json:"created_by"`
+	CreatedByEmail              string          `json:"created_by_email"`
+	EffectiveLimits             json.RawMessage `json:"effective_limits"`
+	EndUserPolicy               json.RawMessage `json:"end_user_policy"`
+	EndUserSource               json.RawMessage `json:"end_user_source"`
+	EnforcementMode             string          `json:"enforcement_mode"`
+	ETag                        string          `json:"etag"`
+	ExpiresAt                   *string         `json:"expires_at"`
+	ForbidResponseCache         json.RawMessage `json:"forbid_response_cache"`
+	ID                          string          `json:"id"`
+	LimitTemplate               json.RawMessage `json:"limit_template"`
+	LookupID                    string          `json:"lookup_id"`
+	MaxConcurrency              json.RawMessage `json:"max_concurrency"`
+	MaxPriority                 json.RawMessage `json:"max_priority"`
+	ModelLimits                 json.RawMessage `json:"model_limits"`
+	Name                        string          `json:"name"`
+	PausedAt                    *string         `json:"paused_at"`
+	Personal                    bool            `json:"personal"`
+	Priority                    json.RawMessage `json:"priority"`
+	ProjectID                   *string         `json:"project_id"`
+	ProjectName                 *string         `json:"project_name"`
+	RegionalLimits              json.RawMessage `json:"regional_limits"`
+	RequestsPerMinute           json.RawMessage `json:"requests_per_minute"`
+	RequiredAttributionKeys     json.RawMessage `json:"required_attribution_keys"`
+	ResponseMetadata            json.RawMessage `json:"response_metadata"`
+	RevokedAt                   *string         `json:"revoked_at"`
+	RolloverOverspend           json.RawMessage `json:"rollover_overspend"`
+	RolloverUnusedCap           json.RawMessage `json:"rollover_unused_cap"`
+	RotatedAt                   *string         `json:"rotated_at"`
+	RotatedSecretClaimExpiresAt *string         `json:"rotated_secret_claim_expires_at"`
+	RotationDueAt               *string         `json:"rotation_due_at"`
+	RotationIntervalDays        json.RawMessage `json:"rotation_interval_days"`
+	RouteLimits                 json.RawMessage `json:"route_limits"`
+	RunLimits                   json.RawMessage `json:"run_limits"`
+	Scopes                      json.RawMessage `json:"scopes"`
+	SpendResetAt                *string         `json:"spend_reset_at"`
+	ThrottlePercent             json.RawMessage `json:"throttle_percent"`
+	ThrottleRequestsPerMinute   json.RawMessage `json:"throttle_requests_per_minute"`
+	ThrottleTokensPerMinute     json.RawMessage `json:"throttle_tokens_per_minute"`
+	TokensPerMinute             json.RawMessage `json:"tokens_per_minute"`
+	TotalCostLimit              json.RawMessage `json:"total_cost_limit"`
+	WorkloadDigest              *string         `json:"workload_digest"`
+	WorkloadIssuerID            *string         `json:"workload_issuer_id"`
+	WorkloadMapping             *string         `json:"workload_mapping"`
 }
 
 type keyListFilter struct {
@@ -342,6 +358,7 @@ func (a *API) listAPIKeys(r *http.Request, principal authz.Principal, personal b
 	items, err := database.QueryRows[apiKeyListItem](r.Context(), a.server.Pool, `SELECT `+keyOverlapsSQL("")+`,COALESCE(k.policy->'allow_provider_state','false'::jsonb),COALESCE(NULLIF(k.policy->'allowed_agents','null'::jsonb),'[]'::jsonb),
 	COALESCE(NULLIF(k.policy->'allowed_attribution_keys','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'allowed_cidrs','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'allowed_route_groups','null'::jsonb),'[]'::jsonb),
 	k.policy->'allowed_routes',COALESCE(NULLIF(k.policy->'allowed_toolsets','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'attribution_defaults','null'::jsonb),'{}'::jsonb),
+	COALESCE(k.policy->'auto_rotate','false'::jsonb),k.policy->'auto_rotate_overlap_seconds',
 	`+a.keyBudgetSQL()+`,k.policy->'budget_duration',COALESCE(NULLIF(k.policy->'budget_fallbacks','null'::jsonb),'{}'::jsonb),k.budget_group_id::text,COALESCE(k.policy->>'cost_basis','cost'),
 	to_json(k.created_at)#>>'{}',k.created_by::text,u.email,
 	k.effective_limits,k.policy->'end_user_policy',k.policy->'end_user_source',
@@ -352,7 +369,7 @@ func (a *API) listAPIKeys(r *http.Request, principal authz.Principal, personal b
 	pr.name,COALESCE(NULLIF(k.policy->'regional_limits','null'::jsonb),'{}'::jsonb),k.policy->'requests_per_minute',
 	COALESCE(NULLIF(k.policy->'required_attribution_keys','null'::jsonb),'[]'::jsonb),COALESCE(k.policy->'response_metadata','false'::jsonb),to_json(k.revoked_at)#>>'{}',
 	COALESCE(k.policy->'rollover_overspend','false'::jsonb),k.policy->'rollover_unused_cap',
-	to_json(k.rotated_at)#>>'{}',to_json(CASE WHEN k.policy->>'rotation_interval_days' IS NOT NULL THEN COALESCE(k.rotated_at,k.created_at)+make_interval(secs=>86400.0*(k.policy->>'rotation_interval_days')::int) END)#>>'{}',k.policy->'rotation_interval_days',
+	to_json(k.rotated_at)#>>'{}',to_json(`+rotatedSecretClaimExpiresSQL+`)#>>'{}',to_json(CASE WHEN k.policy->>'rotation_interval_days' IS NOT NULL THEN COALESCE(k.rotated_at,k.created_at)+make_interval(secs=>86400.0*(k.policy->>'rotation_interval_days')::int) END)#>>'{}',k.policy->'rotation_interval_days',
 	COALESCE(NULLIF(k.policy->'route_limits','null'::jsonb),'{}'::jsonb),k.policy->'run_limits',k.policy->'scopes',
 	to_json(k.spend_reset_at)#>>'{}',k.policy->'throttle_percent',k.policy->'throttle_requests_per_minute',k.policy->'throttle_tokens_per_minute',k.policy->'tokens_per_minute',k.policy->'total_cost_limit',k.workload_digest,k.workload_issuer_id::text,
 	k.workload_mapping`+keyFrom+whereClause, args...)

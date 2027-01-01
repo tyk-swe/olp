@@ -261,6 +261,58 @@
         ]
       }
     },
+    "/api/v1/personal-api-keys/{api_key_id}/claim-rotated-secret": {
+      "post": {
+        "operationId": "claim_rotated_personal_api_key_secret",
+        "description": "Claims and permanently deletes the sealed secret produced by the latest scheduled auto-rotation of this personal API key. Returns 410 while an expired record still exists, and 404 when no unclaimed secret exists, including after an expired record has been cleaned up.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimRotatedApiKeySecretResponse"
+                }
+              }
+            },
+            "description": "Rotated secret claimed once and purged from storage"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "./shared.json#/components/responses/Gone"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self_keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
     "/api/v1/personal-api-keys/{api_key_id}/pause": {
       "post": {
         "operationId": "pause_personal_api_key",
@@ -1110,6 +1162,63 @@
           "api-keys"
         ]
       }
+    },
+    "/api/v1/api-keys/{api_key_id}/claim-rotated-secret": {
+      "post": {
+        "operationId": "claim_rotated_api_key_secret",
+        "description": "Claims and permanently deletes the sealed secret produced by the latest scheduled auto-rotation of this API key. Returns 410 while an expired record still exists, and 404 when no unclaimed secret exists, including after an expired record has been cleaned up.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimRotatedApiKeySecretResponse"
+                }
+              }
+            },
+            "description": "Rotated secret claimed once and purged from storage"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "410": {
+            "$ref": "./shared.json#/components/responses/Gone"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "keys"
+            ]
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
     }
   },
   "components": {
@@ -1473,7 +1582,7 @@
             ],
             "minimum": 1,
             "maximum": 3650,
-            "description": "Declared rotation reminder interval from creation or the last explicit rotation. Does not expire or automatically rotate the secret. Null disables rotation reminders."
+            "description": "Declared rotation interval in days from creation or the last rotation. Emits rotation reminders, and when auto_rotate is true, schedules automatic background rotation. Null disables rotation reminders and requires auto_rotate to be false."
           },
           "rotation_due_at": {
             "type": [
@@ -1481,6 +1590,27 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "auto_rotate": {
+            "type": "boolean",
+            "description": "When true, the background rotation worker automatically rotates the key when rotation_due_at is reached, keeping the previous secret valid for auto_rotate_overlap_seconds and sealing the new secret for one-time claim. Requires rotation_interval_days."
+          },
+          "auto_rotate_overlap_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 60,
+            "maximum": 86400,
+            "description": "Grace window in seconds that the previous secret remains valid after an automatic rotation (60 to 86400; defaults to 86400 when auto_rotate is enabled)."
+          },
+          "rotated_secret_claim_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Expiration timestamp of an unclaimed auto-rotated secret awaiting one-time claim, or null when none is pending."
           },
           "active_overlaps": {
             "type": "array",
@@ -2075,7 +2205,20 @@
             ],
             "minimum": 1,
             "maximum": 3650,
-            "description": "Declared rotation reminder interval from creation or the last explicit rotation. Does not expire or automatically rotate the secret. Null disables rotation reminders."
+            "description": "Declared rotation interval in days from creation or the last rotation. Required when auto_rotate is true. Null disables rotation reminders."
+          },
+          "auto_rotate": {
+            "type": "boolean",
+            "description": "Opt-in automatic background rotation when rotation_due_at is reached. Requires rotation_interval_days."
+          },
+          "auto_rotate_overlap_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 60,
+            "maximum": 86400,
+            "description": "Overlap grace window in seconds for automatic rotation (60 to 86400; defaults to 86400 when auto_rotate is enabled)."
           },
           "route_limits": {
             "anyOf": [
@@ -2328,6 +2471,49 @@
         ],
         "type": "object"
       },
+      "ClaimRotatedApiKeySecretResponse": {
+        "description": "One-time handoff response returning the plaintext secret generated by the latest scheduled auto-rotation.",
+        "properties": {
+          "etag": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lookup_id": {
+            "type": "string"
+          },
+          "overlap_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Deadline until which the previous secret remains valid."
+          },
+          "rotated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Timestamp when the automatic rotation occurred."
+          },
+          "secret": {
+            "description": "Plaintext API key secret returned once and immediately purged from storage.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "etag",
+          "lookup_id",
+          "secret"
+        ],
+        "type": "object"
+      },
       "UpdateApiKeyRequest": {
         "description": "A merge patch: every field is optional, an omitted field keeps the stored\nvalue, and an explicit `null` clears one. Writing absent fields through\nwould silently widen a key's privileges — a rename would drop the route\nallowlist, the rate limits, and the expiry.",
         "properties": {
@@ -2565,7 +2751,20 @@
             ],
             "minimum": 1,
             "maximum": 3650,
-            "description": "Declared rotation reminder interval from creation or the last explicit rotation. Does not expire or automatically rotate the secret. Null disables rotation reminders."
+            "description": "Declared rotation interval in days from creation or the last rotation. Required when auto_rotate is true. Null disables rotation reminders."
+          },
+          "auto_rotate": {
+            "type": "boolean",
+            "description": "Opt-in automatic background rotation when rotation_due_at is reached. Requires rotation_interval_days."
+          },
+          "auto_rotate_overlap_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 60,
+            "maximum": 86400,
+            "description": "Overlap grace window in seconds for automatic rotation (60 to 86400; defaults to 86400 when auto_rotate is enabled)."
           },
           "route_limits": {
             "anyOf": [
@@ -2987,6 +3186,28 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "rotation_interval_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 3650,
+            "description": "Declared rotation interval in days from creation or the last rotation. Required when auto_rotate is true."
+          },
+          "auto_rotate": {
+            "type": "boolean",
+            "description": "Opt-in automatic background rotation when rotation_due_at is reached. Requires rotation_interval_days."
+          },
+          "auto_rotate_overlap_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 60,
+            "maximum": 86400,
+            "description": "Overlap grace window in seconds for automatic rotation (60 to 86400; defaults to 86400 when auto_rotate is enabled)."
           }
         },
         "description": "Requires an enabled project self-service policy. With no route selection, the key inherits the policy’s route lists or, when both are empty, its permission to use all project routes. Personal keys start with inference and models_read scopes."
@@ -3046,6 +3267,28 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "rotation_interval_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 3650,
+            "description": "Declared rotation interval in days from creation or the last rotation. Required when auto_rotate is true."
+          },
+          "auto_rotate": {
+            "type": "boolean",
+            "description": "Opt-in automatic background rotation when rotation_due_at is reached. Requires rotation_interval_days."
+          },
+          "auto_rotate_overlap_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 60,
+            "maximum": 86400,
+            "description": "Overlap grace window in seconds for automatic rotation (60 to 86400; defaults to 86400 when auto_rotate is enabled)."
           }
         },
         "description": "Project self-service limits apply on edits. Clearing both route lists requires explicit allow_all_routes and permission under the project policy."

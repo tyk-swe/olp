@@ -1970,6 +1970,7 @@ const (
 	NotificationEventBudgetExhausted           NotificationEvent = "budget.exhausted"
 	NotificationEventBudgetThreshold           NotificationEvent = "budget.threshold"
 	NotificationEventKeyExpiring               NotificationEvent = "key.expiring"
+	NotificationEventKeyRotated                NotificationEvent = "key.rotated"
 	NotificationEventModelRetirement           NotificationEvent = "model.retirement"
 	NotificationEventProviderCircuitClosed     NotificationEvent = "provider.circuit.closed"
 	NotificationEventProviderCircuitOpen       NotificationEvent = "provider.circuit.open"
@@ -1991,6 +1992,8 @@ func (e NotificationEvent) Valid() bool {
 	case NotificationEventBudgetThreshold:
 		return true
 	case NotificationEventKeyExpiring:
+		return true
+	case NotificationEventKeyRotated:
 		return true
 	case NotificationEventModelRetirement:
 		return true
@@ -2851,7 +2854,7 @@ type AlertFinding struct {
 	CreatedAt time.Time          `json:"created_at"`
 	Etag      openapi_types.UUID `json:"etag"`
 
-	// Event What a notification rule subscribes its destination to. budget.threshold: an API key's or budget group's spend crossed a threshold in a window. key.expiring: an API key expires or reaches its rotation date within its configured lead_time_seconds. provider.grant.lapsed: a grant can no longer be refreshed. Generic events (budget.exhausted, provider.circuit.*, provider.error_rate, route.latency, provider.credential.failing, model.retirement, runtime.install_failed, worker.stale, report.spend, spend.spike) evaluate configured signals; budget.exhausted, route.latency, model.retirement and report.spend may be project-scoped, spend.spike requires a project, the rest are installation-wide. Metadata-only deduplicated trigger/recovery deliveries; cooldown repeats share incident keys; no request content or credential material is included.
+	// Event What a notification rule subscribes its destination to. budget.threshold: an API key's or budget group's spend crossed a threshold in a window. key.expiring: an API key expires or reaches its rotation date within its configured lead_time_seconds. key.rotated: an API key was automatically rotated by the scheduled rotation worker (metadata only, never plaintext secrets). provider.grant.lapsed: a grant can no longer be refreshed. Generic events (budget.exhausted, key.rotated, provider.circuit.*, provider.error_rate, route.latency, provider.credential.failing, model.retirement, runtime.install_failed, worker.stale, report.spend, spend.spike) evaluate configured signals; budget.exhausted, key.rotated, route.latency, model.retirement and report.spend may be project-scoped, spend.spike requires a project, the rest are installation-wide. Metadata-only deduplicated trigger/recovery deliveries; cooldown repeats share incident keys; no request content or credential material is included.
 	Event NotificationEvent `json:"event"`
 
 	// Evidence Structured event-specific evidence captured when the finding triggered or recovered.
@@ -4689,7 +4692,7 @@ type NotificationDelivery struct {
 	DeliveredAt nullable.Nullable[time.Time] `json:"delivered_at"`
 	DueAt       nullable.Nullable[time.Time] `json:"due_at,omitempty"`
 
-	// Event What a notification rule subscribes its destination to. budget.threshold: an API key's or budget group's spend crossed a threshold in a window. key.expiring: an API key expires or reaches its rotation date within its configured lead_time_seconds. provider.grant.lapsed: a grant can no longer be refreshed. Generic events (budget.exhausted, provider.circuit.*, provider.error_rate, route.latency, provider.credential.failing, model.retirement, runtime.install_failed, worker.stale, report.spend, spend.spike) evaluate configured signals; budget.exhausted, route.latency, model.retirement and report.spend may be project-scoped, spend.spike requires a project, the rest are installation-wide. Metadata-only deduplicated trigger/recovery deliveries; cooldown repeats share incident keys; no request content or credential material is included.
+	// Event What a notification rule subscribes its destination to. budget.threshold: an API key's or budget group's spend crossed a threshold in a window. key.expiring: an API key expires or reaches its rotation date within its configured lead_time_seconds. key.rotated: an API key was automatically rotated by the scheduled rotation worker (metadata only, never plaintext secrets). provider.grant.lapsed: a grant can no longer be refreshed. Generic events (budget.exhausted, key.rotated, provider.circuit.*, provider.error_rate, route.latency, provider.credential.failing, model.retirement, runtime.install_failed, worker.stale, report.spend, spend.spike) evaluate configured signals; budget.exhausted, key.rotated, route.latency, model.retirement and report.spend may be project-scoped, spend.spike requires a project, the rest are installation-wide. Metadata-only deduplicated trigger/recovery deliveries; cooldown repeats share incident keys; no request content or credential material is included.
 	Event NotificationEvent `json:"event"`
 
 	// Evidence Event-specific evidence payload recorded with the delivery.
@@ -4768,7 +4771,7 @@ type NotificationDestinationTest struct {
 	Status NotificationTestStatus `json:"status"`
 }
 
-// NotificationEvent What a notification rule subscribes its destination to. budget.threshold: an API key's or budget group's spend crossed a threshold in a window. key.expiring: an API key expires or reaches its rotation date within its configured lead_time_seconds. provider.grant.lapsed: a grant can no longer be refreshed. Generic events (budget.exhausted, provider.circuit.*, provider.error_rate, route.latency, provider.credential.failing, model.retirement, runtime.install_failed, worker.stale, report.spend, spend.spike) evaluate configured signals; budget.exhausted, route.latency, model.retirement and report.spend may be project-scoped, spend.spike requires a project, the rest are installation-wide. Metadata-only deduplicated trigger/recovery deliveries; cooldown repeats share incident keys; no request content or credential material is included.
+// NotificationEvent What a notification rule subscribes its destination to. budget.threshold: an API key's or budget group's spend crossed a threshold in a window. key.expiring: an API key expires or reaches its rotation date within its configured lead_time_seconds. key.rotated: an API key was automatically rotated by the scheduled rotation worker (metadata only, never plaintext secrets). provider.grant.lapsed: a grant can no longer be refreshed. Generic events (budget.exhausted, key.rotated, provider.circuit.*, provider.error_rate, route.latency, provider.credential.failing, model.retirement, runtime.install_failed, worker.stale, report.spend, spend.spike) evaluate configured signals; budget.exhausted, key.rotated, route.latency, model.retirement and report.spend may be project-scoped, spend.spike requires a project, the rest are installation-wide. Metadata-only deduplicated trigger/recovery deliveries; cooldown repeats share incident keys; no request content or credential material is included.
 type NotificationEvent string
 
 // NotificationTestStatus Pending means there is no recorded outcome yet. Unconfirmed means the receiver may have accepted the test.

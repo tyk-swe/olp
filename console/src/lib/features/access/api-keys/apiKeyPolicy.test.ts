@@ -259,3 +259,44 @@ it('keeps per-row named-limit errors off advanced while routing entry-count over
     fieldErrors: { advanced: 'Use at most 100 routes.' }
   });
 });
+
+it('validates and compiles auto_rotate and auto_rotate_overlap_seconds', () => {
+  const created = createApiKeyFormState(null);
+  expect(created.autoRotate).toBe(false);
+  expect(created.autoRotateOverlapSeconds).toBe('');
+  expect(serverFields.auto_rotate).toBe('autoRotate');
+  expect(serverFields.auto_rotate_overlap_seconds).toBe('autoRotateOverlapSeconds');
+
+  // Enabling autoRotate without rotationIntervalDays fails validation.
+  const missingInterval = { ...created, name: 'Auto key', allowAllRoutes: true, autoRotate: true };
+  expect(compileApiKeyPolicy(missingInterval, { kind: 'create' })).toMatchObject({
+    ok: false,
+    fieldErrors: { rotationIntervalDays: 'Set a rotation interval before enabling automatic rotation.' }
+  });
+
+  // Out-of-bounds overlap fails validation.
+  const badOverlap = { ...missingInterval, rotationIntervalDays: '30', autoRotateOverlapSeconds: '30' };
+  expect(compileApiKeyPolicy(badOverlap, { kind: 'create' })).toMatchObject({
+    ok: false,
+    fieldErrors: { autoRotateOverlapSeconds: expect.stringContaining('60 to 86400') }
+  });
+
+  // Valid autoRotate compiles cleanly and preserves on edit.
+  const valid = compileApiKeyPolicy(
+    { ...missingInterval, rotationIntervalDays: '30', autoRotateOverlapSeconds: '3600' },
+    { kind: 'create' }
+  );
+  expect(valid.ok).toBe(true);
+  if (valid.ok) {
+    expect(valid.value.input).toMatchObject({
+      rotation_interval_days: 30,
+      auto_rotate: true,
+      auto_rotate_overlap_seconds: 3600
+    });
+  }
+
+  const existing = apiKey({ rotation_interval_days: 90, auto_rotate: true, auto_rotate_overlap_seconds: 7200 });
+  const edited = createApiKeyFormState(existing);
+  expect(edited.autoRotate).toBe(true);
+  expect(edited.autoRotateOverlapSeconds).toBe('7200');
+});

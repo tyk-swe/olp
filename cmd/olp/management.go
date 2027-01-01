@@ -202,7 +202,7 @@ func (m Management) registerAccess(mux *http.ServeMux) {
 		budgetsAPI.WithSpendRefresher(m.stores.limiter)
 	}
 	budgetsAPI.Register(mux)
-	keysAPI := keysadmin.NewAPI(m.Access, m.serving.overlaps, m.core.auth)
+	keysAPI := keysadmin.NewAPI(m.Access, m.serving.overlaps, m.core.auth).WithSecretStore(m.core.keys, m.stores.installation)
 	if m.stores.limiter != nil {
 		keysAPI.WithSpendRefresher(m.stores.limiter)
 	}

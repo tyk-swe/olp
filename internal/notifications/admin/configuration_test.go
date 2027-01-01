@@ -50,6 +50,7 @@ func TestRuleConfigurationDefaults(t *testing.T) {
 		contract.NotificationEventBudgetThreshold:           `{}`,
 		contract.NotificationEventProviderGrantLapsed:       `{}`,
 		contract.NotificationEventKeyExpiring:               `{"lead_time_seconds":86400}`,
+		contract.NotificationEventKeyRotated:                `{}`,
 		contract.NotificationEventReportSpend:               `{"period":"daily"}`,
 		contract.NotificationEventSpendSpike:                `{"baseline_days":14,"minimum_history_days":7,"increase_percent":"50","minimum_increase":"10"}`,
 		contract.NotificationEventBudgetExhausted:           `{"cooldown_seconds":900}`,

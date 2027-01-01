@@ -48,6 +48,7 @@ var events = map[Event]RuleEventSpec{
 	EventBudgetThreshold:     {Subject: BudgetSubject, normalize: normalizeConfig(resolveNothing)},
 	EventProviderGrantLapsed: {normalize: normalizeConfig(resolveNothing)},
 	EventKeyExpiring:         {Subject: KeySubject, normalize: normalizeConfig(resolveLeadTime)},
+	EventKeyRotated:          {ProjectScoped: true, normalize: normalizeConfig(resolveNothing)},
 	EventReportSpend: evaluatedSpec(true, false, resolveSpendReport, func(c spendReportConfig) evaluator {
 		return c.claim
 	}),
@@ -84,6 +85,11 @@ var evaluatedEvents = func() []string {
 	return names
 }()
 
+// cappedEvents are the events whose rules share EvaluatedRuleLimit: the
+// evaluated ones, and key.rotated, which writes once per matching rule while
+// rotation holds the authority lock.
+var cappedEvents = append(slices.Clone(evaluatedEvents), string(EventKeyRotated))
+
 type SubjectShape int
 
 const (
@@ -101,6 +107,6 @@ func (s RuleEventSpec) Normalize(raw json.RawMessage) (json.RawMessage, error) {
 	return s.normalize(raw)
 }
 
-func EvaluatedEvents() []string {
-	return slices.Clone(evaluatedEvents)
+func CappedEvents() []string {
+	return slices.Clone(cappedEvents)
 }

@@ -92,11 +92,14 @@ var (
 	ResponseCache         = SealPurpose{"response_cache"}
 	ProviderUploadSession = SealPurpose{"provider_upload_session"}
 	WorkflowContinuation  = SealPurpose{"workflow_continuation"}
+	// RotatedAPIKeySecret holds a short-lived auto-rotated API key secret until
+	// claimed once or expired at the end of its overlap window.
+	RotatedAPIKeySecret = SealPurpose{"rotated_api_key_secret"}
 )
 
 func SealPurposes() []SealPurpose {
 	return []SealPurpose{SAMLKey, SAMLFlow, MFATOTP, MFAWebAuthn, ProviderCredential, ProviderContinuation, NotificationSecret, MutationReplay,
-		OIDCClientSecret, OIDCFlow, ProviderGrantRefresh, GrantEnrollment, SinkCredential, MCPCredential, MCPGrantAccess, MCPGrantRefresh, MCPGrantEnrollment, MCPEntraClient, MCPDelegationSigning, BillingCredential, GuardrailCredential, ResponseCache, ProviderUploadSession, AgentCredential, WorkflowContinuation}
+		OIDCClientSecret, OIDCFlow, ProviderGrantRefresh, GrantEnrollment, SinkCredential, MCPCredential, MCPGrantAccess, MCPGrantRefresh, MCPGrantEnrollment, MCPEntraClient, MCPDelegationSigning, BillingCredential, GuardrailCredential, ResponseCache, ProviderUploadSession, AgentCredential, WorkflowContinuation, RotatedAPIKeySecret}
 }
 
 func ParseSealPurpose(name string) (SealPurpose, bool) {

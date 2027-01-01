@@ -6,6 +6,7 @@ const (
 	EventBudgetExhausted           Event = "budget.exhausted"
 	EventBudgetThreshold           Event = "budget.threshold"
 	EventKeyExpiring               Event = "key.expiring"
+	EventKeyRotated                Event = "key.rotated"
 	EventModelRetirement           Event = "model.retirement"
 	EventProviderCircuitClosed     Event = "provider.circuit.closed"
 	EventProviderCircuitOpen       Event = "provider.circuit.open"

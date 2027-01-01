@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
 const (
@@ -31,5 +33,11 @@ func revokeKeyRow(ctx context.Context, tx pgx.Tx, id, etag string) (*time.Time, 
 	var revokedAt *time.Time
 	err := tx.QueryRow(ctx, `UPDATE olp.api_keys SET revoked_at=now(),etag=$1 WHERE id=$2 RETURNING revoked_at`,
 		etag, id).Scan(&revokedAt)
-	return revokedAt, err
+	if err != nil {
+		return nil, err
+	}
+	if err := secrets.Delete(ctx, tx, secrets.RotatedAPIKeySecret, id); err != nil {
+		return nil, err
+	}
+	return revokedAt, nil
 }
