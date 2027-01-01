@@ -255,8 +255,42 @@
             "type": "string",
             "format": "uuid",
             "description": "The identifier of the installation, organization, or project this budget belongs to."
+          },
+          "spend_reset_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Timestamp of the most recent explicit spend reset, or null if never reset."
           }
         }
+      },
+      "ResetBudgetSpendResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "etag": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "spend_reset_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "runtime_generation": {
+            "$ref": "#/components/schemas/RuntimeGenerationResponse"
+          }
+        },
+        "required": [
+          "id",
+          "etag",
+          "spend_reset_at",
+          "runtime_generation"
+        ]
       },
       "AggregateBudgetUsage": {
         "type": "object",

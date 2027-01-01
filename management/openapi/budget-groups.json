@@ -258,6 +258,75 @@
         ]
       }
     },
+    "/api/v1/budget-groups/{budget_group_id}/reset-spend": {
+      "post": {
+        "operationId": "reset_budget_group_spend",
+        "summary": "Reset budget group accrued spend",
+        "description": "Advances the spend-reset watermark for the budget group, clears materialized cost windows and rollover state, refreshes live Valkey counters immediately, and emits an audit event without deleting historical usage facts.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/BudgetGroupIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Spend reset recorded",
+            "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./shared.json#/components/schemas/ResetBudgetSpendResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "keys"
+            ]
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          }
+        ],
+        "tags": [
+          "budget-groups"
+        ]
+      }
+    },
     "/api/v1/budget-increases": {
       "get": {
         "operationId": "list_budget_increases",
@@ -1109,6 +1178,14 @@
           },
           "rollover_unused_cap": {
             "$ref": "./shared.json#/components/schemas/BudgetRolloverUnusedCap"
+          },
+          "spend_reset_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Timestamp of the most recent explicit spend reset, or null if never reset."
           }
         },
         "required": [

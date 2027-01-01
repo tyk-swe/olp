@@ -181,6 +181,7 @@ func TestReconcileCostWindowsSQLParity(t *testing.T) {
 		{name: "keys_all", query: reconciliationSnapshotsSQL, storage: keyWindows, scoped: false, withTotal: true},
 		{name: "keys_scoped", query: reconciliationKeySnapshotSQL, storage: keyWindows, scoped: true, withTotal: true},
 		{name: "groups_all", query: reconciliationGroupSnapshotsSQL, storage: groupWindows, scoped: false, withTotal: true},
+		{name: "groups_scoped", query: reconciliationGroupSnapshotSQL, storage: groupWindows, scoped: true, withTotal: true},
 		{name: "aggregates_scoped", query: aggregateSnapshotsSQL, storage: aggregateWindows, scoped: true, withTotal: true},
 		{name: "end_users_scoped", query: endUserSnapshotsSQL, storage: endUserWindows, scoped: true, withTotal: true},
 	}

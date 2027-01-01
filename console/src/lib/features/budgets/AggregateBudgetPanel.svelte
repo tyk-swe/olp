@@ -1,11 +1,13 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import BudgetStatus from './BudgetStatus.svelte';
   import { rolloverText } from './budgetLimit.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -16,7 +18,7 @@
   import { formatDate } from '#lib/format.js';
   import { notificationQueries } from '#lib/features/notifications/api.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { getBudget, putBudget, type AggregateBudget, type BudgetPolicy } from './api';
+  import { getBudget, putBudget, resetBudget, type AggregateBudget, type BudgetPolicy } from './api';
   import {
     aggregateBudgetDraft,
     aggregateBudgetPolicy,
@@ -42,11 +44,20 @@
     editable = true
   }: { organizationId?: string; projectId?: string; editable?: boolean } = $props();
   const services = useServiceCapabilities();
+  const access = useRole();
   const client = useQueryClient();
   const title = $derived(organizationId ? 'Organization budget' : projectId ? 'Project budget' : 'Installation budget');
   const subjectKind = $derived<BudgetSubjectKind>(
     organizationId ? 'organization' : projectId ? 'project' : 'installation'
   );
+  const resetRoute = $derived(
+    organizationId
+      ? 'POST /api/v1/organizations/{organization_id}/budget/reset-spend'
+      : projectId
+        ? 'POST /api/v1/projects/{project_id}/budget/reset-spend'
+        : 'POST /api/v1/budgets/installation/reset-spend'
+  );
+  const canReset = $derived(editable && access.allows(resetRoute));
   const scopeProjectId = $derived(projectId ?? null);
   const budgetKey = $derived(aggregateBudgetKeys.detail(organizationId ?? projectId ?? 'installation'));
   const query = createQuery(() => ({
@@ -54,6 +65,9 @@
     queryFn: ({ signal }) => getBudget(projectId, signal, organizationId)
   }));
   const subjectId = $derived(organizationId ?? projectId ?? query.data?.subject_id ?? '');
+  const spendResetAt = $derived(query.data?.spend_reset_at ?? null);
+  let confirmingReset = $state(false);
+  let resetting = $state(false);
 
   const alerts = useInlineAlerts({
     subjectKind: () => subjectKind,
@@ -153,6 +167,25 @@
     );
     if (!accepted || alertSyncFailed) await focusFormError(form);
   }
+
+  async function resetSpend() {
+    if (action.busy || resetting || !canReset) return;
+    resetting = true;
+    try {
+      await action.run(
+        async () => {
+          await resetBudget(projectId, etag, organizationId);
+          await query.refetch();
+          if (projectId || organizationId) await client.invalidateQueries({ queryKey: projectKeys.root });
+        },
+        () => {
+          notify(`${title} spend reset.`);
+        }
+      );
+    } finally {
+      resetting = false;
+    }
+  }
 </script>
 
 <section class="section" aria-label={title}>
@@ -247,7 +280,26 @@
       </fieldset>
       <p class="section-help">
         Blank removes cap without resetting spend. Unpriced this month: {query.data?.usage.unpriced_attempts ?? 0}.
+        {#if spendResetAt}Last reset {formatDate(spendResetAt)}.{/if}
       </p>
+
+      {#if canReset}
+        <div class="spend-reset">
+          <div class="spend-reset-info">
+            <strong>Reset spend</strong>
+            <small>Zeros accrued spend from now forward without deleting historical usage records.</small>
+          </div>
+          <Button
+            variant="secondary"
+            type="button"
+            disabled={action.busy || resetting}
+            busy={resetting}
+            onclick={() => (confirmingReset = true)}
+          >
+            {resetting ? 'Resetting…' : 'Reset spend'}
+          </Button>
+        </div>
+      {/if}
 
       {#if alerts.canRead && subjectId}
         <InlineThresholdAlerts controller={alerts} busy={action.busy} />
@@ -260,6 +312,20 @@
       </FormActions>
     </form>
   </QueryView>
+
+  {#if confirmingReset}
+    <ConfirmDialog
+      title={`Reset ${title.toLowerCase()} spend?`}
+      body={`This zeroes accrued spend for this ${subjectKind} budget from now forward. Historical usage records are preserved for billing and auditing.`}
+      confirmLabel="Reset spend"
+      danger
+      disabled={resetting}
+      onSettle={(confirmed) => {
+        confirmingReset = false;
+        if (confirmed) void resetSpend();
+      }}
+    />
+  {/if}
 </section>
 
 <style>
@@ -293,5 +359,26 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
     gap: 1rem;
+  }
+  .spend-reset {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-tight);
+    min-width: 0;
+    max-width: 100%;
+    padding: 0.875rem 1rem;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-item);
+  }
+  .spend-reset-info {
+    display: grid;
+    min-width: 0;
+    gap: 0.125rem;
+  }
+  .spend-reset small {
+    color: var(--foreground-muted);
+    font-size: var(--text-control-sm);
   }
 </style>

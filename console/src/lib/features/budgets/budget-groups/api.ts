@@ -7,6 +7,7 @@ type Schemas = components['schemas'];
 
 export type CreateBudgetGroupInput = Schemas['CreateBudgetGroupRequest'];
 export type UpdateBudgetGroupInput = Schemas['UpdateBudgetGroupRequest'];
+export type ResetBudgetSpendResponse = Schemas['ResetBudgetSpendResponse'];
 
 export async function createBudgetGroup(
   input: CreateBudgetGroupInput,
@@ -22,6 +23,14 @@ export async function updateBudgetGroup(group: BudgetGroup, input: UpdateBudgetG
     await apiClient.PATCH('/api/v1/budget-groups/{budget_group_id}', {
       params: { path: { budget_group_id: group.id }, header: ifMatch(group.etag) },
       body: input
+    })
+  );
+}
+
+export async function resetBudgetGroupSpend(group: { id: string; etag: string }): Promise<ResetBudgetSpendResponse> {
+  return unwrap(
+    await apiClient.POST('/api/v1/budget-groups/{budget_group_id}/reset-spend', {
+      params: { path: { budget_group_id: group.id }, header: ifMatch(group.etag) }
     })
   );
 }

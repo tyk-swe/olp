@@ -706,3 +706,94 @@ it('uses reported group state, rollover and duration instead of displaying the l
   expect(target.textContent).toContain('Lifetime');
   expect(target.textContent).not.toMatch(/2099|2100/);
 });
+
+it('resets budget group spend after danger confirmation and displays last reset timestamp', async () => {
+  const resets = vi.fn<(request: Request) => void>();
+  let resetDone = false;
+  const resetAt = '2026-06-15T12:30:00Z';
+  const base = budgetGroup({ id: 'group-1', name: 'Platform Core', etag: 'etag-1' });
+
+  const makeGroup = () =>
+    budgetGroup({
+      ...base,
+      etag: resetDone ? 'etag-2' : 'etag-1',
+      spend_reset_at: resetDone ? resetAt : null,
+      budget: {
+        ...base.budget,
+        daily: { ...base.budget.daily, accrued: resetDone ? '0' : '9.50' },
+        monthly: { ...base.budget.monthly, accrued: resetDone ? '0' : '24.00' }
+      }
+    });
+
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'GET' && path === '/api/v1/budget-groups') return json({ items: [makeGroup()] });
+      if (request.method === 'POST' && path === '/api/v1/budget-groups/group-1/reset-spend') {
+        resets(request);
+        resetDone = true;
+        return json({ id: 'group-1', etag: 'etag-2', spend_reset_at: resetAt, runtime_generation: { generation: 3 } });
+      }
+      return json({ items: [] });
+    },
+    ['read']
+  );
+
+  const readOnly = mountWithState(BudgetGroupsPanel, undefined, { attach: true });
+  await eventually(() => expect(readOnly.target.textContent).toContain('Platform Core'));
+  expect(findButton(readOnly.target, 'Reset spend')).toBeUndefined();
+  readOnly.target.remove();
+});
+
+it('resets budget group spend after danger confirmation and refreshes spend_reset_at', async () => {
+  const resets = vi.fn<(request: Request) => void>();
+  let resetDone = false;
+  const resetAt = '2026-06-15T12:30:00Z';
+  const base = budgetGroup({ id: 'group-1', name: 'Platform Core', etag: 'etag-1' });
+  const makeGroup = () =>
+    budgetGroup({
+      ...base,
+      etag: resetDone ? 'etag-2' : 'etag-1',
+      spend_reset_at: resetDone ? resetAt : null,
+      budget: {
+        ...base.budget,
+        daily: { ...base.budget.daily, accrued: resetDone ? '0' : '9.50' },
+        monthly: { ...base.budget.monthly, accrued: resetDone ? '0' : '24.00' }
+      }
+    });
+
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'GET' && path === '/api/v1/budget-groups') return json({ items: [makeGroup()] });
+      if (request.method === 'POST' && path === '/api/v1/budget-groups/group-1/reset-spend') {
+        resets(request);
+        resetDone = true;
+        return json({ id: 'group-1', etag: 'etag-2', spend_reset_at: resetAt, runtime_generation: { generation: 3 } });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'keys']
+  );
+
+  const { target } = mountWithState(BudgetGroupsPanel, undefined, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('9.50'));
+  const resetButtons = [...target.querySelectorAll<HTMLButtonElement>('tbody button')].filter(
+    (el) => visibleLabel(el) === 'Reset spend'
+  );
+  expect(resetButtons.map(accessibleName)).toEqual(['Reset spend Platform Core']);
+  resetButtons[0].click();
+  flushSync();
+
+  const dialog = target.querySelector('dialog');
+  expect(dialog).not.toBeNull();
+  expect(dialog?.textContent).toContain('Reset spend for Platform Core?');
+  const confirmBtn = [...dialog!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Reset spend')!;
+  expect(confirmBtn).toBeDefined();
+  confirmBtn.click();
+
+  await eventually(() => expect(resets).toHaveBeenCalledOnce());
+  expect(resets.mock.calls[0][0].headers.get('if-match')).toBe('"etag-1"');
+  await eventually(() => expect(target.textContent).toContain('Last reset'));
+  expect(target.textContent).not.toContain('9.50');
+});

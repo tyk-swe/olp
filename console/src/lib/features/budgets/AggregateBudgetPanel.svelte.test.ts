@@ -424,3 +424,88 @@ it('reports actual aggregate enforcement independently from unsaved mode and lif
   expect(target.textContent).toContain('20 USD accrued (lifetime)');
   expect(target.textContent).not.toMatch(/2099|2100/);
 });
+
+it('hides Reset spend when caller lacks reset permission', async () => {
+  serve(
+    (request) =>
+      new URL(request.url).pathname === '/api/v1/projects/project/budget'
+        ? json({
+            policy: { daily_cost_limit: '25', monthly_cost_limit: '100', cost_basis: 'cost', enforcement_mode: 'hard' },
+            etag: 'before-reset',
+            subject_id: 'project',
+            spend_reset_at: null,
+            usage: {
+              daily: { accrued: '12.5' },
+              weekly: { accrued: '18.0' },
+              monthly: { accrued: '42.0' },
+              unpriced_attempts: 0
+            }
+          })
+        : json({ items: [] }),
+    ['read']
+  );
+
+  const { target } = mountWithState(AggregateBudgetPanel, { projectId: 'project', editable: true }, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('12.5 USD accrued this day.'));
+  expect([...target.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Reset spend')).toBe(false);
+});
+
+it('resets project budget spend after confirming in danger dialog and updates last reset timestamp', async () => {
+  const resets = vi.fn<(request: Request) => void>();
+  let resetDone = false;
+  const resetAt = '2026-06-15T12:30:00Z';
+
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'GET' && path === '/api/v1/projects/project/budget') {
+        return json({
+          policy: { daily_cost_limit: '25', monthly_cost_limit: '100', cost_basis: 'cost', enforcement_mode: 'hard' },
+          etag: resetDone ? 'after-reset' : 'before-reset',
+          subject_id: 'project',
+          spend_reset_at: resetDone ? resetAt : null,
+          usage: {
+            daily: { accrued: resetDone ? '0' : '12.5' },
+            weekly: { accrued: resetDone ? '0' : '18.0' },
+            monthly: { accrued: resetDone ? '0' : '42.0' },
+            unpriced_attempts: 0
+          }
+        });
+      }
+      if (request.method === 'POST' && path === '/api/v1/projects/project/budget/reset-spend') {
+        resets(request);
+        resetDone = true;
+        return json({
+          id: 'project',
+          etag: 'after-reset',
+          spend_reset_at: resetAt,
+          runtime_generation: { generation: 2 }
+        });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'keys']
+  );
+
+  const { target } = mountWithState(AggregateBudgetPanel, { projectId: 'project', editable: true }, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('12.5 USD accrued this day.'));
+  const resetBtn = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Reset spend')!;
+  expect(resetBtn).toBeDefined();
+  resetBtn.click();
+
+  await eventually(() => {
+    const dialog = target.querySelector('dialog');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain('Reset project budget spend?');
+  });
+  const confirmBtn = [...target.querySelectorAll<HTMLButtonElement>('dialog button')].find(
+    (b) => b.textContent?.trim() === 'Reset spend'
+  )!;
+  expect(confirmBtn).toBeDefined();
+  confirmBtn.click();
+
+  await eventually(() => expect(resets).toHaveBeenCalledOnce());
+  expect(resets.mock.calls[0][0].headers.get('if-match')).toBe('"before-reset"');
+  await eventually(() => expect(target.textContent).toContain('0 USD accrued this day.'));
+  expect(target.textContent).toContain('Last reset');
+});

@@ -480,7 +480,15 @@ func keyReconciliationHead(scoped bool) string {
 var reconciliationSnapshotsSQL = reconcileCostWindowsSQL(keyWindows, false, true, keyReconciliationHead(false))
 var reconciliationKeySnapshotSQL = reconcileCostWindowsSQL(keyWindows, true, true, keyReconciliationHead(true))
 
-var reconciliationGroupSnapshotsSQL = reconcileCostWindowsSQL(groupWindows, false, true, `accounts AS (
+func groupReconciliationHead(scoped bool) string {
+	// Background reconciliation visits only cost-limited groups. A scoped read
+	// must also cover a group that has only rate limits for now, or a reset
+	// would leave its old spend in Valkey.
+	scopeClause := ` AND (el.effective_limits->>'daily_cost_limit' IS NOT NULL OR el.effective_limits->>'monthly_cost_limit' IS NOT NULL OR el.effective_limits->>'weekly_cost_limit' IS NOT NULL OR el.effective_limits->>'total_cost_limit' IS NOT NULL)`
+	if scoped {
+		scopeClause = " AND ($2::uuid IS NULL OR g.id=$2::uuid)"
+	}
+	return `accounts AS (
  SELECT g.id, g.spend_reset_at,
         (el.effective_limits->>'total_cost_limit' IS NOT NULL) AS has_total,
         cw.window_id AS total_id, cw.start_at AS total_start, cw.end_at AS total_end,
@@ -488,34 +496,37 @@ var reconciliationGroupSnapshotsSQL = reconcileCostWindowsSQL(groupWindows, fals
         (COALESCE((el.effective_limits->>'rollover_overspend')::boolean,false) OR el.effective_limits->>'rollover_unused_cap' IS NOT NULL) AS rollover_enabled,
          (pcw.window_id IS NOT NULL) AS has_prev_total,
         pcw.window_id AS prev_total_id, pcw.start_at AS prev_total_start, pcw.end_at AS prev_total_end
- `+groupCustomWindowFromSQL("$1")+`
+ ` + groupCustomWindowFromSQL("$1") + `
  LEFT JOIN LATERAL olp.custom_budget_window(
   COALESCE(GREATEST(g.spend_reset_at, g.total_anchor_at), g.created_at),
   olp.parse_budget_duration_secs(el.effective_limits->>'budget_duration'),
   cw.start_at - interval '1 second'
  ) pcw ON (el.effective_limits->>'budget_duration' IS NOT NULL AND pcw.window_id < cw.window_id)
- WHERE $1::timestamptz IS NOT NULL AND g.retired_at IS NULL
-   AND (el.effective_limits->>'daily_cost_limit' IS NOT NULL OR el.effective_limits->>'monthly_cost_limit' IS NOT NULL OR el.effective_limits->>'weekly_cost_limit' IS NOT NULL OR el.effective_limits->>'total_cost_limit' IS NOT NULL)
+ WHERE $1::timestamptz IS NOT NULL AND g.retired_at IS NULL` + scopeClause + `
 ), usage AS (
  SELECT fact.budget_group_id AS id,fact.observed_at,(COALESCE(fact.estimated_cost,0)+fact.cache_budget_cost)::numeric AS cost,
    (COALESCE(fact.charge,0)+fact.cache_budget_charge)::numeric AS charge,
    CASE WHEN fact.charge_status<>'not_billable' AND fact.unpriced THEN 1 ELSE 0 END::bigint AS unpriced_attempts,
    CASE WHEN fact.charge_status<>'not_billable' AND fact.charge IS NULL THEN 1 ELSE 0 END::bigint AS uncharged_attempts
  FROM (SELECT * FROM olp.attempt_usage_facts WHERE NOT budget_exempt) fact JOIN accounts a ON a.id = fact.budget_group_id
- WHERE fact.observed_at >= `+reconcileUsageLowerBoundSQL(true)+`
+ WHERE fact.observed_at >= ` + reconcileUsageLowerBoundSQL(true) + `
    AND fact.observed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
  UNION ALL
  SELECT hourly.budget_group_id AS id,hourly.budget_bucket,(COALESCE(hourly.estimated_cost,0)+hourly.cache_budget_cost)::numeric,(COALESCE(hourly.charge,0)+hourly.cache_budget_charge)::numeric,hourly.unpriced_attempt_count,hourly.uncharged_attempt_count
  FROM (SELECT * FROM olp.attempt_usage_hourly WHERE NOT budget_exempt) hourly JOIN accounts a ON a.id = hourly.budget_group_id
- WHERE hourly.budget_bucket >= `+reconcileUsageLowerBoundSQL(true)+`
+ WHERE hourly.budget_bucket >= ` + reconcileUsageLowerBoundSQL(true) + `
    AND hourly.budget_bucket < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
  UNION ALL
  SELECT a.id,d.closed_at,d.observed_cost,d.observed_charge,0::bigint,0::bigint
  FROM olp.execution_debits d JOIN accounts a ON EXISTS(SELECT 1 FROM olp.execution_debit_owners o WHERE o.dispatch_id=d.id AND o.owner_kind='group' AND o.owner_id=a.id)
  WHERE d.kind IN ('tool','agent') AND d.state='settled'
-   AND d.closed_at >= `+reconcileUsageLowerBoundSQL(true)+`
+   AND d.closed_at >= ` + reconcileUsageLowerBoundSQL(true) + `
    AND d.closed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
-)`)
+)`
+}
+
+var reconciliationGroupSnapshotsSQL = reconcileCostWindowsSQL(groupWindows, false, true, groupReconciliationHead(false))
+var reconciliationGroupSnapshotSQL = reconcileCostWindowsSQL(groupWindows, true, true, groupReconciliationHead(true))
 
 func aggregateOwnershipSQL(account, project, key, route, model, labels string) string {
 	return fmt.Sprintf(`(%[1]s.installation_id IS NOT NULL OR

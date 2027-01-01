@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
@@ -73,8 +74,9 @@ func (a *API) readAggregateBudget(r *http.Request, p authz.Principal, project bo
 	}
 	var policy, usage json.RawMessage
 	var etag string
-	err = a.server.Pool.QueryRow(r.Context(), "SELECT COALESCE(budget_policy,'null'::jsonb),"+column+"::text,"+aggregateReportSQL(level)+" FROM "+table+" p WHERE id=$1", id).Scan(&policy, &etag, &usage)
-	return httpkit.Detail(map[string]any{"policy": policy, "etag": etag, "usage": usage, "subject_id": id}, etag), err
+	var spendResetAt *time.Time
+	err = a.server.Pool.QueryRow(r.Context(), "SELECT COALESCE(budget_policy,'null'::jsonb),"+column+"::text,"+aggregateReportSQL(level)+","+aggregateSpendResetAtSQL(level)+" FROM "+table+" p WHERE id=$1", id).Scan(&policy, &etag, &usage, &spendResetAt)
+	return httpkit.Detail(map[string]any{"policy": policy, "etag": etag, "usage": usage, "subject_id": id, "spend_reset_at": spendResetAt}, etag), err
 }
 
 func (a *API) writeAggregateBudget(r *http.Request, _ authz.Principal, project bool) (httpkit.Reply, error) {
@@ -137,10 +139,11 @@ func (a *API) writeAggregateBudget(r *http.Request, _ authz.Principal, project b
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		var usage json.RawMessage
-		if err = tx.QueryRow(r.Context(), "SELECT "+aggregateReportSQL(target.level)+" FROM "+target.table+" p WHERE id=$1", target.id).Scan(&usage); err != nil {
+		var spendResetAt *time.Time
+		if err = tx.QueryRow(r.Context(), "SELECT "+aggregateReportSQL(target.level)+","+aggregateSpendResetAtSQL(target.level)+" FROM "+target.table+" p WHERE id=$1", target.id).Scan(&usage, &spendResetAt); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Detail(map[string]any{"policy": stored, "etag": etag, "usage": usage, "subject_id": target.id}, etag), access.Event{
+		return httpkit.Detail(map[string]any{"policy": stored, "etag": etag, "usage": usage, "subject_id": target.id, "spend_reset_at": spendResetAt}, etag), access.Event{
 			Action:   target.level + ".budget.update",
 			Resource: target.level,
 			ID:       target.id,
@@ -158,6 +161,17 @@ func aggregateReportSQL(level string) string {
 		return `olp.budget_allowances((SELECT id FROM olp.aggregate_budget_accounts WHERE project_id=p.id AND attribution_key IS NULL),COALESCE(p.budget_policy,'{}'::jsonb),` + ledger.ProjectBudgetSQL("p") + `)`
 	default:
 		return `olp.budget_allowances((SELECT id FROM olp.aggregate_budget_accounts WHERE installation_id=p.id),COALESCE(p.budget_policy,'{}'::jsonb),` + ledger.InstallationBudgetSQL("p") + `)`
+	}
+}
+
+func aggregateSpendResetAtSQL(level string) string {
+	switch level {
+	case "organization":
+		return `(SELECT spend_reset_at FROM olp.aggregate_budget_accounts WHERE organization_id=p.id)`
+	case "project":
+		return `(SELECT spend_reset_at FROM olp.aggregate_budget_accounts WHERE project_id=p.id AND attribution_key IS NULL)`
+	default:
+		return `(SELECT spend_reset_at FROM olp.aggregate_budget_accounts WHERE installation_id=p.id)`
 	}
 }
 

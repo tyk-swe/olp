@@ -952,6 +952,75 @@
         },
         "description": "Aggregate calendar spending across all projects in this organization, including system work. Membership is immutable once assigned; disabling caps does not reset spend. Unknown balances fail closed."
       }
+    },
+    "/api/v1/organizations/{organization_id}/budget/reset-spend": {
+      "post": {
+        "operationId": "reset_organization_budget_spend",
+        "tags": [
+          "organizations"
+        ],
+        "summary": "Reset organization budget accrued spend",
+        "description": "Advances the spend-reset watermark for the organization budget, clears materialized cost windows and rollover state, refreshes live Valkey counters immediately, and emits an audit event without deleting historical usage facts.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/OrganizationIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "manage_organization"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "manage_organization"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Spend reset recorded",
+            "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./shared.json#/components/schemas/ResetBudgetSpendResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
     }
   },
   "components": {

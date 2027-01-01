@@ -197,7 +197,11 @@ func (m Management) registerAccess(mux *http.ServeMux) {
 	m.Identity.Register(mux)
 	projects.New(m.Access, m.ownerCheck).Register(mux)
 	settings.NewAPI(m.Access, m.stores.installation, publishRuntime, m.ownerCheck).Register(mux)
-	budgets.NewAPI(m.Access, m.stores.installation).Register(mux)
+	budgetsAPI := budgets.NewAPI(m.Access, m.stores.installation)
+	if m.stores.limiter != nil {
+		budgetsAPI.WithSpendRefresher(m.stores.limiter)
+	}
+	budgetsAPI.Register(mux)
 	keysAPI := keysadmin.NewAPI(m.Access, m.serving.overlaps, m.core.auth)
 	if m.stores.limiter != nil {
 		keysAPI.WithSpendRefresher(m.stores.limiter)
