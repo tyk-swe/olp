@@ -19,10 +19,13 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/usage/param"
 	"github.com/tyk-swe/olp/internal/usage/reports"
+	"github.com/tyk-swe/olp/internal/usage/reports/exports"
 )
 
 type API struct {
-	Access *access.Server
+	Access     *access.Server
+	ExportJobs *exports.Store
+	Artifacts  exports.ArtifactStore
 }
 
 func (s *API) Register(mux *http.ServeMux) {
@@ -42,6 +45,13 @@ func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/usage/shadow-experiments", s.shadowExperiments)
 	s.Access.Stream(mux, "GET /api/v1/requests/export.csv", s.exportRequestsCSV)
 	s.Access.Stream(mux, "GET /api/v1/requests/export.jsonl", s.exportRequestsJSONL)
+	s.Access.Route(mux, "GET /api/v1/requests/exports/field-restrictions", s.exportFieldRestrictions)
+	s.Access.Route(mux, "POST /api/v1/requests/exports", s.createRequestExport)
+	s.Access.Route(mux, "GET /api/v1/requests/exports", s.listRequestExports)
+	s.Access.Route(mux, "GET /api/v1/requests/exports/{export_id}", s.getRequestExport)
+	s.Access.Route(mux, "POST /api/v1/requests/exports/{export_id}/cancel", s.cancelRequestExport)
+	s.Access.Route(mux, "DELETE /api/v1/requests/exports/{export_id}", s.deleteRequestExport)
+	s.Access.Stream(mux, "GET /api/v1/requests/exports/{export_id}/download", s.downloadRequestExport, access.Deadline(2*time.Minute))
 	s.Access.Stream(mux, "GET /api/v1/usage/export.csv", s.exportUsageCSV)
 	s.Access.Route(mux, "GET /api/v1/requests", s.listRequests)
 	s.Access.Route(mux, "GET /api/v1/requests/sessions", s.listRequestSessions)

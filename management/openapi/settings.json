@@ -34,6 +34,116 @@
         ]
       }
     },
+    "/api/v1/settings/export": {
+      "get": {
+        "operationId": "get_export_settings",
+        "summary": "Get installation export field controls",
+        "description": "Returns installation-wide denied export fields and the catalog of available export fields.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportSettingsResponse"
+                }
+              }
+            },
+            "description": "Export settings"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "settings",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "settings",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "update_export_settings",
+        "summary": "Update installation export field controls",
+        "description": "Updates installation-wide denied fields that are blocked across all synchronous and asynchronous request log exports.",
+        "parameters": [
+          {
+            "description": "Optional ETag for optimistic concurrency",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExportSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportSettingsResponse"
+                }
+              }
+            },
+            "description": "Updated export settings"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "settings",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "settings",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/v1/settings/{key}": {
       "get": {
         "operationId": "get_setting",
@@ -246,6 +356,59 @@
           "value"
         ],
         "type": "object"
+      },
+      "ExportSettingsResponse": {
+        "type": "object",
+        "required": [
+          "denied_fields",
+          "available_fields"
+        ],
+        "properties": {
+          "denied_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "available_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "etag": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "updated_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "UpdateExportSettingsRequest": {
+        "type": "object",
+        "required": [
+          "denied_fields"
+        ],
+        "properties": {
+          "denied_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       }
     }
   }

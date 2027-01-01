@@ -82,6 +82,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 	pricebookadmin "github.com/tyk-swe/olp/internal/usage/pricebook/admin"
 	reportsadmin "github.com/tyk-swe/olp/internal/usage/reports/admin"
+	reportsexports "github.com/tyk-swe/olp/internal/usage/reports/exports"
 )
 
 // Management is everything the management API is composed from, so processes
@@ -368,7 +369,11 @@ func (m Management) registerAccounting(mux *http.ServeMux) {
 	// Usage, pricing, request history and recovery reporting are part
 	// of the management surface; their patterns are more specific than
 	// its catch-all, which answers everything no surface claims.
-	(&reportsadmin.API{Access: m.Access}).Register(mux)
+	(&reportsadmin.API{
+		Access:     m.Access,
+		ExportJobs: reportsexports.NewStore(m.Access.Pool),
+		Artifacts:  &reportsexports.SpoolStore{Spool: m.media.spool},
+	}).Register(mux)
 	(&pricebookadmin.API{Access: m.Access, Normalizer: pricebook.NewNormalizer(vendors.Kind), Egress: m.core.policy, Catalog: m.documents.catalog, CatalogKeys: m.documents.catalogKeys}).Register(mux)
 	(&completenessadmin.API{Access: m.Access}).Register(mux)
 	destinationadmin.NewAPI(m.Access, m.core.policy, m.installationSecrets()).Register(mux)

@@ -12,11 +12,12 @@ import (
 )
 
 type MaintenanceTasks struct {
-	ExpireResources     func(context.Context, time.Time) (int64, error)
-	ExpireKeyOverlaps   func(context.Context, *pgxpool.Pool) error
-	ExpireInstallStatus func(context.Context, *pgxpool.Pool) error
-	PurgeClosedBatches  func(context.Context, time.Time) (int64, error)
-	Purges              Purges
+	ExpireResources      func(context.Context, time.Time) (int64, error)
+	ExpireKeyOverlaps    func(context.Context, *pgxpool.Pool) error
+	ExpireInstallStatus  func(context.Context, *pgxpool.Pool) error
+	ExpireRequestExports func(context.Context, time.Time) (int64, error)
+	PurgeClosedBatches   func(context.Context, time.Time) (int64, error)
+	Purges               Purges
 }
 
 func RunWorker(ctx context.Context, pool *pgxpool.Pool, tasks MaintenanceTasks, log *slog.Logger) {
@@ -26,7 +27,11 @@ func RunWorker(ctx context.Context, pool *pgxpool.Pool, tasks MaintenanceTasks, 
 		now := time.Now()
 		resourceCtx, stopResource := context.WithTimeout(ctx, MaintenanceInterval/2)
 		_, expirationErr := tasks.ExpireResources(resourceCtx, now)
-		resourceErr := errors.Join(expirationErr, tasks.ExpireKeyOverlaps(resourceCtx, pool), tasks.ExpireInstallStatus(resourceCtx, pool))
+		var exportExpiryErr error
+		if tasks.ExpireRequestExports != nil {
+			_, exportExpiryErr = tasks.ExpireRequestExports(resourceCtx, now)
+		}
+		resourceErr := errors.Join(expirationErr, exportExpiryErr, tasks.ExpireKeyOverlaps(resourceCtx, pool), tasks.ExpireInstallStatus(resourceCtx, pool))
 		stopResource()
 		usageCtx, stopUsage := context.WithTimeout(ctx, MaintenanceInterval/2)
 		report, usageErr := RunMaintenance(usageCtx, pool, now, tasks.Purges)
