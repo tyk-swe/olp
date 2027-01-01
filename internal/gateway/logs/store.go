@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/usage"
+	"github.com/tyk-swe/olp/internal/usage/ingest"
 )
 
 // Store holds the backing dependencies for external log ingestion.
@@ -24,7 +26,7 @@ type Store struct {
 	Pool              *pgxpool.Pool
 	Limiter           *admission.Limiter
 	Auth              *secrets.AuthKey
-	Emit              func(usage.Event) error
+	Log               *slog.Logger
 	Capture           *capture.Manager
 	RuntimeGeneration func() string
 }
@@ -51,12 +53,12 @@ type spanRecord struct {
 	Attributes spanAttributes `json:"attributes"`
 }
 
+type buildEntry func() (usage.Event, *spanRecord)
+
 type logStore interface {
 	reserve(context.Context, keyauthority.Authority) ([]*admission.Lease, error)
-	claimIdempotency(ctx context.Context, projectID, key, candidateRequestID string) (requestID string, duplicate bool, err error)
+	record(ctx context.Context, authority keyauthority.Authority, key, requestID string, build buildEntry) (logResult, error)
 	resolveProvider(ctx context.Context, projectID, provider string) (resolvedProvider, error)
-	persistSpan(ctx context.Context, authority keyauthority.Authority, record spanRecord) error
-	emit(usage.Event) error
 	captureManager() *capture.Manager
 	runtimeGenerationID() string
 }
@@ -113,20 +115,51 @@ const readIdempotencySQL = `SELECT request_id::text
 FROM olp.external_log_idempotency
 WHERE project_id = $1::uuid AND idempotency_key = $2`
 
-func (s *Store) claimIdempotency(ctx context.Context, projectID, key, candidateRequestID string) (string, bool, error) {
-	var claimed string
-	err := s.Pool.QueryRow(ctx, claimIdempotencySQL, projectID, key, candidateRequestID).Scan(&claimed)
-	if err == nil {
-		return claimed, false, nil
+// The claim, trace span and accounting receipt share one commit. In particular,
+// a queued in-memory delivery cannot be the basis for acknowledging a retry.
+func (s *Store) record(ctx context.Context, authority keyauthority.Authority, key, requestID string, build buildEntry) (logResult, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return logResult{}, err
 	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return "", false, err
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if key != "" {
+		var claimed string
+		err := tx.QueryRow(ctx, claimIdempotencySQL, *authority.ProjectID, key, requestID).Scan(&claimed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			if err := tx.QueryRow(ctx, readIdempotencySQL, *authority.ProjectID, key).Scan(&claimed); err != nil {
+				return logResult{}, err
+			}
+			return logResult{RequestID: claimed, Status: "deduplicated"}, nil
+		}
+		if err != nil {
+			return logResult{}, err
+		}
 	}
-	var existing string
-	if err := s.Pool.QueryRow(ctx, readIdempotencySQL, projectID, key).Scan(&existing); err != nil {
-		return "", false, err
+	event, span := build()
+	accepted, err := usage.NewAccountingEvent(&event)
+	if err != nil {
+		return logResult{}, err
 	}
-	return existing, true, nil
+	if span != nil {
+		if err := s.insertExternalSpan(ctx, tx, authority, *span); err != nil {
+			return logResult{}, err
+		}
+	}
+	persisted, err := ingest.PersistEventTx(ctx, tx, accepted)
+	if err != nil {
+		return logResult{}, err
+	}
+	if persisted.Outcome == ingest.PersistOutcomeRejectedOutsideReplayWindow {
+		return logResult{}, errOutsideWindow
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return logResult{}, err
+	}
+	if err := s.Limiter.InstallSnapshots(ctx, persisted.CostSnapshots); err != nil {
+		s.Log.Warn("external log cost snapshot application failed; reconciliation will repair it", "error", err)
+	}
+	return logResult{RequestID: requestID, Status: "accepted"}, nil
 }
 
 const resolveProviderSQL = `SELECT id::text, COALESCE(active_revision_id::text, '')
@@ -139,7 +172,7 @@ WHERE (project_id = $1::uuid OR project_id IS NULL)
     OR lower(kind) = lower($2)
     OR ($3 <> '' AND lower(kind) = $3)
   )
-ORDER BY (project_id = $1::uuid) DESC,
+ORDER BY (project_id = $1::uuid) DESC NULLS LAST,
          (id::text = $2) DESC,
          (lower(name) = lower($2)) DESC,
          (lower(kind) = lower($2)) DESC,
@@ -182,12 +215,12 @@ const insertExternalSpanSQL = `INSERT INTO olp.trace_spans
 VALUES ($1::uuid, $2::uuid, $3, decode($4, 'hex'), decode($5, 'hex'), decode(NULLIF($6, ''), 'hex'), $7, $8, $9, $10, $11::jsonb)
 ON CONFLICT (project_id, api_key_id, principal_digest, trace_id, span_id) DO NOTHING`
 
-func (s *Store) persistSpan(ctx context.Context, authority keyauthority.Authority, record spanRecord) error {
+func (s *Store) insertExternalSpan(ctx context.Context, tx pgx.Tx, authority keyauthority.Authority, record spanRecord) error {
 	attrs, err := json.Marshal(record.Attributes)
 	if err != nil {
 		return err
 	}
-	_, err = s.Pool.Exec(ctx, insertExternalSpanSQL,
+	_, err = tx.Exec(ctx, insertExternalSpanSQL,
 		*authority.ProjectID,
 		authority.ID,
 		runs.PrincipalDigest(s.Auth, authority),
@@ -201,10 +234,6 @@ func (s *Store) persistSpan(ctx context.Context, authority keyauthority.Authorit
 		string(attrs),
 	)
 	return err
-}
-
-func (s *Store) emit(event usage.Event) error {
-	return s.Emit(event)
 }
 
 func (s *Store) captureManager() *capture.Manager {

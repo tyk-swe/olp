@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import { staticOptions } from '#lib/components/entityOptions.js';
@@ -32,13 +33,20 @@
   let targetProjectId = $state('');
   let targetCollectionId = $state('');
   let forkName = $state('');
+  let forked: Publication | null = $state(null);
+  let initialized = false;
+
+  $effect.pre(() => {
+    if (!initialized) {
+      initialized = true;
+      targetProjectId = managedProjects[0]?.id ?? '';
+      forkName = `${publication.name} (fork)`;
+    }
+  });
 
   $effect.pre(() => {
     if (!targetProjectId && managedProjects[0]) {
       targetProjectId = managedProjects[0].id;
-    }
-    if (!forkName) {
-      forkName = `${publication.name} (fork)`;
     }
   });
 
@@ -70,16 +78,21 @@
       collection_id: targetCollectionId || null,
       ...(revisionId ? { revision_id: revisionId } : {})
     };
-    await mutation.submit(
+    const accepted = await mutation.submit(
       input,
       (submission, requestId) => forkPrompt(publication.id, submission, requestId),
-      async (forked) => {
-        notify(`Forked ${publication.name} into ${forked.name}.`);
-        close();
-        await onForked(forked);
+      (created) => {
+        forked = created;
+        notify(`Forked ${publication.name} into ${created.name}.`);
       },
       { key: 'fork' }
     );
+    const created = forked;
+    if (accepted && created) {
+      await tick();
+      close();
+      await onForked(created);
+    }
   }
 </script>
 
@@ -87,7 +100,7 @@
   title="Fork prompt"
   description={`Create an independent editable draft copy of ${publication.name} in a project you manage.`}
   busy={mutation.busy}
-  dirty={Boolean(forkName.trim())}
+  dirty={!forked && Boolean(forkName.trim())}
   requiredLegend
   {onClose}
 >

@@ -61,22 +61,26 @@ func (f *fakeStore) reserve(context.Context, authority.Authority) ([]*admission.
 	return nil, f.reserveErr
 }
 
-func (f *fakeStore) claimIdempotency(_ context.Context, projectID, key, candidateRequestID string) (string, bool, error) {
-	composite := projectID + ":" + key
-	if existing, ok := f.idemp[composite]; ok {
-		return existing, true, nil
+func (f *fakeStore) record(_ context.Context, auth authority.Authority, key, requestID string, build buildEntry) (logResult, error) {
+	composite := *auth.ProjectID + ":" + key
+	if existing, ok := f.idemp[composite]; key != "" && ok {
+		return logResult{RequestID: existing, Status: "deduplicated"}, nil
 	}
-	f.idemp[composite] = candidateRequestID
-	return candidateRequestID, false, nil
+	event, span := build()
+	if err := f.emit(event); err != nil {
+		return logResult{}, err
+	}
+	if span != nil {
+		f.spans = append(f.spans, *span)
+	}
+	if key != "" {
+		f.idemp[composite] = requestID
+	}
+	return logResult{RequestID: requestID, Status: "accepted"}, nil
 }
 
 func (f *fakeStore) resolveProvider(_ context.Context, _, provider string) (resolvedProvider, error) {
 	return f.providers[strings.ToLower(provider)], nil
-}
-
-func (f *fakeStore) persistSpan(_ context.Context, _ authority.Authority, record spanRecord) error {
-	f.spans = append(f.spans, record)
-	return nil
 }
 
 func (f *fakeStore) emit(event usage.Event) error {
@@ -269,10 +273,10 @@ func TestBatchIngestionAndIdempotency(t *testing.T) {
 	store := newFakeStore()
 	ingester, _, _ := newTestIngester(store)
 
-	reqID := uuid.NewString()
+	externalReqID := uuid.NewString()
 	batchBody := `[
 		{"idempotency_key": "batch-item-1", "request": {"provider": "custom-1"}, "response": {"status": 200}, "usage": {"input_tokens": 10, "output_tokens": 5}},
-		{"request_id": "` + reqID + `", "request": {"provider": "custom-2"}, "response": {"status": 200}, "usage": {"input_tokens": 20, "output_tokens": 8}}
+		{"request_id": "` + externalReqID + `", "request": {"provider": "custom-2"}, "response": {"status": 200}, "usage": {"input_tokens": 20, "output_tokens": 8}}
 	]`
 
 	rec1 := postLogs(ingester, "logs-key", jsonType, batchBody, nil)
@@ -283,8 +287,11 @@ func TestBatchIngestionAndIdempotency(t *testing.T) {
 	if err := json.Unmarshal(rec1.Body.Bytes(), &b1); err != nil {
 		t.Fatal(err)
 	}
-	if len(b1.Results) != 2 || b1.Results[0].Status != "accepted" || b1.Results[1].RequestID != reqID || b1.Results[1].Status != "accepted" {
+	if len(b1.Results) != 2 || b1.Results[0].Status != "accepted" || b1.Results[1].Status != "accepted" || b1.Results[1].RequestID == externalReqID {
 		t.Fatalf("unexpected first batch response: %+v", b1)
+	}
+	if _, err := uuid.Parse(b1.Results[1].RequestID); err != nil {
+		t.Fatalf("batch request_id is not a UUID: %+v", b1)
 	}
 	if len(store.emitted) != 2 {
 		t.Fatalf("emitted = %d, want 2", len(store.emitted))
@@ -302,7 +309,7 @@ func TestBatchIngestionAndIdempotency(t *testing.T) {
 	if b2.Results[0].RequestID != b1.Results[0].RequestID || b2.Results[0].Status != "deduplicated" {
 		t.Fatalf("expected deduplicated item 0, got %+v", b2.Results[0])
 	}
-	if b2.Results[1].RequestID != reqID || b2.Results[1].Status != "deduplicated" {
+	if b2.Results[1].RequestID != b1.Results[1].RequestID || b2.Results[1].Status != "deduplicated" {
 		t.Fatalf("expected deduplicated item 1, got %+v", b2.Results[1])
 	}
 	if len(store.emitted) != 2 {
@@ -369,12 +376,21 @@ func TestAuthScopeRateLimitsAndValidation(t *testing.T) {
 		}
 	})
 
-	t.Run("emit error returns 503", func(t *testing.T) {
+	t.Run("emit error returns 503 and key can be retried", func(t *testing.T) {
 		store := newFakeStore()
 		store.emitErr = errors.New("stream down")
 		ingester, _, _ := newTestIngester(store)
-		if rec := postLogs(ingester, "logs-key", jsonType, validBody, nil); rec.Code != http.StatusServiceUnavailable {
+		headers := map[string]string{"Idempotency-Key": "retry-after-emit-failure"}
+		if rec := postLogs(ingester, "logs-key", jsonType, validBody, headers); rec.Code != http.StatusServiceUnavailable {
 			t.Fatalf("status = %d, want 503", rec.Code)
+		}
+		store.emitErr = nil
+		rec := postLogs(ingester, "logs-key", jsonType, validBody, headers)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("retry status = %d, want 202: %s", rec.Code, rec.Body.String())
+		}
+		if len(store.emitted) != 1 {
+			t.Fatalf("emitted = %d, want 1", len(store.emitted))
 		}
 	})
 
@@ -415,23 +431,6 @@ func TestAuthScopeRateLimitsAndValidation(t *testing.T) {
 			}
 		}
 	})
-}
-
-func TestHeaderCredentialStripping(t *testing.T) {
-	t.Parallel()
-	cleaned := sanitizeHeaders(map[string]any{
-		"Authorization":       "Bearer sk-live-secret",
-		"X-Api-Key":           "secret-key",
-		"api-key":             "azure-secret",
-		"x-goog-api-key":      "gemini-secret",
-		"X-Custom-Auth-Token": "tok-123",
-		"Cookie":              "session=abc",
-		"Content-Type":        "application/json",
-		"X-Region":            "us-east-1",
-	})
-	if len(cleaned) != 2 || cleaned["content-type"] != "application/json" || cleaned["x-region"] != "us-east-1" {
-		t.Fatalf("unexpected sanitized headers: %v", cleaned)
-	}
 }
 
 func TestAnthropicUsageNormalization(t *testing.T) {

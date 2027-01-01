@@ -25,6 +25,8 @@ const (
 	DefaultArtifactTTL              = 24 * time.Hour
 )
 
+var ErrExportStateChanged = errors.New("export job state changed")
+
 type Status string
 
 const (
@@ -318,12 +320,21 @@ func (s *Store) Create(ctx context.Context, params CreateParams) (Job, error) {
 	}
 	pKey := PrincipalKey(params.Principal)
 	var userID, tokenID *string
-	if params.Principal.Kind == "machine" {
+	switch params.Principal.Kind {
+	case "machine":
+		if params.Principal.ID == "" {
+			return Job{}, problem.Forbidden()
+		}
 		id := params.Principal.ID
 		tokenID = &id
-	} else if params.Principal.ID != "" {
+	case "user":
+		if params.Principal.ID == "" {
+			return Job{}, problem.Forbidden()
+		}
 		id := params.Principal.ID
 		userID = &id
+	default:
+		return Job{}, problem.Forbidden()
 	}
 	projectIDs := params.Principal.ProjectIDs()
 	if projectIDs == nil {
@@ -456,14 +467,21 @@ func (s *Store) RequestCancel(ctx context.Context, id, principalKey string) (Job
 	return job, err
 }
 
-// Delete removes a non-running job and returns its artifact metadata (if any) so
-// the caller can remove the stored artifact.
+// Delete removes a non-running job and its PostgreSQL artifact in a single
+// transaction, returning the deleted job metadata.
 func (s *Store) Delete(ctx context.Context, id, principalKey string) (Job, error) {
 	job, err := scanJob(s.Pool.QueryRow(
 		ctx,
-		`DELETE FROM olp.request_export_jobs
-		 WHERE id = $1::uuid AND principal_key = $2 AND status <> 'running'
-		 RETURNING `+jobSelectColumns,
+		`WITH removed_job AS (
+			DELETE FROM olp.request_export_jobs
+			WHERE id = $1::uuid AND principal_key = $2 AND status <> 'running'
+			RETURNING *
+		), removed_artifact AS (
+			DELETE FROM olp.request_export_artifacts a
+			USING removed_job j
+			WHERE a.ref = j.artifact_ref
+		)
+		SELECT `+jobSelectColumns+` FROM removed_job`,
 		id, principalKey,
 	))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -474,6 +492,27 @@ func (s *Store) Delete(ctx context.Context, id, principalKey string) (Job, error
 		return Job{}, problem.Fail(http.StatusConflict, "invalid_state", fmt.Sprintf("Cancel the %s export job before deleting it.", existing.Status))
 	}
 	return job, err
+}
+
+// RecoverStale marks running jobs whose progress lease has expired as terminal
+// so crashed workers cannot hold concurrency slots indefinitely.
+func (s *Store) RecoverStale(ctx context.Context, staleAfter time.Duration) (int64, error) {
+	tag, err := s.Pool.Exec(
+		ctx,
+		`UPDATE olp.request_export_jobs
+		 SET status = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END,
+		     error_code = CASE WHEN cancel_requested THEN NULL ELSE 'export_interrupted' END,
+		     error_message = CASE WHEN cancel_requested THEN NULL ELSE 'The export worker stopped before this job finished.' END,
+		     completed_at = now(),
+		     updated_at = now()
+		 WHERE status = 'running'
+		   AND updated_at < now() - make_interval(secs => $1)`,
+		staleAfter.Seconds(),
+	)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 func (s *Store) ClaimNext(ctx context.Context) (Job, bool, error) {
@@ -531,7 +570,7 @@ func (s *Store) IsCancelRequested(ctx context.Context, id string) (bool, error) 
 }
 
 func (s *Store) MarkCompleted(ctx context.Context, id string, rowCount int64, effectiveFields []string, artifact StoredArtifact, expiresAt time.Time) error {
-	_, err := s.Pool.Exec(
+	tag, err := s.Pool.Exec(
 		ctx,
 		`UPDATE olp.request_export_jobs
 		 SET status = 'completed',
@@ -548,12 +587,18 @@ func (s *Store) MarkCompleted(ctx context.Context, id string, rowCount int64, ef
 		     completed_at = now(),
 		     expires_at = $10,
 		     updated_at = now()
-		 WHERE id = $1::uuid`,
+		 WHERE id = $1::uuid AND status = 'running' AND NOT cancel_requested`,
 		id, rowCount, effectiveFields,
 		artifact.Storage, artifact.Ref, artifact.ContentType, artifact.Filename, artifact.ContentLength, artifact.SHA256,
 		expiresAt.UTC(),
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrExportStateChanged
+	}
+	return nil
 }
 
 func (s *Store) MarkCancelled(ctx context.Context, id string, rowCount int64) error {
@@ -568,7 +613,7 @@ func (s *Store) MarkCancelled(ctx context.Context, id string, rowCount int64) er
 		     artifact_sha256 = NULL,
 		     completed_at = now(),
 		     updated_at = now()
-		 WHERE id = $1::uuid`,
+		 WHERE id = $1::uuid AND status = 'running'`,
 		id, rowCount,
 	)
 	return err
@@ -578,13 +623,13 @@ func (s *Store) MarkFailed(ctx context.Context, id string, rowCount int64, code,
 	_, err := s.Pool.Exec(
 		ctx,
 		`UPDATE olp.request_export_jobs
-		 SET status = 'failed',
+		 SET status = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END,
 		     row_count = $2,
-		     error_code = $3,
-		     error_message = $4,
+		     error_code = CASE WHEN cancel_requested THEN NULL ELSE $3 END,
+		     error_message = CASE WHEN cancel_requested THEN NULL ELSE $4 END,
 		     completed_at = now(),
 		     updated_at = now()
-		 WHERE id = $1::uuid`,
+		 WHERE id = $1::uuid AND status = 'running'`,
 		id, rowCount, code, message,
 	)
 	return err

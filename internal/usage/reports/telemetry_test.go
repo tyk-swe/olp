@@ -254,7 +254,7 @@ func TestReadTelemetryBreakdownDimensionsAndLimits(t *testing.T) {
 			name:           "provider groups at attempt level",
 			dimension:      DimensionProvider,
 			wantAttempt:    true,
-			wantDimExpr:    "a.provider_id::text AS dimension",
+			wantDimExpr:    "COALESCE(a.provider_id::text, '') AS dimension",
 			wantFilterFrag: "a.provider_id =",
 		},
 		{

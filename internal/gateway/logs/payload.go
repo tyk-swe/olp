@@ -42,7 +42,6 @@ type LogEntry struct {
 type LogRequest struct {
 	URL      string          `json:"url,omitempty"`
 	Provider string          `json:"provider,omitempty"`
-	Headers  map[string]any  `json:"headers,omitempty"`
 	Method   string          `json:"method,omitempty"`
 	Body     json.RawMessage `json:"body,omitempty"`
 }
@@ -50,7 +49,6 @@ type LogRequest struct {
 // LogResponse captures response details of an external LLM call.
 type LogResponse struct {
 	Status        *int            `json:"status,omitempty"`
-	Headers       map[string]any  `json:"headers,omitempty"`
 	Body          json.RawMessage `json:"body,omitempty"`
 	Time          any             `json:"time,omitempty"`
 	StreamingMode bool            `json:"streamingMode,omitempty"`
@@ -85,26 +83,23 @@ type parsedMetadata struct {
 }
 
 type parsedEntry struct {
-	explicitRequestID string
-	idempotencyKey    string
-	provider          string
-	routeSlug         string
-	operation         string
-	surface           string
-	model             string
-	statusCode        *int
-	errorClass        *string
-	streaming         bool
-	startedAt         time.Time
-	completedAt       time.Time
-	latencyMS         int64
-	budgetExempt      bool
-	usage             usage.AttemptUsage
-	metadata          parsedMetadata
-	requestHeaders    map[string]string
-	responseHeaders   map[string]string
-	requestBody       json.RawMessage
-	responseBody      json.RawMessage
+	idempotencyKey string
+	provider       string
+	routeSlug      string
+	operation      string
+	surface        string
+	model          string
+	statusCode     *int
+	errorClass     *string
+	streaming      bool
+	startedAt      time.Time
+	completedAt    time.Time
+	latencyMS      int64
+	budgetExempt   bool
+	usage          usage.AttemptUsage
+	metadata       parsedMetadata
+	requestBody    json.RawMessage
+	responseBody   json.RawMessage
 }
 
 func decodeEntries(body []byte) ([]LogEntry, bool, error) {
@@ -149,7 +144,7 @@ func parseEntry(entry LogEntry, headerIdempotencyKey, headerRequestID string, no
 		if err != nil {
 			return parsedEntry{}, errors.New("request_id must be a valid UUID")
 		}
-		out.explicitRequestID = parsed.String()
+		out.idempotencyKey = "req:" + parsed.String()
 	}
 
 	rawIdemp := strings.TrimSpace(entry.IdempotencyKey)
@@ -161,8 +156,6 @@ func parseEntry(entry LogEntry, headerIdempotencyKey, headerRequestID string, no
 	}
 	if rawIdemp != "" {
 		out.idempotencyKey = "key:" + rawIdemp
-	} else if out.explicitRequestID != "" {
-		out.idempotencyKey = "req:" + out.explicitRequestID
 	}
 
 	// Request details
@@ -170,7 +163,6 @@ func parseEntry(entry LogEntry, headerIdempotencyKey, headerRequestID string, no
 	if entry.Request != nil {
 		out.provider = strings.TrimSpace(entry.Request.Provider)
 		reqURL = strings.TrimSpace(entry.Request.URL)
-		out.requestHeaders = sanitizeHeaders(entry.Request.Headers)
 		out.requestBody = trimRawJSON(entry.Request.Body)
 	}
 
@@ -183,7 +175,6 @@ func parseEntry(entry LogEntry, headerIdempotencyKey, headerRequestID string, no
 			}
 			out.statusCode = &s
 		}
-		out.responseHeaders = sanitizeHeaders(entry.Response.Headers)
 		out.responseBody = trimRawJSON(entry.Response.Body)
 		out.streaming = entry.Response.StreamingMode
 		if entry.Response.ResponseTime != nil {
@@ -202,6 +193,9 @@ func parseEntry(entry LogEntry, headerIdempotencyKey, headerRequestID string, no
 	completedAt, err := parseTimestamp(entry.Response, now)
 	if err != nil {
 		return parsedEntry{}, err
+	}
+	if completedAt.Before(now.AddDate(0, 0, -usage.ReplayHorizonDays)) || completedAt.After(now.Add(usage.FutureSkewMinutes*time.Minute)) {
+		return parsedEntry{}, errOutsideWindow
 	}
 	out.completedAt = completedAt
 	out.startedAt = completedAt.Add(-time.Duration(out.latencyMS) * time.Millisecond)
@@ -558,42 +552,4 @@ func sanitizeSlugSegment(s string) string {
 		}
 	}
 	return strings.Trim(b.String(), "-.")
-}
-
-// sanitizeHeaders strips raw provider credentials and sensitive authentication
-// headers so secrets are never persisted or forwarded.
-func sanitizeHeaders(headers map[string]any) map[string]string {
-	if len(headers) == 0 {
-		return nil
-	}
-	out := make(map[string]string, len(headers))
-	for k, v := range headers {
-		name := strings.TrimSpace(k)
-		if name == "" || isSensitiveHeader(name) {
-			continue
-		}
-		if val, ok := scalarString(v); ok && val != "" {
-			out[strings.ToLower(name)] = val
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-func isSensitiveHeader(name string) bool {
-	lower := strings.ToLower(strings.TrimSpace(name))
-	switch lower {
-	case "authorization", "proxy-authorization", "x-api-key", "api-key",
-		"x-goog-api-key", "x-portkey-api-key", "cookie", "set-cookie",
-		"x-auth-token", "x-amz-security-token", "x-amz-signature":
-		return true
-	}
-	for _, needle := range []string{"secret", "token", "key", "password", "credential", "authorization"} {
-		if strings.Contains(lower, needle) {
-			return true
-		}
-	}
-	return false
 }

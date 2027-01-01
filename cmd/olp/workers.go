@@ -66,7 +66,7 @@ func (r *running) accountingWorkers() []func(context.Context) {
 	requestExporter := &reportsexports.Worker{
 		Pool:      pool,
 		Store:     reportsexports.NewStore(pool),
-		Artifacts: &reportsexports.SpoolStore{Spool: r.media.spool},
+		Artifacts: reportsexports.NewPostgresStore(pool),
 		Log:       r.log,
 		Now:       time.Now,
 	}
@@ -162,7 +162,7 @@ func (r *running) operationsWorkers() []func(context.Context) {
 			exportCleaner := &reportsexports.Worker{
 				Pool:      pool,
 				Store:     reportsexports.NewStore(pool),
-				Artifacts: &reportsexports.SpoolStore{Spool: r.media.spool},
+				Artifacts: reportsexports.NewPostgresStore(pool),
 				Log:       r.log,
 				Now:       time.Now,
 			}

@@ -102,22 +102,13 @@ func (s *Server) listPrompts(r *http.Request, p authz.Principal) (httpkit.Reply,
 	projectIDs := p.ProjectIDs()
 	orgIDs := p.OrganizationIDs()
 
-	var whereScope string
-	switch scope {
-	case "owned":
-		whereScope = `($2 OR p.project_id=ANY($3::uuid[]))`
-	case "shared":
-		if p.AllProjects {
-			whereScope = `EXISTS(SELECT 1 FROM olp.prompt_shares s WHERE s.publication_id=p.id)`
-		} else {
-			whereScope = `(NOT (p.project_id=ANY($3::uuid[])) AND EXISTS(SELECT 1 FROM olp.prompt_shares s WHERE s.publication_id=p.id AND (s.target_project_id=ANY($3::uuid[]) OR s.target_organization_id=ANY($4::uuid[]))))`
-		}
-	default:
-		whereScope = `($2 OR p.project_id=ANY($3::uuid[]) OR EXISTS(SELECT 1 FROM olp.prompt_shares s WHERE s.publication_id=p.id AND (s.target_project_id=ANY($3::uuid[]) OR s.target_organization_id=ANY($4::uuid[]))))`
-	}
-
-	query := `SELECT p.id::text,p.kind,p.project_id::text,p.name,p.etag::text,p.latest_revision_id::text,p.retired,p.collection_id::text,p.source_publication_id::text,p.source_revision_id::text FROM olp.agent_publications p WHERE p.kind='prompt' AND NOT p.retired AND p.id<$1 AND ` + whereScope + ` AND ($5='' OR p.collection_id=$5::uuid) ORDER BY p.id DESC LIMIT $6`
-	rows, err := s.access.Pool.Query(r.Context(), query, page.Before, p.AllProjects, projectIDs, orgIDs, collectionID, page.Limit+1)
+	query := `SELECT p.id::text,p.kind,p.project_id::text,p.name,p.etag::text,p.latest_revision_id::text,p.retired,p.collection_id::text,p.source_publication_id::text,p.source_revision_id::text FROM olp.agent_publications p WHERE p.kind='prompt' AND NOT p.retired AND p.id<$1 AND CASE $5::text
+		WHEN 'owned' THEN $2 OR p.project_id=ANY($3::uuid[])
+		WHEN 'shared' THEN ($2 AND EXISTS(SELECT 1 FROM olp.prompt_shares s WHERE s.publication_id=p.id))
+			OR (NOT $2 AND NOT (p.project_id=ANY($3::uuid[])) AND EXISTS(SELECT 1 FROM olp.prompt_shares s WHERE s.publication_id=p.id AND (s.target_project_id=ANY($3::uuid[]) OR s.target_organization_id=ANY($4::uuid[]))))
+		ELSE $2 OR p.project_id=ANY($3::uuid[]) OR EXISTS(SELECT 1 FROM olp.prompt_shares s WHERE s.publication_id=p.id AND (s.target_project_id=ANY($3::uuid[]) OR s.target_organization_id=ANY($4::uuid[])))
+	END AND (NULLIF($6::text,'') IS NULL OR p.collection_id=NULLIF($6::text,'')::uuid) ORDER BY p.id DESC LIMIT $7`
+	rows, err := s.access.Pool.Query(r.Context(), query, page.Before, p.AllProjects, projectIDs, orgIDs, scope, collectionID, page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

@@ -16,6 +16,7 @@ const colRefunds = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50102';
 const pubOwnedId = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50201';
 const pubSharedId = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50202';
 const pubForkedId = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50203';
+const colCreatedId = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50103';
 const revId = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50301';
 
 const collections: PromptCollection[] = [
@@ -94,6 +95,12 @@ it('filters prompts by collection and Shared with me, opens shared prompt in rea
     routes({
       'GET /api/v1/project-memberships': () => ({ items: [{ id: projectA, name: 'Support', role: 'manager' }] }),
       'GET /api/v1/prompt-collections': () => ({ items: collections, next_cursor: null }),
+      'POST /api/v1/prompt-collections': async (request) => {
+        const body: unknown = await request.json();
+        const name =
+          body && typeof body === 'object' && 'name' in body && typeof body.name === 'string' ? body.name : '';
+        return { ...collections[0], id: colCreatedId, parent_id: null, name };
+      },
       'GET /api/v1/prompts': (request) => {
         const url = new URL(request.url);
         requestedPromptUrls.push(url.search);
@@ -202,6 +209,19 @@ it('filters prompts by collection and Shared with me, opens shared prompt in rea
     expect(view.target.textContent).toContain('Global System Guard');
   });
 
+  // Creating a collection closes cleanly without a discard prompt
+  clickButton(view.target, 'New collection');
+  await eventually(() => {
+    expect(document.querySelector('dialog[open]')).not.toBeNull();
+  });
+  const createDialog = document.querySelector('dialog[open]') as HTMLElement;
+  setFieldValue(findControl(createDialog, 'Name'), 'Drafts');
+  clickButton(createDialog, 'Create collection');
+  await eventually(() => {
+    expect(document.querySelector('dialog[open]')).toBeNull();
+    expect(document.body.textContent).not.toContain('Discard unsaved changes?');
+  });
+
   // Filter by collection
   clickButton(view.target, 'Refunds');
   await eventually(() => {
@@ -240,12 +260,17 @@ it('filters prompts by collection and Shared with me, opens shared prompt in rea
   expect(dialog).not.toBeNull();
   const nameInput = findControl(dialog, 'Prompt name') as HTMLInputElement;
   expect(nameInput).not.toBeNull();
+  expect(nameInput.value).toBe('Global System Guard (fork)');
+  setFieldValue(nameInput, '');
+  expect(nameInput.value).toBe('');
   setFieldValue(nameInput, 'Local System Guard');
   clickButton(dialog, 'Fork prompt');
 
   await eventually(() => {
     expect(lastForkBody).not.toBeNull();
     expect(lastForkBody?.project_id).toBe(projectA);
+    expect(document.querySelector('dialog[open]')).toBeNull();
+    expect(document.body.textContent).not.toContain('Discard unsaved changes?');
     expect(view.target.textContent).toContain(`Forked from prompt ${pubSharedId}`);
     const saveBtn = findButton(view.target, 'Save draft');
     expect(saveBtn?.disabled).toBe(false);

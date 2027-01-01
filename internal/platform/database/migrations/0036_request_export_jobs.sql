@@ -18,7 +18,7 @@ CREATE TABLE olp.request_export_jobs (
     row_count             bigint      NOT NULL DEFAULT 0 CHECK (row_count >= 0),
     max_rows              integer     NOT NULL DEFAULT 50000 CHECK (max_rows > 0 AND max_rows <= 50000),
     cancel_requested      boolean     NOT NULL DEFAULT false,
-    artifact_storage      text        CHECK (artifact_storage IS NULL OR artifact_storage IN ('spool', 'object_store')),
+    artifact_storage      text        CHECK (artifact_storage IS NULL OR artifact_storage = 'postgres'),
     artifact_ref          text,
     artifact_content_type text,
     artifact_filename     text,
@@ -31,6 +31,22 @@ CREATE TABLE olp.request_export_jobs (
     expires_at            timestamptz,
     created_at            timestamptz NOT NULL DEFAULT now(),
     updated_at            timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE olp.request_export_artifacts (
+    ref              text        PRIMARY KEY,
+    content_type     text        NOT NULL,
+    filename         text        NOT NULL,
+    content_length   bigint      NOT NULL CHECK (content_length >= 0),
+    sha256           text        NOT NULL,
+    created_at       timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE olp.request_export_artifact_chunks (
+    ref        text    NOT NULL REFERENCES olp.request_export_artifacts (ref) ON DELETE CASCADE,
+    seq        integer NOT NULL CHECK (seq >= 0),
+    data       bytea   NOT NULL,
+    PRIMARY KEY (ref, seq)
 );
 
 CREATE INDEX request_export_jobs_queue_idx

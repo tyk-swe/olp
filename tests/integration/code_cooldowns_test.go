@@ -564,6 +564,12 @@ func TestDueAllowanceReadsExcludesUnhealthyCooledDownAndRevoked(t *testing.T) {
 		t.Fatalf("healthy accounts without cooldowns must both be due, got %v", got)
 	}
 
+	mustExec(t, pool, `UPDATE olp.code_accounts SET health='deactivated' WHERE id=$1`, first)
+	if got := dueIDs(base); len(got) != 1 || got[0] != second {
+		t.Fatalf("deactivated health must exclude first, got %v", got)
+	}
+	mustExec(t, pool, `UPDATE olp.code_accounts SET health='healthy' WHERE id=$1`, first)
+
 	mustExec(t, pool, `UPDATE olp.provider_grants g SET lapsed_at=now() FROM olp.code_accounts a WHERE a.id=$1 AND g.credential_id=a.credential_id`, first)
 	if got := dueIDs(base); len(got) != 1 || got[0] != second {
 		t.Fatalf("lapsed grant must exclude first, got %v", got)

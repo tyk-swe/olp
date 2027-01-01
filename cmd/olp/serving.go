@@ -125,7 +125,7 @@ func newServing(f foundation) (serving, error) {
 				Pool:    stores.pool,
 				Limiter: stores.limiter,
 				Auth:    f.core.auth,
-				Emit:    s.accounting.Emit,
+				Log:     f.log,
 				Capture: f.core.capturer,
 				RuntimeGeneration: func() string {
 					if rel := gw.Services.Runtime.Release(); rel != nil && rel.Snapshot() != nil {

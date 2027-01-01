@@ -1,10 +1,12 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -197,14 +199,43 @@ func (s *API) deleteRequestExport(r *http.Request, p authz.Principal) (httpkit.R
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	deleted, err := s.exportJobsStore().Delete(r.Context(), id, exports.PrincipalKey(p))
-	if err != nil {
+	if _, err := s.exportJobsStore().Delete(r.Context(), id, exports.PrincipalKey(p)); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if deleted.ArtifactRef != nil && *deleted.ArtifactRef != "" && s.Artifacts != nil {
-		_ = s.Artifacts.Delete(r.Context(), *deleted.ArtifactRef)
-	}
 	return httpkit.Reply{Status: http.StatusNoContent}, nil
+}
+
+func (s *API) authorizeDownload(ctx context.Context, p authz.Principal, job exports.Job) error {
+	if p.Authorize(authz.Usage) != nil {
+		return problem.Forbidden()
+	}
+	if job.AllProjects && !p.AllProjects {
+		return problem.Forbidden()
+	}
+	for _, projectID := range job.ProjectIDs {
+		if err := p.Project(&projectID, authz.View); err != nil {
+			return problem.Forbidden()
+		}
+	}
+	if job.Filters.ProjectID != nil {
+		if err := p.Project(job.Filters.ProjectID, authz.View); err != nil {
+			return problem.Forbidden()
+		}
+	}
+	needsPayloads := job.Filters.Search != nil || (job.CanReadPayloads && slices.ContainsFunc(job.EffectiveFields, reports.IsPayloadExportField))
+	if needsPayloads && p.Authorize(authz.ReadPayloads) != nil {
+		return problem.Forbidden()
+	}
+	denied, err := reports.LoadDeniedFields(ctx, s.Access.Pool)
+	if err != nil {
+		return err
+	}
+	for _, field := range job.EffectiveFields {
+		if slices.Contains(denied, field) {
+			return problem.Forbidden()
+		}
+	}
+	return nil
 }
 
 func (s *API) downloadRequestExport(w http.ResponseWriter, r *http.Request, p authz.Principal) error {
@@ -214,6 +245,9 @@ func (s *API) downloadRequestExport(w http.ResponseWriter, r *http.Request, p au
 	}
 	job, err := s.exportJobsStore().Get(r.Context(), id, exports.PrincipalKey(p))
 	if err != nil {
+		return err
+	}
+	if err := s.authorizeDownload(r.Context(), p, job); err != nil {
 		return err
 	}
 	switch job.Status {

@@ -25,10 +25,6 @@ var permanentDeactivationCodes = []string{
 	"org_deactivated",
 	"organization_disabled",
 	"organization_suspended",
-	"tos_violation",
-	"terms_of_service_violation",
-	"policy_violation",
-	"abuse_detected",
 }
 
 var permanentDeactivationPhrases = []string{
@@ -48,12 +44,10 @@ var permanentDeactivationPhrases = []string{
 	"organization has been disabled",
 	"organization has been suspended",
 	"organization is disabled",
-	"terms of service",
-	"tos_violation",
 }
 
 // isAccountDeactivated matches confirmed permanent account suspension, ban,
-// revocation, or terms-of-service violation error codes and messages.
+// revocation, or deactivation error codes and messages.
 // Transient authentication errors (e.g. token_expired, invalid_api_key,
 // generic authentication_error) return false so they remain eligible for
 // normal token refresh.

@@ -2,6 +2,7 @@ package exports
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -9,16 +10,17 @@ import (
 	"io"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/export/destination"
-	"github.com/tyk-swe/olp/internal/platform/staging"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
-	StorageSpool       = "spool"
-	StorageObjectStore = "object_store"
+	StoragePostgres = "postgres"
 
 	// MaxArtifactBytes bounds the compressed size of a single async export artifact (256 MiB).
 	MaxArtifactBytes int64 = 256 << 20
+
+	artifactChunkBytes = 1 << 20
 )
 
 var (
@@ -43,120 +45,186 @@ type ArtifactStore interface {
 	Delete(ctx context.Context, ref string) error
 }
 
-// SpoolStore stores compressed export artifacts in a local staging.Spool.
-type SpoolStore struct {
-	Spool    *staging.Spool
+// PostgresStore stores compressed export artifacts in PostgreSQL so every
+// process sharing the database can download and clean them up.
+type PostgresStore struct {
+	Pool     *pgxpool.Pool
 	MaxBytes int64
 }
 
-func (s *SpoolStore) Kind() string { return StorageSpool }
+func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
+	return &PostgresStore{Pool: pool}
+}
 
-func (s *SpoolStore) Put(ctx context.Context, filename, contentType string, body io.Reader) (StoredArtifact, error) {
-	if s == nil || s.Spool == nil {
-		return StoredArtifact{}, errors.New("export spool is not configured")
+func (s *PostgresStore) Kind() string { return StoragePostgres }
+
+func newArtifactRef() (string, error) {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+func (s *PostgresStore) Put(ctx context.Context, filename, contentType string, body io.Reader) (StoredArtifact, error) {
+	if s == nil || s.Pool == nil {
+		return StoredArtifact{}, errors.New("export artifact store database is not configured")
 	}
 	limit := s.MaxBytes
 	if limit <= 0 {
 		limit = MaxArtifactBytes
 	}
-	art, err := s.Spool.Put(ctx, staging.Upload{
-		Filename:      filename,
-		ContentType:   contentType,
-		MaximumLength: limit,
-		Body:          body,
-	})
+	ref, err := newArtifactRef()
 	if err != nil {
 		return StoredArtifact{}, err
 	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return StoredArtifact{}, err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	if _, err := tx.Exec(
+		ctx,
+		`INSERT INTO olp.request_export_artifacts (ref, content_type, filename, content_length, sha256)
+		 VALUES ($1, $2, $3, 0, '')`,
+		ref, contentType, filename,
+	); err != nil {
+		return StoredArtifact{}, err
+	}
+
+	digest := sha256.New()
+	buf := make([]byte, artifactChunkBytes)
+	var total int64
+	seq := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return StoredArtifact{}, err
+		}
+		n, readErr := io.ReadFull(body, buf)
+		if n > 0 {
+			total += int64(n)
+			if total > limit {
+				return StoredArtifact{}, fmt.Errorf("export artifact exceeds maximum size of %d bytes", limit)
+			}
+			if _, err := tx.Exec(
+				ctx,
+				`INSERT INTO olp.request_export_artifact_chunks (ref, seq, data) VALUES ($1, $2, $3)`,
+				ref, seq, buf[:n],
+			); err != nil {
+				return StoredArtifact{}, err
+			}
+			_, _ = digest.Write(buf[:n])
+			seq++
+		}
+		if readErr == io.EOF || readErr == io.ErrUnexpectedEOF {
+			break
+		}
+		if readErr != nil {
+			return StoredArtifact{}, readErr
+		}
+	}
+
+	sum := hex.EncodeToString(digest.Sum(nil))
+	if _, err := tx.Exec(
+		ctx,
+		`UPDATE olp.request_export_artifacts
+		 SET content_length = $2, sha256 = $3
+		 WHERE ref = $1`,
+		ref, total, sum,
+	); err != nil {
+		return StoredArtifact{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return StoredArtifact{}, err
+	}
 	return StoredArtifact{
-		Storage:       StorageSpool,
-		Ref:           string(art.Handle),
-		ContentType:   art.ContentType,
+		Storage:       StoragePostgres,
+		Ref:           ref,
+		ContentType:   contentType,
 		Filename:      filename,
-		ContentLength: art.ContentLength,
-		SHA256:        art.Digest,
+		ContentLength: total,
+		SHA256:        sum,
 	}, nil
 }
 
-func (s *SpoolStore) Open(_ context.Context, ref string) (io.ReadCloser, int64, error) {
-	if s == nil || s.Spool == nil {
+func (s *PostgresStore) Open(ctx context.Context, ref string) (io.ReadCloser, int64, error) {
+	if s == nil || s.Pool == nil || strings.TrimSpace(ref) == "" {
 		return nil, 0, ErrArtifactNotFound
 	}
-	opened, err := s.Spool.Open(staging.Handle(ref))
-	if errors.Is(err, staging.ErrNotFound) || errors.Is(err, staging.ErrInvalidHandle) {
-		return nil, 0, ErrArtifactNotFound
-	}
+	// Read metadata and chunks in a single snapshot, even if a concurrent
+	// cleanup deletes the artifact during the download.
+	rows, err := s.Pool.Query(ctx, `SELECT a.content_length, c.data
+		FROM olp.request_export_artifacts a
+		LEFT JOIN olp.request_export_artifact_chunks c ON c.ref = a.ref
+		WHERE a.ref = $1 ORDER BY c.seq`, ref)
 	if err != nil {
 		return nil, 0, err
 	}
-	return opened.File, opened.Artifact.ContentLength, nil
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, 0, err
+		}
+		return nil, 0, ErrArtifactNotFound
+	}
+	var length int64
+	reader := &postgresArtifactReader{rows: rows}
+	if err := rows.Scan(&length, &reader.chunk); err != nil {
+		rows.Close()
+		return nil, 0, err
+	}
+	return reader, length, nil
 }
 
-func (s *SpoolStore) Delete(_ context.Context, ref string) error {
-	if s == nil || s.Spool == nil || strings.TrimSpace(ref) == "" {
+func (s *PostgresStore) Delete(ctx context.Context, ref string) error {
+	if s == nil || s.Pool == nil || strings.TrimSpace(ref) == "" {
 		return nil
 	}
-	err := s.Spool.Remove(staging.Handle(ref))
-	if errors.Is(err, staging.ErrNotFound) || errors.Is(err, staging.ErrInvalidHandle) {
-		return nil
-	}
+	_, err := s.Pool.Exec(ctx, `DELETE FROM olp.request_export_artifacts WHERE ref = $1`, ref)
 	return err
 }
 
-// ObjectStoreAdapter stores compressed export artifacts in a configured object
-// store using destination.Sender.PutObjects.
-type ObjectStoreAdapter struct {
-	Sender    *destination.Sender
-	Store     destination.Store
-	KeyPrefix string
-	MaxBytes  int64
+type postgresArtifactReader struct {
+	rows   pgx.Rows
+	chunk  []byte
+	offset int
+	closed bool
 }
 
-func (o *ObjectStoreAdapter) Kind() string { return StorageObjectStore }
-
-func (o *ObjectStoreAdapter) Put(ctx context.Context, filename, contentType string, body io.Reader) (StoredArtifact, error) {
-	if o == nil || o.Sender == nil {
-		return StoredArtifact{}, errors.New("object store sender is not configured")
+func (r *postgresArtifactReader) Read(p []byte) (int, error) {
+	if r.closed {
+		return 0, io.EOF
 	}
-	limit := o.MaxBytes
-	if limit <= 0 {
-		limit = MaxArtifactBytes
+	if len(p) == 0 {
+		return 0, nil
 	}
-	data, err := io.ReadAll(io.LimitReader(body, limit+1))
-	if err != nil {
-		return StoredArtifact{}, err
+	for r.offset >= len(r.chunk) {
+		if !r.rows.Next() {
+			err := r.rows.Err()
+			r.rows.Close()
+			r.closed = true
+			if err != nil {
+				return 0, err
+			}
+			return 0, io.EOF
+		}
+		if err := r.rows.Scan(nil, &r.chunk); err != nil {
+			r.rows.Close()
+			r.closed = true
+			return 0, err
+		}
+		r.offset = 0
 	}
-	if int64(len(data)) > limit {
-		return StoredArtifact{}, fmt.Errorf("export artifact exceeds maximum size of %d bytes", limit)
-	}
-	sum := sha256.Sum256(data)
-	digest := hex.EncodeToString(sum[:])
-	prefix := strings.Trim(o.KeyPrefix, "/")
-	key := filename
-	if prefix != "" {
-		key = prefix + "/" + filename
-	}
-	if err := o.Sender.PutObjects(ctx, o.Store, []destination.Object{{
-		Key:         key,
-		ContentType: contentType,
-		Body:        data,
-	}}); err != nil {
-		return StoredArtifact{}, err
-	}
-	return StoredArtifact{
-		Storage:       StorageObjectStore,
-		Ref:           key,
-		ContentType:   contentType,
-		Filename:      filename,
-		ContentLength: int64(len(data)),
-		SHA256:        digest,
-	}, nil
+	n := copy(p, r.chunk[r.offset:])
+	r.offset += n
+	return n, nil
 }
 
-func (o *ObjectStoreAdapter) Open(_ context.Context, _ string) (io.ReadCloser, int64, error) {
-	return nil, 0, ErrArtifactNotFound
-}
-
-func (o *ObjectStoreAdapter) Delete(_ context.Context, _ string) error {
+func (r *postgresArtifactReader) Close() error {
+	if r.closed {
+		return nil
+	}
+	r.closed = true
+	r.rows.Close()
 	return nil
 }

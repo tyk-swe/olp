@@ -129,6 +129,16 @@ func TestClassifyPermanentRevocationAllAdapters(t *testing.T) {
 			body:           `{"error":{"code":"1002","message":"Token has expired"}}`,
 			wantDeactivate: false,
 		},
+		// Generic permission error asking the user to accept updated terms is
+		// recoverable, not a permanent account deactivation.
+		{
+			name:           "claude 403 permission_error accept updated terms",
+			adapter:        code.AdapterClaude,
+			path:           "v1/messages",
+			status:         http.StatusForbidden,
+			body:           `{"type":"error","error":{"type":"permission_error","message":"Please accept the updated Terms of Service to continue using your account."}}`,
+			wantDeactivate: false,
+		},
 		// Kimi
 		{
 			name:           "kimi 403 account_suspended",

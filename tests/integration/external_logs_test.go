@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,7 +22,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/usage"
-	"github.com/tyk-swe/olp/internal/usage/ingest"
 	"github.com/tyk-swe/olp/internal/usage/reports"
 	"github.com/tyk-swe/olp/tests/harness"
 	"github.com/tyk-swe/olp/tests/harness/vendor"
@@ -42,7 +42,7 @@ func (k logKeys) Authenticate(secret string) (*keyauthority.Authority, error) {
 	return &auth, nil
 }
 
-func newExternalLogsIngester(t *testing.T, pool *pgxpool.Pool, generationID string, keys logKeys, onPersist func(ingest.Persisted)) http.Handler {
+func newExternalLogsIngester(t *testing.T, pool *pgxpool.Pool, generationID string, keys logKeys) http.Handler {
 	t.Helper()
 	store := &logs.Store{
 		Pool:    pool,
@@ -51,22 +51,7 @@ func newExternalLogsIngester(t *testing.T, pool *pgxpool.Pool, generationID stri
 		RuntimeGeneration: func() string {
 			return generationID
 		},
-		Emit: func(event usage.Event) error {
-			accepted, err := usage.NewAccountingEvent(&event)
-			if err != nil {
-				t.Logf("NewAccountingEvent error: %v", err)
-				return err
-			}
-			res, err := ingest.PersistEvent(t.Context(), pool, accepted)
-			if err != nil {
-				t.Logf("PersistEvent error: %v", err)
-				return err
-			}
-			if onPersist != nil {
-				onPersist(res)
-			}
-			return nil
-		},
+		Log: slog.Default(),
 	}
 	return logs.New(keys, nil, store)
 }
@@ -92,7 +77,6 @@ func TestExternalLogsEndToEndIngestionPricingIdempotencyAndAnalytics(t *testing.
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
 
-	var persistResults []ingest.Persisted
 	writerAuth := keyauthority.Authority{
 		ID:        fixture.keyID,
 		LookupID:  strings.ReplaceAll(fixture.keyID, "-", ""),
@@ -111,8 +95,6 @@ func TestExternalLogsEndToEndIngestionPricingIdempotencyAndAnalytics(t *testing.
 	ingester := newExternalLogsIngester(t, pool, fixture.generationID, logKeys{
 		externalLogWriterSecret:    writerAuth,
 		externalLogForbiddenSecret: forbiddenAuth,
-	}, func(res ingest.Persisted) {
-		persistResults = append(persistResults, res)
 	})
 
 	// 1. Key lacking logs_write scope is rejected with 403.
@@ -244,21 +226,13 @@ func TestExternalLogsEndToEndIngestionPricingIdempotencyAndAnalytics(t *testing.
 		t.Fatalf("UnpricedCount = %d, want 1", summary.UnpricedCount)
 	}
 
-	// 5. Verify budget_exempt = true did not decrement live gateway budget counters during PersistEvent.
-	if len(persistResults) != 2 {
-		t.Fatalf("persistResults = %d, want 2", len(persistResults))
-	}
-	for i, res := range persistResults {
-		for _, snap := range res.CostSnapshots {
-			for _, raw := range []string{snap.DailyAccrued, snap.WeeklyAccrued, snap.MonthlyAccrued, snap.TotalAccrued} {
-				if raw != "" && !decimal.RequireFromString(raw).IsZero() {
-					t.Fatalf("persistResults[%d] snapshot accrued budget spend: %+v", i, snap)
-				}
-			}
-			if snap.UnpricedAttempts != 0 {
-				t.Fatalf("persistResults[%d] snapshot accrued unpriced attempts: %+v", i, snap)
-			}
-		}
+	// 5. External usage is priced but does not accrue spend or unpriced attempts.
+	var charged bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM olp.api_key_cost_windows
+		WHERE api_key_id=$1 AND (accrued <> 0 OR charged <> 0 OR unpriced_attempts <> 0)
+	)`, fixture.keyID).Scan(&charged); err != nil || charged {
+		t.Fatalf("budget-exempt usage charged the caller: charged=%v err=%v", charged, err)
 	}
 	var budgetExempt bool
 	if err := pool.QueryRow(ctx, `SELECT budget_exempt FROM olp.attempt_usage_facts WHERE request_id = $1::uuid`, matchedResp.RequestID).Scan(&budgetExempt); err != nil {

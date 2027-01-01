@@ -32,8 +32,15 @@ type PromptMetricsReport struct {
 }
 
 func (s *Server) metrics(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	d, err := s.visible(r, p, "prompt")
+	id, err := httpkit.IDParam(r, "publication_id")
 	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	d, err := Load(r.Context(), s.access.Pool, id, "prompt", false)
+	if err != nil {
+		return httpkit.Reply{}, mapConflict(err)
+	}
+	if err := p.Project(&d.ProjectID, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
 	end := time.Now().UTC()

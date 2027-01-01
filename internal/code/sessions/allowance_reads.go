@@ -24,6 +24,7 @@ const dueAllowanceReadsQuery = `SELECT a.id::text,a.project_id::text,a.provider_
 		JOIN olp.provider_grants g ON g.credential_id=c.id
 		WHERE a.enabled AND p.state<>'disabled'
 		AND c.revoked_at IS NULL AND ` + LiveGrantCondition + `
+		AND a.health<>'deactivated'
 		AND NOT (a.health IN ('unavailable','quota_limited') AND NOT coalesce(a.unavailable_until<=$4::timestamptz,false))
 		AND NOT EXISTS(SELECT 1 FROM olp.code_account_cooldowns cd WHERE cd.account_id=a.id AND cd.model IS NULL AND cd.retry_at>$4::timestamptz)
 		AND p.configuration->>'kind'='plugin' AND p.configuration->>'auth_mode'='grant' AND p.configuration->>'profile_id'=ANY($3::text[])

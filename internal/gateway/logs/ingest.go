@@ -38,7 +38,7 @@ func New(keys consumer.Authenticator, trusted []netip.Prefix, store *Store) *Ing
 	if store == nil {
 		return ingester
 	}
-	if store.Pool != nil && store.Limiter != nil && store.Auth != nil && store.Emit != nil {
+	if store.Pool != nil && store.Limiter != nil && store.Auth != nil && store.Log != nil {
 		ingester.store = store
 	}
 	return ingester
@@ -148,27 +148,29 @@ func (i *Ingester) ingest(r *http.Request) (int, any) {
 
 func (i *Ingester) processEntry(ctx context.Context, authority keyauthority.Authority, item parsedEntry, now time.Time) (logResult, int, string) {
 	projectID := *authority.ProjectID
-	requestID := item.explicitRequestID
-	if requestID == "" {
-		requestID = ids.New()
-	}
-
-	if item.idempotencyKey != "" {
-		claimedID, duplicate, err := i.store.claimIdempotency(ctx, projectID, item.idempotencyKey, requestID)
-		if err != nil {
-			return logResult{}, http.StatusServiceUnavailable, "External log ingestion is unavailable."
-		}
-		if duplicate {
-			return logResult{RequestID: claimedID, Status: "deduplicated"}, 0, ""
-		}
-		requestID = claimedID
-	}
+	requestID := ids.New()
 
 	provider, err := i.store.resolveProvider(ctx, projectID, item.provider)
 	if err != nil {
 		return logResult{}, http.StatusServiceUnavailable, "External log ingestion is unavailable."
 	}
 
+	result, err := i.store.record(ctx, authority, item.idempotencyKey, requestID, func() (usage.Event, *spanRecord) {
+		return i.buildEntry(ctx, authority, item, now, provider, requestID)
+	})
+	if errors.Is(err, errOutsideWindow) {
+		return logResult{}, http.StatusBadRequest, err.Error()
+	}
+	if err != nil {
+		return logResult{}, http.StatusServiceUnavailable, "External log ingestion is unavailable."
+	}
+	return result, 0, ""
+}
+
+var errOutsideWindow = errors.New("response.time is outside the accounting window")
+
+func (i *Ingester) buildEntry(ctx context.Context, authority keyauthority.Authority, item parsedEntry, now time.Time, provider resolvedProvider, requestID string) (usage.Event, *spanRecord) {
+	projectID := *authority.ProjectID
 	endUserDigest := i.deriveEndUserDigest(authority.ProjectID, item.metadata.user)
 
 	payloadCaptured := false
@@ -253,10 +255,6 @@ func (i *Ingester) processEntry(ctx context.Context, authority keyauthority.Auth
 		Attempts:            []usage.Attempt{attempt},
 	}
 
-	if err := i.store.emit(event); err != nil {
-		return logResult{}, http.StatusServiceUnavailable, "External log accounting pipeline is unavailable."
-	}
-
 	if item.metadata.traceID != "" && item.metadata.spanID != "" {
 		spanStatus := int32(0)
 		if item.statusCode != nil {
@@ -285,12 +283,9 @@ func (i *Ingester) processEntry(ctx context.Context, authority keyauthority.Auth
 				HTTPStatus:   httpStatus,
 			},
 		}
-		if err := i.store.persistSpan(ctx, authority, span); err != nil {
-			return logResult{}, http.StatusServiceUnavailable, "External log span persistence is unavailable."
-		}
+		return event, &span
 	}
-
-	return logResult{RequestID: requestID, Status: "accepted"}, 0, ""
+	return event, nil
 }
 
 func (i *Ingester) deriveEndUserDigest(projectID *string, user string) string {

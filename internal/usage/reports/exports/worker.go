@@ -76,6 +76,9 @@ func (w *Worker) Run(ctx context.Context) {
 
 // Pass claims and processes at most one queued export job.
 func (w *Worker) Pass(ctx context.Context) (bool, error) {
+	if _, err := w.Store.RecoverStale(ctx, 2*workerPassBudget); err != nil {
+		return false, err
+	}
 	job, claimed, err := w.Store.ClaimNext(ctx)
 	if err != nil {
 		return false, err
@@ -97,8 +100,11 @@ func (w *Worker) ExpireArtifacts(ctx context.Context, now time.Time) (int64, err
 	var count int64
 	for _, item := range expired {
 		if item.ArtifactRef != nil && *item.ArtifactRef != "" && w.Artifacts != nil {
-			if err := w.Artifacts.Delete(ctx, *item.ArtifactRef); err != nil && w.Log != nil {
-				w.Log.Warn("failed to delete expired export artifact", "job_id", item.ID, "error", err)
+			if err := w.Artifacts.Delete(ctx, *item.ArtifactRef); err != nil {
+				if w.Log != nil {
+					w.Log.Warn("failed to delete expired export artifact", "job_id", item.ID, "error", err)
+				}
+				return count, err
 			}
 		}
 		if err := w.Store.MarkExpired(ctx, item.ID); err != nil {
@@ -112,48 +118,52 @@ func (w *Worker) ExpireArtifacts(ctx context.Context, now time.Time) (int64, err
 type runtimeAuthz struct {
 	scope           reports.ProjectScope
 	canReadPayloads bool
+	actor           authz.Actor
 }
 
-// resolveRuntimeAuthz re-verifies the job creator's current role, payload
-// permission, and project visibility at worker execution time so revoked or
-// downgraded principals cannot export restricted data.
+// resolveRuntimeAuthz re-verifies the job creator's current identity, scopes,
+// role, payload permission, and project visibility at execution time.
 func (w *Worker) resolveRuntimeAuthz(ctx context.Context, job Job) (runtimeAuthz, error) {
-	scope := reports.OnlyProjects(job.ProjectIDs...)
-	if job.AllProjects {
-		scope = reports.AllProjects()
-	}
-	canReadPayloads := job.CanReadPayloads
+	var p authz.Principal
+	var currentAll bool
+	currentProjects := map[string]struct{}{}
 
-	if job.CreatedByUserID != nil && *job.CreatedByUserID != "" {
+	switch {
+	case job.CreatedByTokenID != nil && *job.CreatedByTokenID != "":
+		tokenPrincipal, err := access.StoredMachinePrincipalByID(ctx, w.Pool, *job.CreatedByTokenID)
+		if err != nil {
+			return runtimeAuthz{}, err
+		}
+		p = tokenPrincipal
+		currentAll = p.AllProjects
+		for id := range p.Projects {
+			currentProjects[id] = struct{}{}
+		}
+	case job.CreatedByUserID != nil && *job.CreatedByUserID != "":
 		var role string
-		var allProjects, active bool
+		var active bool
 		err := w.Pool.QueryRow(
 			ctx,
 			`SELECT role, access_scope = 'global', active FROM olp.users WHERE id = $1::uuid`,
 			*job.CreatedByUserID,
-		).Scan(&role, &allProjects, &active)
+		).Scan(&role, &currentAll, &active)
 		if errors.Is(err, pgx.ErrNoRows) || !active {
 			return runtimeAuthz{}, problem.Forbidden()
 		}
 		if err != nil {
 			return runtimeAuthz{}, err
 		}
-		p := authz.Principal{
+		p = authz.Principal{
 			User:        authz.User{ID: *job.CreatedByUserID, Role: role},
 			Kind:        "user",
-			AllProjects: allProjects,
+			AllProjects: currentAll,
 		}
-		if p.Authorize(authz.Usage) != nil {
-			return runtimeAuthz{}, problem.Forbidden()
-		}
-		canReadPayloads = canReadPayloads && (p.Authorize(authz.ReadPayloads) == nil)
-		if !allProjects {
+		if !currentAll {
 			rows, err := w.Pool.Query(ctx, `SELECT project_id::text FROM olp.effective_project_members WHERE user_id = $1::uuid`, *job.CreatedByUserID)
 			if err != nil {
 				return runtimeAuthz{}, err
 			}
 			defer rows.Close()
-			currentProjects := map[string]struct{}{}
 			for rows.Next() {
 				var pid string
 				if err := rows.Scan(&pid); err != nil {
@@ -164,28 +174,47 @@ func (w *Worker) resolveRuntimeAuthz(ctx context.Context, job Job) (runtimeAuthz
 			if err := rows.Err(); err != nil {
 				return runtimeAuthz{}, err
 			}
-			var intersected []string
-			if job.AllProjects {
-				for pid := range currentProjects {
-					intersected = append(intersected, pid)
-				}
-			} else {
-				for _, pid := range job.ProjectIDs {
-					if _, ok := currentProjects[pid]; ok {
-						intersected = append(intersected, pid)
-					}
-				}
-			}
-			scope = reports.OnlyProjects(intersected...)
 		}
+	default:
+		return runtimeAuthz{}, problem.Forbidden()
 	}
 
-	if job.Filters.ProjectID != nil && !job.AllProjects {
-		if !slices.Contains(job.ProjectIDs, *job.Filters.ProjectID) {
+	if p.Authorize(authz.Usage) != nil {
+		return runtimeAuthz{}, problem.Forbidden()
+	}
+	canReadPayloads := job.CanReadPayloads && p.Authorize(authz.ReadPayloads) == nil
+
+	scope := reports.OnlyProjects(job.ProjectIDs...)
+	if job.AllProjects {
+		scope = reports.AllProjects()
+	}
+	if !currentAll {
+		var intersected []string
+		if job.AllProjects {
+			for pid := range currentProjects {
+				intersected = append(intersected, pid)
+			}
+		} else {
+			for _, pid := range job.ProjectIDs {
+				if _, ok := currentProjects[pid]; ok {
+					intersected = append(intersected, pid)
+				}
+			}
+		}
+		scope = reports.OnlyProjects(intersected...)
+	}
+
+	if job.Filters.ProjectID != nil {
+		if !currentAll {
+			if _, ok := currentProjects[*job.Filters.ProjectID]; !ok {
+				return runtimeAuthz{}, problem.Forbidden()
+			}
+		}
+		if !job.AllProjects && !slices.Contains(job.ProjectIDs, *job.Filters.ProjectID) {
 			return runtimeAuthz{}, problem.Forbidden()
 		}
 	}
-	return runtimeAuthz{scope: scope, canReadPayloads: canReadPayloads}, nil
+	return runtimeAuthz{scope: scope, canReadPayloads: canReadPayloads, actor: p.Actor()}, nil
 }
 
 func (w *Worker) executeJob(ctx context.Context, job Job) {
@@ -248,7 +277,7 @@ func (w *Worker) executeJob(ctx context.Context, job Job) {
 	defer cleanupTmp()
 
 	gz := gzip.NewWriter(tmpFile)
-	rowCount, cancelled, err := w.streamExport(ctx, job, filters, jsonlFormat, effectiveFields, rtAuthz.canReadPayloads, gz)
+	rowCount, cancelled, err := w.streamExport(ctx, job, filters, jsonlFormat, effectiveFields, rtAuthz.canReadPayloads, rtAuthz.actor, gz)
 	if err != nil {
 		_ = gz.Close()
 		fail(rowCount, err)
@@ -288,6 +317,12 @@ func (w *Worker) executeJob(ctx context.Context, job Job) {
 	expiresAt := w.now().Add(w.ttl())
 	if err := w.Store.MarkCompleted(ctx, job.ID, rowCount, effectiveFields, artifact, expiresAt); err != nil {
 		_ = w.Artifacts.Delete(context.WithoutCancel(ctx), artifact.Ref)
+		if errors.Is(err, ErrExportStateChanged) {
+			if markErr := w.Store.MarkCancelled(context.WithoutCancel(ctx), job.ID, rowCount); markErr != nil && w.Log != nil {
+				w.Log.Warn("failed to mark export job cancelled", "job_id", job.ID, "error", markErr)
+			}
+			return
+		}
 		fail(rowCount, err)
 		return
 	}
@@ -300,6 +335,7 @@ func (w *Worker) streamExport(
 	jsonlFormat reports.JSONLFormat,
 	effectiveFields []string,
 	canReadPayloads bool,
+	actor authz.Actor,
 	dst io.Writer,
 ) (int64, bool, error) {
 	maxRows := int64(job.MaxRows)
@@ -319,8 +355,6 @@ func (w *Worker) streamExport(
 			return 0, false, err
 		}
 	}
-
-	actor := jobActor(job)
 
 	for totalRows < maxRows {
 		if ctx.Err() != nil {
@@ -381,13 +415,6 @@ func (w *Worker) streamExport(
 	}
 
 	return totalRows, false, nil
-}
-
-func jobActor(job Job) authz.Actor {
-	if job.CreatedByUserID != nil && *job.CreatedByUserID != "" {
-		return authz.UserActor(*job.CreatedByUserID)
-	}
-	return authz.System
 }
 
 func (w *Worker) auditPayloadReads(ctx context.Context, actor authz.Actor, reads []reports.JSONLExportPayloadRef) error {

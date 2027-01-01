@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import { staticOptions } from '#lib/components/entityOptions.js';
@@ -46,6 +47,7 @@
   let formParentId = $state('');
   let formName = $state('');
   let formDescription = $state('');
+  let saved = $state(false);
 
   const managedProjects = $derived(projects.filter((project) => managedProjectIds.includes(project.id)));
   const projectSource = staticOptions(() =>
@@ -132,15 +134,17 @@
   );
 
   const isDirty = $derived(
-    editing
-      ? formName.trim() !== editing.name ||
+    !saved &&
+      (editing
+        ? formName.trim() !== editing.name ||
           formDescription.trim() !== (editing.description ?? '') ||
           formParentId !== (editing.parent_id ?? '')
-      : Boolean(formName.trim() || formDescription.trim() || formParentId)
+        : Boolean(formName.trim() || formDescription.trim() || formParentId))
   );
 
   function openCreate() {
     mutation.reset();
+    saved = false;
     editing = null;
     formProjectId = managedProjects[0]?.id ?? '';
     formParentId = '';
@@ -151,6 +155,7 @@
 
   function openEdit(item: PromptCollection) {
     mutation.reset();
+    saved = false;
     editing = item;
     formProjectId = item.project_id;
     formParentId = item.parent_id ?? '';
@@ -178,19 +183,23 @@
       parent_id: formParentId || null,
       description: formDescription.trim()
     };
-    await mutation.submit(
+    const ok = await mutation.submit(
       { target, input },
       (submission, requestId) =>
         submission.target
           ? updatePromptCollection(submission.target, submission.input, requestId)
           : createPromptCollection(submission.input, requestId),
-      async () => {
+      () => {
+        saved = true;
         notify(target ? 'Collection updated.' : 'Collection created.');
-        close();
-        await onChanged();
       },
       { key: target ? `update:${target.id}` : 'create' }
     );
+    if (ok) {
+      await tick();
+      close();
+      await onChanged();
+    }
   }
 
   async function removeCollection(item: PromptCollection) {

@@ -8,6 +8,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import { formatDate, formatInteger } from '#lib/format.js';
   import type { RequestFilters } from '#lib/domain/requests/api.js';
+  import { parseAttributionParam } from '../attributionFilter.js';
   import {
     cancelRequestExport,
     createRequestExport,
@@ -193,12 +194,51 @@
     customSelection = { ...customSelection, [selectedFormat]: [] };
   }
 
+  const EXPORT_FILTER_KEYS = new Set([
+    'route',
+    'provider_id',
+    'model',
+    'api_key_id',
+    'operation',
+    'status_code',
+    'status_class',
+    'cache_result',
+    'trace_id',
+    'request_id',
+    'error_class',
+    'attribution_key',
+    'attribution_value',
+    'attribution_match',
+    'session_id',
+    'started_after',
+    'started_before',
+    'has_feedback',
+    'feedback_min',
+    'feedback_max',
+    'search',
+    'has_payload',
+    'guardrail_id',
+    'guardrail_outcome',
+    'project_id'
+  ]);
+
   function buildExportFilters(): CreateRequestExportRequest['filters'] {
     const out: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(filters)) {
+      if (key === 'attribution' || !EXPORT_FILTER_KEYS.has(key)) continue;
       if (value !== undefined && value !== null && value !== '') {
         out[key] = value;
       }
+    }
+    const attributions = (filters.attribution ?? [])
+      .map((raw) => raw.trim())
+      .filter(Boolean)
+      .map((raw) => {
+        const parsed = parseAttributionParam(raw);
+        return parsed.value ? { key: parsed.key, value: parsed.value } : { key: parsed.key };
+      });
+    if (attributions.length > 0) {
+      out.attributions = attributions;
     }
     return out as CreateRequestExportRequest['filters'];
   }

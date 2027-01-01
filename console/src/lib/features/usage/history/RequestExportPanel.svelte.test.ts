@@ -3,6 +3,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountState } from '#test/mount.js';
+import { type CreateRequestExportRequest } from './api.js';
 import RequestExportPanel from './RequestExportPanel.svelte';
 
 const baseRestrictions = {
@@ -32,13 +33,13 @@ describe('RequestExportPanel', () => {
       updated_at: '2026-04-01T12:00:00Z'
     };
 
-    let receivedBody: Record<string, unknown> | null = null;
+    const receivedBodies: CreateRequestExportRequest[] = [];
     serve(
       routes({
         'GET /api/v1/request-exports/field-restrictions': () => baseRestrictions,
         'GET /api/v1/request-exports': () => ({ items: [] }),
         'POST /api/v1/request-exports': async (request) => {
-          receivedBody = (await request.json()) as Record<string, unknown>;
+          receivedBodies.push((await request.json()) as CreateRequestExportRequest);
           return createdJob;
         }
       }),
@@ -48,7 +49,14 @@ describe('RequestExportPanel', () => {
     const { target, value: component } = mountState(({ target }) =>
       mount(RequestExportPanel, {
         target,
-        props: { filters: { route: '/v1/chat/completions' } },
+        props: {
+          filters: {
+            route: '/v1/chat/completions',
+            status_code: 429,
+            attribution: ['team=payments=ops', 'env'],
+            attribution_match: 'any'
+          }
+        },
         context: getAllContexts()
       })
     );
@@ -77,15 +85,19 @@ describe('RequestExportPanel', () => {
     clickButton(target, 'Start async export');
 
     await eventually(() => {
-      expect(receivedBody).not.toBeNull();
+      expect(receivedBodies).toHaveLength(1);
       expect(target.textContent).toContain('queued');
     });
 
-    expect(receivedBody).toMatchObject({
-      format: 'csv',
-      fields: ['request_id', 'status_code'],
-      filters: { route: '/v1/chat/completions' }
+    const [receivedBody] = receivedBodies;
+    expect(receivedBody).toMatchObject({ format: 'csv', fields: ['request_id', 'status_code'] });
+    expect(receivedBody?.filters).toMatchObject({
+      route: '/v1/chat/completions',
+      status_code: 429,
+      attributions: [{ key: 'team', value: 'payments=ops' }, { key: 'env' }],
+      attribution_match: 'any'
     });
+    expect(receivedBody?.filters).not.toHaveProperty('attribution');
   });
 
   it('polls running export jobs, supports cancelling active jobs, and exposes download when completed', async () => {

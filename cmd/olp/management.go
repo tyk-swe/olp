@@ -372,7 +372,7 @@ func (m Management) registerAccounting(mux *http.ServeMux) {
 	(&reportsadmin.API{
 		Access:     m.Access,
 		ExportJobs: reportsexports.NewStore(m.Access.Pool),
-		Artifacts:  &reportsexports.SpoolStore{Spool: m.media.spool},
+		Artifacts:  reportsexports.NewPostgresStore(m.Access.Pool),
 	}).Register(mux)
 	(&pricebookadmin.API{Access: m.Access, Normalizer: pricebook.NewNormalizer(vendors.Kind), Egress: m.core.policy, Catalog: m.documents.catalog, CatalogKeys: m.documents.catalogKeys}).Register(mux)
 	(&completenessadmin.API{Access: m.Access}).Register(mux)
