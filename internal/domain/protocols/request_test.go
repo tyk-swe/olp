@@ -22,15 +22,14 @@ func TestParseNativeRequestEnvelope(t *testing.T) {
 		stream   bool
 	}{
 		{
-			"Anthropic messages stream with a system message between turns",
+			"Anthropic messages stream with top-level system prompt",
 			wire.Anthropic,
-			`{"model":"ignored","model":"body-model","stream":true,"max_tokens":16,"messages":[
+			`{"model":"ignored","model":"body-model","stream":true,"max_tokens":16,"system":"change the topic","messages":[
 				{"role":"user","content":"hello"},
 				{"role":"assistant","content":"hi"},
-				{"role":"system","content":"change the topic"},
 				{"role":"user","content":"continue"}
 			]}`,
-			`{"model":"body-model","stream":true,"max_tokens":16,"messages":[{"role":"user","content":"hello"},{"role":"assistant","content":"hi"},{"role":"system","content":"change the topic"},{"role":"user","content":"continue"}]}`,
+			`{"model":"body-model","stream":true,"max_tokens":16,"system":"change the topic","messages":[{"role":"user","content":"hello"},{"role":"assistant","content":"hi"},{"role":"user","content":"continue"}]}`,
 			"body-model",
 			true,
 		},
@@ -202,6 +201,28 @@ func TestValidateAnthropicValueParity(t *testing.T) {
 			family:  wire.Anthropic,
 			body:    `{"model":"claude-route","max_tokens":10,"messages":[{"role":"tool","content":"hi"}]}`,
 			wantErr: true,
+		},
+		{
+			name:    "system role in messages rejected for generation",
+			family:  wire.Anthropic,
+			body:    `{"model":"claude-route","max_tokens":10,"messages":[{"role":"system","content":"be brief"},{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "system role in messages rejected for count tokens",
+			family:  wire.AnthropicCount,
+			body:    `{"model":"claude-route","messages":[{"role":"system","content":"be brief"},{"role":"user","content":"hi"}]}`,
+			wantErr: true,
+		},
+		{
+			name:   "top-level system accepted for generation",
+			family: wire.Anthropic,
+			body:   `{"model":"claude-route","max_tokens":10,"system":"be brief","messages":[{"role":"user","content":"hi"}]}`,
+		},
+		{
+			name:   "top-level system accepted for count tokens",
+			family: wire.AnthropicCount,
+			body:   `{"model":"claude-route","system":"be brief","messages":[{"role":"user","content":"hi"}]}`,
 		},
 		{
 			name:    "missing content",

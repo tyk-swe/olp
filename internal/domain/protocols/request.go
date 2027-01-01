@@ -153,8 +153,8 @@ func validateAnthropicValue(family wire.Format, root oif.Value, expectedModel st
 		if msg.Kind() != oif.Object {
 			return "", false, requestError("", "expected a JSON object")
 		}
-		if role := chars(member(msg, "role")); role != "user" && role != "assistant" && role != "system" {
-			return "", false, requestError("messages.role", "Anthropic messages require user, assistant or system roles")
+		if role := chars(member(msg, "role")); role != "user" && role != "assistant" {
+			return "", false, requestError("messages.role", "Anthropic messages require user or assistant roles")
 		}
 		if !wire.Present(member(msg, "content")) {
 			return "", false, requestError("messages.content", "message content is required")

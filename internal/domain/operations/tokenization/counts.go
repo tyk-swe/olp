@@ -145,7 +145,7 @@ func messages(value oif.Value, path string, bedrock bool) error {
 	for _, message := range value.Elements() {
 		role := operations.String(operations.Member(message, "role"))
 		content := operations.Member(message, "content")
-		validRole := role == "user" || role == "assistant" || (!bedrock && role == "system")
+		validRole := role == "user" || role == "assistant"
 		validContent := content.Kind() == oif.Array || (!bedrock && content.Kind() == oif.String)
 		if message.Kind() != oif.Object || !validRole || !validContent {
 			return operations.Invalid(path, "Messages require a native role and content representation.")
