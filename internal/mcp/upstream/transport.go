@@ -457,7 +457,10 @@ func exchange[P, R any](ctx context.Context, c *transport, id int, method string
 
 func matchingReply(raw []byte, id int) (messages.Message, bool) {
 	reply, code := messages.Parse(raw, oif.Limits{MaxBytes: 1 << 20, MaxDepth: 64, MaxNodes: 1 << 16})
-	if code != 0 || reply.Kind != messages.Response || string(reply.ID) != strconv.Itoa(id) {
+	if code != 0 || reply.Kind != messages.Response {
+		return messages.Message{}, false
+	}
+	if string(reply.ID) != strconv.Itoa(id) && !(len(reply.Error) != 0 && bytes.Equal(bytes.TrimSpace(reply.ID), []byte("null"))) {
 		return messages.Message{}, false
 	}
 	return reply, true

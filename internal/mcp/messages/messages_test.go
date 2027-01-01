@@ -24,6 +24,7 @@ func TestMessageFrames(t *testing.T) {
 		{`{"jsonrpc":"2.0","method":"notify","params":[1,2]}`, Notification, "", "notify", `[1,2]`, "", ""},
 		{`{"jsonrpc":"2.0","id":"a","result":null}`, Response, `"a"`, "", "", "null", ""},
 		{`{"jsonrpc":"2.0","id":-1,"error":{"code":-1}}`, Response, "-1", "", "", "", `{"code":-1}`},
+		{`{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"invalid"}}`, Response, "null", "", "", "", `{"code":-32600,"message":"invalid"}`},
 	} {
 		m, code := Parse([]byte(tc.raw), oif.Limits{})
 		if code != 0 || m.Kind != tc.kind || string(m.ID) != tc.id || m.Method != tc.method ||
@@ -36,11 +37,20 @@ func TestMessageFrames(t *testing.T) {
 		"[]",
 		`{"method":"x"}`,
 		`{"jsonrpc":"2.0","id":null,"method":"x"}`,
+		`{"jsonrpc":"2.0","id":null,"result":{}}`,
+		`{"jsonrpc":"2.0","id":null,"result":null}`,
 		`{"jsonrpc":"2.0","method":""}`,
 		`{"jsonrpc":"2.0","id":true,"result":1}`,
 		`{"jsonrpc":"2.0","result":1}`,
 		`{"jsonrpc":"2.0","id":2}`,
 		`{"jsonrpc":"2.0","id":1,"result":{},"error":{"code":-32000,"message":"bad"}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"ping","result":{}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"ping","error":{"code":-32600,"message":"bad"}}`,
+		`{"jsonrpc":"2.0","method":"notify","result":{}}`,
+		`{"jsonrpc":"2.0","method":"notify","error":{"code":-32600,"message":"bad"}}`,
+		`{"jsonrpc":"2.0","id":1,"params":{},"result":{}}`,
+		`{"jsonrpc":"2.0","id":1,"params":{},"error":{"code":-32600,"message":"bad"}}`,
+		`{"jsonrpc":"2.0","id":null,"params":{},"error":{"code":-32600,"message":"bad"}}`,
 		`{"jsonrpc":"2.0","id":1,"method":"ping","params":null}`,
 		`{"jsonrpc":"2.0","id":1,"method":"ping","params":true}`,
 		`{"jsonrpc":"2.0","id":1,"method":"ping","params":false}`,

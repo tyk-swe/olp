@@ -478,6 +478,8 @@ func TestStreamableRPCErrorPropagationAndInitializeFallback(t *testing.T) {
 			name        string
 			status      int
 			contentType string
+			nullID      bool
+			sse         bool
 			code        int
 			message     string
 			data        string
@@ -491,12 +493,30 @@ func TestStreamableRPCErrorPropagationAndInitializeFallback(t *testing.T) {
 				data:        `{"field":"query"}`,
 			},
 			{
+				name:        "http_200_null_id",
+				status:      http.StatusOK,
+				contentType: "application/json",
+				nullID:      true,
+				code:        -32600,
+				message:     "invalid request",
+				data:        `{"reason":"bad_id"}`,
+			},
+			{
 				name:        "http_400",
 				status:      http.StatusBadRequest,
 				contentType: "application/json",
 				code:        -32602,
 				message:     "invalid arguments",
 				data:        `{"field":"query"}`,
+			},
+			{
+				name:        "http_400_null_id",
+				status:      http.StatusBadRequest,
+				contentType: "application/json",
+				nullID:      true,
+				code:        -32600,
+				message:     "invalid request",
+				data:        `{"reason":"bad_id"}`,
 			},
 			{
 				name:        "http_404",
@@ -520,6 +540,16 @@ func TestStreamableRPCErrorPropagationAndInitializeFallback(t *testing.T) {
 				code:        -32603,
 				message:     "internal error",
 			},
+			{
+				name:        "sse_null_id",
+				status:      http.StatusOK,
+				contentType: "text/event-stream",
+				nullID:      true,
+				sse:         true,
+				code:        -32600,
+				message:     "invalid request",
+				data:        `{"reason":"bad_id"}`,
+			},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -535,10 +565,20 @@ func TestStreamableRPCErrorPropagationAndInitializeFallback(t *testing.T) {
 					case "tools/call":
 						w.Header().Set("Content-Type", tc.contentType)
 						w.WriteHeader(tc.status)
+						replyID := request.ID
+						if tc.nullID {
+							replyID = json.RawMessage("null")
+						}
+						var payload string
 						if tc.data != "" {
-							_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":%d,"message":%q,"data":%s}}`, request.ID, tc.code, tc.message, tc.data)
+							payload = fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"error":{"code":%d,"message":%q,"data":%s}}`, replyID, tc.code, tc.message, tc.data)
 						} else {
-							_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":%d,"message":%q}}`, request.ID, tc.code, tc.message)
+							payload = fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"error":{"code":%d,"message":%q}}`, replyID, tc.code, tc.message)
+						}
+						if tc.sse {
+							_, _ = fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n\ndata: %s\n\n", payload)
+						} else {
+							_, _ = io.WriteString(w, payload)
 						}
 					}
 				}))
@@ -584,6 +624,30 @@ func TestStreamableRPCErrorPropagationAndInitializeFallback(t *testing.T) {
 				contentType: "application/json",
 				body: func(id json.RawMessage) string {
 					return fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"unexpected"}]}}`, id)
+				},
+			},
+			{
+				name:        "null_id_result_on_http_200",
+				status:      http.StatusOK,
+				contentType: "application/json",
+				body: func(json.RawMessage) string {
+					return `{"jsonrpc":"2.0","id":null,"result":{"content":[{"type":"text","text":"unexpected"}]}}`
+				},
+			},
+			{
+				name:        "null_id_result_on_non_200",
+				status:      http.StatusBadRequest,
+				contentType: "application/json",
+				body: func(json.RawMessage) string {
+					return `{"jsonrpc":"2.0","id":null,"result":{"content":[{"type":"text","text":"unexpected"}]}}`
+				},
+			},
+			{
+				name:        "null_id_malformed_error_object",
+				status:      http.StatusBadRequest,
+				contentType: "application/json",
+				body: func(json.RawMessage) string {
+					return `{"jsonrpc":"2.0","id":null,"error":{"code":"bad","message":"not an int"}}`
 				},
 			},
 			{

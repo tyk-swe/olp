@@ -244,6 +244,11 @@ func TestStreamableParseAndInvalidRequestErrorCodes(t *testing.T) {
 		{name: "wrong jsonrpc version", body: `{"jsonrpc":"1.0","id":1,"method":"ping"}`, wantCode: rpcInvalidRequest, wantData: "invalid_request"},
 		{name: "batch array", body: `[{"jsonrpc":"2.0","id":1,"method":"ping"}]`, wantCode: rpcInvalidRequest, wantData: "invalid_request"},
 		{name: "empty body", body: ``, wantCode: rpcInvalidRequest, wantData: "invalid_request"},
+		{name: "hybrid request with result", body: `{"jsonrpc":"2.0","id":1,"method":"ping","result":{}}`, wantCode: rpcInvalidRequest, wantData: "invalid_request"},
+		{name: "hybrid request with error", body: `{"jsonrpc":"2.0","id":1,"method":"ping","error":{"code":-32600,"message":"bad"}}`, wantCode: rpcInvalidRequest, wantData: "invalid_request"},
+		{name: "hybrid notification with result", body: `{"jsonrpc":"2.0","method":"notifications/initialized","result":{}}`, wantCode: rpcInvalidRequest, wantData: "invalid_request"},
+		{name: "hybrid notification with error", body: `{"jsonrpc":"2.0","method":"notifications/initialized","error":{"code":-32600,"message":"bad"}}`, wantCode: rpcInvalidRequest, wantData: "invalid_request"},
+		{name: "response with params", body: `{"jsonrpc":"2.0","id":1,"params":{},"result":{}}`, wantCode: rpcInvalidRequest, wantData: "invalid_request"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(tc.body))
