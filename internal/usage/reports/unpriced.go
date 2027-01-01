@@ -39,7 +39,7 @@ func ReadUnpricedBreakdown(ctx context.Context, q database.Queryer, f Filters, l
 	b.pushBind(" AND bucket >= ", ceilHour(f.Start))
 	b.pushBind(" AND bucket + interval '1 hour' <= ", f.End)
 	f.dimensions(b)
-	b.push(`) SELECT provider_id, upstream_model AS model, operation, cause,
+	b.push(`) SELECT COALESCE(provider_id, '00000000-0000-0000-0000-000000000000'::uuid) AS provider_id, upstream_model AS model, operation, cause,
 		   sum(attempts)::bigint AS attempt_count, max(request_id)::uuid AS sample_request_id
 	FROM combined GROUP BY provider_id, upstream_model, operation, cause
 	ORDER BY attempt_count DESC, provider_id, upstream_model, operation, cause`)

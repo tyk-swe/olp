@@ -160,7 +160,7 @@ func (a Authority) AllowsResource(scope, id, project string, now time.Time) bool
 		return slices.Contains(a.Policy.AllowedToolsets, id)
 	case "agents":
 		return slices.Contains(a.Policy.AllowedAgents, id)
-	case "traces_write":
+	case "traces_write", "logs_write":
 		return id == ""
 	default:
 		return false

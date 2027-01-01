@@ -80,7 +80,7 @@ func (w wireEvent) decode() (*Event, error) {
 	}
 	event.Attempts = make([]Attempt, 0, len(*w.Attempts))
 	for index, wired := range *w.Attempts {
-		attempt, err := wired.decode()
+		attempt, err := wired.decode(event.Origin == OriginExternalLog)
 		if err != nil {
 			return nil, fmt.Errorf("attempt %d: %w", index, err)
 		}
@@ -89,7 +89,7 @@ func (w wireEvent) decode() (*Event, error) {
 	return event, nil
 }
 
-func (w wireAttempt) decode() (*Attempt, error) {
+func (w wireAttempt) decode(allowUnconfiguredProvider bool) (*Attempt, error) {
 	attempt := &Attempt{GuardrailDecisions: w.GuardrailDecisions, Execution: w.Execution, ProviderRequestID: w.ProviderRequestID}
 	if err := attempt.Execution.Validate(); err != nil {
 		return nil, err
@@ -99,7 +99,7 @@ func (w wireAttempt) decode() (*Attempt, error) {
 	}
 	var err error
 	if w.Routing != nil {
-		if attempt.Routing, err = w.Routing.decode(); err != nil {
+		if attempt.Routing, err = w.Routing.decode(allowUnconfiguredProvider); err != nil {
 			return nil, err
 		}
 	}
@@ -111,7 +111,13 @@ func (w wireAttempt) decode() (*Attempt, error) {
 		return nil, err
 	}
 	attempt.Ordinal = int(ordinal)
-	if attempt.ProviderID, err = requiredUUID("provider_id", w.ProviderID); err != nil {
+	if allowUnconfiguredProvider {
+		if w.ProviderID != nil && *w.ProviderID != "" {
+			if attempt.ProviderID, err = requiredUUID("provider_id", w.ProviderID); err != nil {
+				return nil, err
+			}
+		}
+	} else if attempt.ProviderID, err = requiredUUID("provider_id", w.ProviderID); err != nil {
 		return nil, err
 	}
 	if attempt.UpstreamModel, err = requiredField("upstream_model", w.UpstreamModel); err != nil {
@@ -189,7 +195,7 @@ func (r *Routing) validateCredentialSource() error {
 	return nil
 }
 
-func (w wireRouting) decode() (*Routing, error) {
+func (w wireRouting) decode(allowOptionalProviderRevision bool) (*Routing, error) {
 	routing := &Routing{Policy: w.Policy, Mode: w.Mode, Interaction: w.Interaction, Prompt: w.Prompt}
 	if err := routing.Prompt.validate(); err != nil {
 		return nil, err
@@ -220,7 +226,13 @@ func (w wireRouting) decode() (*Routing, error) {
 	if routing.CredentialVersionID, err = optionalUUID("routing.credential_version_id", w.CredentialVersionID); err != nil {
 		return nil, err
 	}
-	if routing.ProviderRevisionID, err = requiredUUID("routing.provider_revision_id", w.ProviderRevisionID); err != nil {
+	if allowOptionalProviderRevision {
+		if w.ProviderRevisionID != nil && *w.ProviderRevisionID != "" {
+			if routing.ProviderRevisionID, err = requiredUUID("routing.provider_revision_id", w.ProviderRevisionID); err != nil {
+				return nil, err
+			}
+		}
+	} else if routing.ProviderRevisionID, err = requiredUUID("routing.provider_revision_id", w.ProviderRevisionID); err != nil {
 		return nil, err
 	}
 	if routing.PricingRevisionID, err = optionalUUID("routing.pricing_revision_id", w.PricingRevisionID); err != nil {

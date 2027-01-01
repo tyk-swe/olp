@@ -11,7 +11,12 @@ import (
 
 func init() {
 	kernel.RegisterGateway = func(k kernel.Assembly, stores kernel.SurfaceStores, mux *http.ServeMux) {
-		gateway.Register(k, mux, gateway.SurfaceStores(stores), nil, nil)
+		gateway.Register(k, mux, gateway.SurfaceStores{
+			ResourceStores: stores.ResourceStores,
+			Lifecycle:      stores.Lifecycle,
+			Gemini:         stores.Gemini,
+			Staging:        stores.Staging,
+		}, nil, nil)
 	}
 	kernel.RegisterBedrock = func(k kernel.Assembly, mux *http.ServeMux, store *resources.Store) {
 		bedrock.Register(bedrock.Dependencies{

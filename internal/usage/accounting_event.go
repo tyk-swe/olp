@@ -59,7 +59,11 @@ func accountingRequest(event *Event) *Event {
 		return &request
 	}
 	final := event.Attempts[len(event.Attempts)-1]
-	request.ProviderID = &final.ProviderID
+	if final.ProviderID != "" {
+		request.ProviderID = &final.ProviderID
+	} else {
+		request.ProviderID = nil
+	}
 	request.UpstreamModel = &final.UpstreamModel
 	request.Committed = final.Committed
 	return &request

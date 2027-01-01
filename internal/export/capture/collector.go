@@ -143,6 +143,13 @@ func (c *Collector) CaptureStreamFrame(family wire.Format, frame []byte) {
 	}
 }
 
+func (c *Collector) CaptureExternalOutput(text string) {
+	if !c.includes(Output) || !beforeExpiry(c.expiresAt, time.Now()) || text == "" {
+		return
+	}
+	c.captureOutput(text)
+}
+
 func (c *Collector) captureOutput(text string) {
 	if !c.includes(Output) {
 		return

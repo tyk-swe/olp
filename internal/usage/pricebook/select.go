@@ -231,6 +231,9 @@ func PriceAttempt(ctx context.Context, tx pgx.Tx, event *usage.Event, attempt us
 		}
 		return AttemptPricing{Complete: true, EstimatedCost: &zero, Charge: &zero, ListCost: &zero, ContractedCost: &zero, Currency: currencyPtr, Components: []string{"response_cache"}}, nil
 	}
+	if attempt.Attempt.ProviderID == "" {
+		return AttemptPricing{Complete: false}, nil
+	}
 	pin, err := attemptRouting(attempt.Attempt)
 	if err != nil {
 		return AttemptPricing{}, err

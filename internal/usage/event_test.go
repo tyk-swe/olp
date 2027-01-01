@@ -443,3 +443,100 @@ func TestAccountingEventPreservesUsageEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalLogEventRoundTripAndValidation(t *testing.T) {
+	completedAt := time.Now().UTC().Truncate(time.Millisecond)
+	status := 200
+	inTokens := int64(42)
+	outTokens := int64(17)
+	model := "gpt-4o-mini"
+	mode := "unary"
+
+	for _, tc := range []struct {
+		name       string
+		providerID string
+		revisionID string
+	}{
+		{name: "unconfigured provider", providerID: "", revisionID: ""},
+		{name: "matched provider", providerID: uuid.NewString(), revisionID: uuid.NewString()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var reqProvider *string
+			if tc.providerID != "" {
+				p := tc.providerID
+				reqProvider = &p
+			}
+			ev := &Event{
+				Version:             WireVersion,
+				EventID:             uuid.NewString(),
+				RequestID:           uuid.NewString(),
+				RuntimeGenerationID: uuid.NewString(),
+				APIKeyID:            uuid.NewString(),
+				Origin:              OriginExternalLog,
+				ProviderID:          reqProvider,
+				RouteSlug:           "external/openai",
+				UpstreamModel:       &model,
+				Operation:           "generation",
+				Surface:             "openai",
+				RequestStartedAt:    completedAt.Add(-120 * time.Millisecond),
+				RequestCompletedAt:  completedAt,
+				ObservedAt:          completedAt,
+				StatusCode:          &status,
+				Committed:           true,
+				LatencyMS:           120,
+				UsageQuantities:     UsageQuantities{InputTokens: &inTokens, OutputTokens: &outTokens},
+				UsageComplete:       true,
+				Unpriced:            tc.providerID == "",
+				Attempts: []Attempt{
+					{
+						ID:            uuid.NewString(),
+						Ordinal:       1,
+						ProviderID:    tc.providerID,
+						UpstreamModel: model,
+						StartedAt:     completedAt.Add(-120 * time.Millisecond),
+						CompletedAt:   completedAt,
+						StatusCode:    &status,
+						Committed:     true,
+						LatencyMS:     120,
+						Usage: &AttemptUsage{
+							Evidence:        EvidenceFrom(true, true, false),
+							UsageQuantities: UsageQuantities{InputTokens: &inTokens, OutputTokens: &outTokens},
+						},
+						Routing: &Routing{
+							Mode:               &mode,
+							ProviderRevisionID: tc.revisionID,
+							CredentialSource:   "caller",
+							BudgetExempt:       true,
+						},
+					},
+				},
+			}
+			encoded, err := Encode(ev)
+			if err != nil {
+				t.Fatalf("Encode: %v", err)
+			}
+			decoded, err := Decode(encoded)
+			if err != nil {
+				t.Fatalf("Decode: %v", err)
+			}
+			if _, err := Validate(decoded); err != nil {
+				t.Fatalf("Validate: %v", err)
+			}
+			if _, err := NewAccountingEvent(ev); err != nil {
+				t.Fatalf("NewAccountingEvent: %v", err)
+			}
+			if decoded.Origin != OriginExternalLog {
+				t.Fatalf("Origin = %q, want %q", decoded.Origin, OriginExternalLog)
+			}
+			if tc.providerID == "" && (decoded.ProviderID != nil || decoded.Attempts[0].ProviderID != "") {
+				t.Fatalf("expected empty provider_id, got req=%v attempt=%q", decoded.ProviderID, decoded.Attempts[0].ProviderID)
+			}
+			if tc.providerID != "" && (decoded.ProviderID == nil || *decoded.ProviderID != tc.providerID || decoded.Attempts[0].ProviderID != tc.providerID) {
+				t.Fatalf("provider_id mismatch: req=%v attempt=%q", decoded.ProviderID, decoded.Attempts[0].ProviderID)
+			}
+			if !decoded.Attempts[0].Routing.BudgetExempt {
+				t.Fatal("expected BudgetExempt=true")
+			}
+		})
+	}
+}

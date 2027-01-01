@@ -42,6 +42,7 @@
     tools: 'Toolset access',
     agents: 'Agent access',
     traces_write: 'Trace ingestion',
+    logs_write: 'Log ingestion',
     delegate: 'Delegation consent'
   };
   const endUserSourceLabels: Record<EndUserSource, string> = {

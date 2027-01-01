@@ -873,6 +873,7 @@ const (
 	ConfigurationWorkloadMappingScopesDelegate    ConfigurationWorkloadMappingScopes = "delegate"
 	ConfigurationWorkloadMappingScopesGuardrails  ConfigurationWorkloadMappingScopes = "guardrails"
 	ConfigurationWorkloadMappingScopesInference   ConfigurationWorkloadMappingScopes = "inference"
+	ConfigurationWorkloadMappingScopesLogsWrite   ConfigurationWorkloadMappingScopes = "logs_write"
 	ConfigurationWorkloadMappingScopesModelsRead  ConfigurationWorkloadMappingScopes = "models_read"
 	ConfigurationWorkloadMappingScopesTools       ConfigurationWorkloadMappingScopes = "tools"
 	ConfigurationWorkloadMappingScopesTracesWrite ConfigurationWorkloadMappingScopes = "traces_write"
@@ -888,6 +889,8 @@ func (e ConfigurationWorkloadMappingScopes) Valid() bool {
 	case ConfigurationWorkloadMappingScopesGuardrails:
 		return true
 	case ConfigurationWorkloadMappingScopesInference:
+		return true
+	case ConfigurationWorkloadMappingScopesLogsWrite:
 		return true
 	case ConfigurationWorkloadMappingScopesModelsRead:
 		return true

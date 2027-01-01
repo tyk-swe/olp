@@ -160,5 +160,5 @@ func unique(values []string, min, max, width int) bool {
 }
 
 func ConsumerScopes() []string {
-	return []string{"inference", "models_read", "guardrails", "tools", "agents", "traces_write", "delegate"}
+	return []string{"inference", "models_read", "guardrails", "tools", "agents", "traces_write", "logs_write", "delegate"}
 }
