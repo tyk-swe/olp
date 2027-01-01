@@ -355,6 +355,8 @@ Managed export, notification, and pending FOCUS dataset metrics report shared da
 | `olp_admission_queue_wait_seconds` | Summary | `class` | Time admitted requests spent waiting in the admission queue by priority class |
 | `olp_admission_queue_rejections_total` | Counter | `class` | Queued inference requests refused because their queue timeout, route deadline, or caller context expired |
 | `olp_shadow_requests_total` | Counter | `outcome` | Mirrored shadow attempts `mirrored` or `dropped` because the shadow pool was full |
+| `olp_code_beta_refusals_total` | Counter | `profile`, `beta` | Newly refused `Anthropic-Beta` header tokens recorded by the code-mode beta guard (`beta` is the managed beta token name or `other` for unknown passthrough tokens) |
+| `olp_code_beta_suppressed_active` | Gauge | None | Active non-expired suppressed `Anthropic-Beta` token entries in the process-local code-mode beta guard cache |
 | `olp_db_lock_wait_seconds` | Histogram | `kind`, `outcome` | Time to acquire an advisory lock set or a planned row lock, including failed waits |
 | `olp_management_transaction_duration_seconds` | Histogram | `command`, `outcome` | Transaction time through commit or rollback, including preflights |
 | `olp_db_sessions` | Gauge | `kind`, `purpose` | Dedicated runtime listeners and detached maintenance, reconciliation, refresh and discard sessions outside the pool |

@@ -203,7 +203,7 @@ func (a *codeAttempt) observe(ctx context.Context, o codemode.Observation) {
 		a.forwarder.recordCodeReference(ctx, a.permit.Attempt.ID, o.ResponseID)
 	}
 	if a.end.status == http.StatusBadRequest && len(o.RejectionBody) > 0 && a.usesAnthropicBetas() && a.forwarder != nil && a.forwarder.cloak != nil {
-		a.forwarder.cloak.RecordBetaRefusal(a.upstreamKey(), a.end.status, o.RejectionBody)
+		a.forwarder.recordBetaRefusal(a, a.end.status, o.RejectionBody)
 	}
 	classification, classified := a.observeCooldownClass(ctx, o)
 	switch {

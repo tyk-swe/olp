@@ -78,9 +78,19 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	client := &http.Client{Timeout: 30 * time.Second}
-	return runWithFetcher(ctx, args, getenv, func(ctx context.Context, l listing, key string) ([]string, error) {
-		return l.models(ctx, client, key)
-	}, stdout, stderr)
+	return runWithProbes(
+		ctx,
+		args,
+		getenv,
+		func(ctx context.Context, l listing, key string) ([]string, error) {
+			return l.models(ctx, client, key)
+		},
+		func(ctx context.Context, getenv func(string) string) *codeModeReport {
+			return probeCodeMode(ctx, client, defaultCodeModeConfig(), getenv)
+		},
+		stdout,
+		stderr,
+	)
 }
 
 func runWithFetcher(
@@ -90,9 +100,21 @@ func runWithFetcher(
 	fetch func(context.Context, listing, string) ([]string, error),
 	stdout, stderr io.Writer,
 ) error {
+	return runWithProbes(ctx, args, getenv, fetch, nil, stdout, stderr)
+}
+
+func runWithProbes(
+	ctx context.Context,
+	args []string,
+	getenv func(string) string,
+	fetch func(context.Context, listing, string) ([]string, error),
+	runCodeMode func(context.Context, func(string) string) *codeModeReport,
+	stdout, stderr io.Writer,
+) error {
 	flags := flag.NewFlagSet("catalogdrift", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	allowNoKeys := flags.Bool("allow-no-keys", false, "allow running with no vendor API keys configured (offline retirement and staleness report only)")
+	skipCodeMode := flags.Bool("skip-code-mode", false, "skip read-only code-mode OAuth, coding-plan, and Anthropic beta probes")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -135,7 +157,11 @@ func runWithFetcher(
 		listed[item.listing.vendor] = models
 	}
 	now := time.Now()
-	_, err = fmt.Fprint(stdout, compareCatalog(signed.Catalog, listed, now).Markdown(signed.Catalog, now))
+	report := compareCatalog(signed.Catalog, listed, now)
+	if !*skipCodeMode && runCodeMode != nil {
+		report.CodeMode = runCodeMode(ctx, getenv)
+	}
+	_, err = fmt.Fprint(stdout, report.Markdown(signed.Catalog, now))
 	return err
 }
 

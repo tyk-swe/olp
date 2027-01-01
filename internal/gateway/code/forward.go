@@ -320,7 +320,7 @@ func (f *Forwarder) inspectUpstreamStatus(ctx context.Context, attempt *codeAtte
 		}
 	}
 	if resp.StatusCode == http.StatusBadRequest && attempt.usesAnthropicBetas() && f.cloak != nil {
-		f.cloak.RecordBetaRefusal(attempt.upstreamKey(), resp.StatusCode, inspected)
+		f.recordBetaRefusal(attempt, resp.StatusCode, inspected)
 	}
 	adapter, ok := codeadapter.ForConnection(attempt.config.Kind, attempt.config.AuthMode, attempt.config.ProfileID)
 	if !ok {

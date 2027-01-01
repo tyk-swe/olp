@@ -3,6 +3,8 @@ package gateway
 import (
 	"net/http"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/tyk-swe/olp/internal/gateway/code"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/models"
@@ -109,11 +111,11 @@ func Register(k kernel.Assembly, mux *http.ServeMux, stores SurfaceStores, media
 	}, mux, stores.Resources)
 }
 
-func RegisterCode(entry *kernel.Admission, runtime *kernel.Services, mux *http.ServeMux, services *code.Services) {
+func RegisterCode(entry *kernel.Admission, runtime *kernel.Services, mux *http.ServeMux, services *code.Services) prometheus.Collector {
 	if services == nil || services.Ledger == nil || services.Authorizer == nil {
-		return
+		return nil
 	}
-	code.New(code.Dependencies{
+	forwarder := code.New(code.Dependencies{
 		Digester:      runtime.Digester,
 		Business:      runtime.Business,
 		Services:      *services,
@@ -127,5 +129,7 @@ func RegisterCode(entry *kernel.Admission, runtime *kernel.Services, mux *http.S
 		Now:           entry.Now,
 		MaxBodyBytes:  entry.Config.MaxBodyBytes,
 		HeaderTimeout: kernel.UpstreamHeaderTimeout,
-	}).Register(mux)
+	})
+	forwarder.Register(mux)
+	return forwarder.Metrics()
 }

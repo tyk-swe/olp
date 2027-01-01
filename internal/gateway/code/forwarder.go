@@ -68,6 +68,7 @@ type Forwarder struct {
 	egress          *egress.Policy
 	pool            *egress.ScopedTransportPool
 	cloak           *codecloak.Engine
+	betaMetrics     *betaGuardMetrics
 	pacer           *codexPacer
 	refresh         refreshCoordinator
 	auth            *transport.Auth
@@ -118,7 +119,7 @@ func New(deps Dependencies) *Forwarder {
 			Log: deps.Log, Now: now, MaxBodyBytes: deps.MaxBodyBytes, HeaderTimeout: deps.HeaderTimeout,
 		}),
 		runtime: deps.Runtime, sink: deps.Sink, admission: deps.Admission, gate: deps.Gate, egress: deps.Egress,
-		pool: pool, cloak: cloak, pacer: newCodexPacer(), auth: deps.Auth, log: deps.Log, now: now, retrySleep: sleepWithContext,
+		pool: pool, cloak: cloak, betaMetrics: newBetaGuardMetrics(), pacer: newCodexPacer(), auth: deps.Auth, log: deps.Log, now: now, retrySleep: sleepWithContext,
 		maxBody: deps.MaxBodyBytes, headerTimeout: deps.HeaderTimeout,
 	}
 }

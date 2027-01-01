@@ -1,6 +1,7 @@
 package cloak
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -86,6 +87,8 @@ type Engine struct {
 	datePins      *datePinStore
 	clock         func() time.Time
 	openCodeID    openCodeIDGenerator
+	allowlistMu   sync.RWMutex
+	betaAllowlist map[string]bool
 }
 
 func NewEngine(clock func() time.Time) *Engine {
@@ -96,10 +99,41 @@ func NewEngine(clock func() time.Time) *Engine {
 		turnStates:    newTurnStateStoreWithClock(clock),
 		sessionOwners: newSessionOwnerStore(clock),
 		zstdRefusals:  newZstdSuppressionCache(clock),
-		betaGuard:     newBetaSuppressionCache(),
+		betaGuard:     newBetaSuppressionCache(clock),
 		datePins:      newDatePinStore(),
 		clock:         clock,
 	}
+}
+
+// SetBetaPassthroughAllowlist configures the non-managed Anthropic-Beta tokens
+// that callers are permitted to pass through to upstream Claude requests.
+// Invalidly formatted tokens are ignored.
+func (e *Engine) SetBetaPassthroughAllowlist(tokens []string) {
+	if e == nil {
+		return
+	}
+	allowed := make(map[string]bool, len(tokens))
+	for _, raw := range tokens {
+		tok := strings.TrimSpace(raw)
+		if isValidClaudeBetaToken(tok) && !managedClaudeBetas[tok] {
+			allowed[tok] = true
+		}
+	}
+	e.allowlistMu.Lock()
+	e.betaAllowlist = allowed
+	e.allowlistMu.Unlock()
+}
+
+func (e *Engine) betaPassthroughAllowlist() map[string]bool {
+	if e == nil {
+		return nil
+	}
+	e.allowlistMu.RLock()
+	defer e.allowlistMu.RUnlock()
+	if len(e.betaAllowlist) == 0 {
+		return nil
+	}
+	return maps.Clone(e.betaAllowlist)
 }
 
 func (e *Engine) CaptureTurnState(accountID, sessionID string, headers http.Header) {
@@ -115,11 +149,18 @@ func (e *Engine) CaptureTurnState(accountID, sessionID string, headers http.Head
 	e.turnStates.Capture(accountID, sessionID, headers)
 }
 
-func (e *Engine) RecordBetaRefusal(upstreamKey string, status int, body []byte) {
+func (e *Engine) RecordBetaRefusal(upstreamKey string, status int, body []byte) []string {
 	if e == nil || e.betaGuard == nil {
-		return
+		return nil
 	}
-	e.betaGuard.RecordRefusal(upstreamKey, status, body)
+	return e.betaGuard.RecordRefusal(upstreamKey, status, body)
+}
+
+func (e *Engine) ActiveSuppressedBetaCount() int {
+	if e == nil || e.betaGuard == nil {
+		return 0
+	}
+	return e.betaGuard.ActiveCount()
 }
 
 func (e *Engine) RecordZstdRefusal(upstreamKey string) {

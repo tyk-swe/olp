@@ -117,7 +117,7 @@ func (e *Engine) cloakClaude(input RequestInput) (CloakedRequest, error) {
 		}
 	}
 
-	headers := buildClaudeHeaders(input, body, sessionID, countTokens, e.suppressedBetas(input.UpstreamKey))
+	headers := buildClaudeHeaders(input, body, sessionID, countTokens, e.suppressedBetas(input.UpstreamKey), e.betaPassthroughAllowlist())
 	query := ensureClaudeBetaQuery(input.Path, input.Query)
 	var uncloaker ResponseUncloaker
 	if table != nil {
@@ -165,7 +165,7 @@ func applyClaudeOAuthNativeIdentity(body []byte, input RequestInput, sessionID s
 	return signClaudeBodyCCH(withCCH)
 }
 
-func buildClaudeHeaders(input RequestInput, body []byte, sessionID string, countTokens bool, suppressed []string) http.Header {
+func buildClaudeHeaders(input RequestInput, body []byte, sessionID string, countTokens bool, suppressed []string, passthroughAllowlist map[string]bool) http.Header {
 	h := sanitizeCrossClientHeaders(input.Headers, ProfileClaudeCodeCLI)
 	requestedBetas := getHeaderValuesCI(input.Headers, "anthropic-beta")
 
@@ -215,7 +215,7 @@ func buildClaudeHeaders(input RequestInput, body []byte, sessionID string, count
 	delHeaderCI(h, "Connection")
 	h.Set("Connection", "keep-alive")
 
-	betas := buildClaudeBetas(body, requestedBetas, input.IsOAuth, input.IsSubagent, countTokens, suppressed)
+	betas := buildClaudeBetas(body, requestedBetas, input.IsOAuth, input.IsSubagent, countTokens, suppressed, passthroughAllowlist)
 	delHeaderCI(h, "Anthropic-Beta")
 	if betas != "" {
 		h.Set("Anthropic-Beta", betas)
