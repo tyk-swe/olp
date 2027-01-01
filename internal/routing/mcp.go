@@ -183,6 +183,16 @@ type MCPOpenAPIOperation struct {
 	BodyIsRoot    bool                  `json:"body_is_root,omitempty"`
 }
 
+func cloneMCPOpenAPIOperation(op MCPOpenAPIOperation, includeInputSchema bool) MCPOpenAPIOperation {
+	if includeInputSchema {
+		op.InputSchema = slices.Clone(op.InputSchema)
+	} else {
+		op.InputSchema = nil
+	}
+	op.Parameters = CloneOpenAPIParameters(op.Parameters)
+	return op
+}
+
 type MCPOpenAPIBinding struct {
 	SpecURL         string                        `json:"spec_url,omitempty"`
 	BaseURL         string                        `json:"base_url,omitempty"`
@@ -209,18 +219,7 @@ func (b *MCPOpenAPIBinding) Clone() *MCPOpenAPIBinding {
 	if b.Operations != nil {
 		copied.Operations = make([]MCPOpenAPIOperation, len(b.Operations))
 		for i, op := range b.Operations {
-			copied.Operations[i] = MCPOpenAPIOperation{
-				ToolName:      op.ToolName,
-				OperationID:   op.OperationID,
-				Method:        op.Method,
-				Path:          op.Path,
-				Description:   op.Description,
-				InputSchema:   slices.Clone(op.InputSchema),
-				Parameters:    CloneOpenAPIParameters(op.Parameters),
-				BodyMediaType: op.BodyMediaType,
-				BodyProperty:  op.BodyProperty,
-				BodyIsRoot:    op.BodyIsRoot,
-			}
+			copied.Operations[i] = cloneMCPOpenAPIOperation(op, true)
 		}
 	}
 	return copied
@@ -444,17 +443,7 @@ func (o CompiledMCPOpenAPIOperation) MappingOperation() MCPOpenAPIOperation {
 	if o.op == nil {
 		return MCPOpenAPIOperation{}
 	}
-	return MCPOpenAPIOperation{
-		ToolName:      o.op.ToolName,
-		OperationID:   o.op.OperationID,
-		Method:        o.op.Method,
-		Path:          o.op.Path,
-		Description:   o.op.Description,
-		Parameters:    CloneOpenAPIParameters(o.op.Parameters),
-		BodyMediaType: o.op.BodyMediaType,
-		BodyProperty:  o.op.BodyProperty,
-		BodyIsRoot:    o.op.BodyIsRoot,
-	}
+	return cloneMCPOpenAPIOperation(*o.op, false)
 }
 
 // CompiledMCPOpenAPIBinding is an immutable, opaque, pre-validated and
@@ -505,18 +494,7 @@ func compileMCPOpenAPIBinding(b *MCPOpenAPIBinding) *CompiledMCPOpenAPIBinding {
 	ops := make([]MCPOpenAPIOperation, len(b.Operations))
 	opsByName := make(map[string]int, len(b.Operations))
 	for i, op := range b.Operations {
-		ops[i] = MCPOpenAPIOperation{
-			ToolName:      op.ToolName,
-			OperationID:   op.OperationID,
-			Method:        op.Method,
-			Path:          op.Path,
-			Description:   op.Description,
-			InputSchema:   slices.Clone(op.InputSchema),
-			Parameters:    CloneOpenAPIParameters(op.Parameters),
-			BodyMediaType: op.BodyMediaType,
-			BodyProperty:  op.BodyProperty,
-			BodyIsRoot:    op.BodyIsRoot,
-		}
+		ops[i] = cloneMCPOpenAPIOperation(op, true)
 		opsByName[op.ToolName] = i
 	}
 	return &CompiledMCPOpenAPIBinding{
