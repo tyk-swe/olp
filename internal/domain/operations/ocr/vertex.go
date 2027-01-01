@@ -88,9 +88,6 @@ func vertexGCSDocument(v oif.Value) error {
 }
 
 func gcsURI(s string) bool {
-	if httpURL(s) {
-		return true
-	}
 	rest, ok := strings.CutPrefix(s, "gs://")
 	if !ok || len(s) > 1024 || strings.ContainsAny(s, "\\%?# \t\r\n") {
 		return false
