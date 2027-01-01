@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/code/identity"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
@@ -54,7 +55,7 @@ func TestParseAndVerifyCredentialImport(t *testing.T) {
 	if refresh.Facts["project_id"] != "project-xyz" || refresh.Facts["subject"] != "google-sub-123" {
 		t.Fatalf("unexpected facts: %+v", refresh.Facts)
 	}
-	if loadHeaders.Get("User-Agent") != antigravityAuthUserAgent || loadHeaders.Get("X-Goog-Api-Client") != "" {
+	if loadHeaders.Get("User-Agent") != identity.AntigravityUserAgent || loadHeaders.Get("X-Goog-Api-Client") != "" {
 		t.Fatalf("import Verify unexpected headers: %v", loadHeaders)
 	}
 }

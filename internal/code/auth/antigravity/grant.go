@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/tyk-swe/olp/internal/code/identity"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
@@ -128,10 +129,7 @@ type verifiedIdentity struct {
 	facts     map[string]string
 }
 
-const (
-	antigravityAuthUserAgent = "antigravity/hub/2.40.0 (aidev_client; os_type=darwin; arch=arm64; cl=1042482837)"
-	loadCodeAssistBody       = `{"metadata":{"ideType":"ANTIGRAVITY"},"mode":"FULL_ELIGIBILITY_CHECK"}`
-)
+const loadCodeAssistBody = `{"metadata":{"ideType":"ANTIGRAVITY"},"mode":"FULL_ELIGIBILITY_CHECK"}`
 
 func (a Adapter) identity(ctx context.Context, accessToken string) (verifiedIdentity, error) {
 	profile, err := a.fetchJSON(ctx, abi.HTTPRequest{
@@ -139,7 +137,7 @@ func (a Adapter) identity(ctx context.Context, accessToken string) (verifiedIden
 		URL:    UserInfoEndpoint,
 		Header: map[string][]string{
 			"Authorization": {"Bearer " + accessToken},
-			"User-Agent":    {antigravityAuthUserAgent},
+			"User-Agent":    {identity.AntigravityUserAgent},
 		},
 	})
 	if err != nil {
@@ -153,7 +151,7 @@ func (a Adapter) identity(ctx context.Context, accessToken string) (verifiedIden
 		Header: map[string][]string{
 			"Authorization": {"Bearer " + accessToken},
 			"Content-Type":  {"application/json"},
-			"User-Agent":    {antigravityAuthUserAgent},
+			"User-Agent":    {identity.AntigravityUserAgent},
 		},
 		Body: []byte(loadCodeAssistBody),
 	})
@@ -219,7 +217,7 @@ func (t tokenTransport) RoundTrip(request *http.Request) (*http.Response, error)
 		return nil, invalid()
 	}
 	headers := request.Header.Clone()
-	headers.Set("User-Agent", antigravityAuthUserAgent)
+	headers.Set("User-Agent", identity.AntigravityUserAgent)
 	response, err := t.fetch(request.Context(), abi.HTTPRequest{Method: request.Method, URL: request.URL.String(), Header: headers, Body: body})
 	if err != nil {
 		return nil, &abi.Error{Code: abi.CodeHTTPFailed, Message: "The authorization request did not complete."}

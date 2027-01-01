@@ -15,11 +15,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/tyk-swe/olp/internal/code"
 )
 
 const (
-	openCodeVersion   = "2.6.3"
-	OpenCodeUserAgent = "opencode/latest/" + openCodeVersion + "/cli"
 	kimiClientVersion = "2.10.1"
 	kimiUserAgent     = "kimi-code-cli/" + kimiClientVersion
 )
@@ -73,7 +73,7 @@ func (e *Engine) cloakOpenCode(input RequestInput) (CloakedRequest, error) {
 	sessionID := e.resolveOpenCodeSession(input, e.now(input.Now))
 	b3, traceparent := buildOpenCodeTrace(sessionID)
 
-	h.Set("User-Agent", OpenCodeUserAgent)
+	h.Set("User-Agent", code.OpenCodeUserAgent)
 	h.Set("X-Opencode-Client", "cli")
 	h.Set("X-Opencode-Project", openCodeProjectHash(input.WorkingDir))
 	for _, name := range []string{"X-Opencode-Session", "X-Opencode-Session-Id", "X-Session-Affinity", "X-Session-Id"} {

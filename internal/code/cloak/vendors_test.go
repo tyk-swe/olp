@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tyk-swe/olp/internal/code"
 )
 
 func TestOpenCodeKimiZhipuAndBetaSuppression(t *testing.T) {
@@ -25,7 +27,7 @@ func TestOpenCodeKimiZhipuAndBetaSuppression(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Cloak(OpenCode) error: %v", err)
 	}
-	if ocRes.Headers.Get("User-Agent") != OpenCodeUserAgent || ocRes.Headers.Get("X-Opencode-Request") != "" {
+	if ocRes.Headers.Get("User-Agent") != code.OpenCodeUserAgent || ocRes.Headers.Get("X-Opencode-Request") != "" {
 		t.Fatalf("unexpected opencode headers: %v", ocRes.Headers)
 	}
 	sid := ocRes.Headers.Get("X-Opencode-Session")
