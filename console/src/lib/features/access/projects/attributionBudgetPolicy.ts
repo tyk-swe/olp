@@ -4,6 +4,7 @@ import { normalizeDecimal } from '#lib/editing/validation.js';
 import { validAttributionKey, validAttributionValue } from '../attribution/policy';
 import { limitFields, limitForm, limitsError, type LimitForm } from '#lib/features/budgets/limitForm.js';
 type Budgets = components['schemas']['AttributionBudgets'];
+export const rateFields = limitFields.filter((field) => field.kind === 'numeric');
 export const costFields = limitFields.filter((field) => field.kind === 'decimal');
 export type BudgetForm = { id: string; label: string; value: string; limits: LimitForm }[];
 export function budgetForm(budgets?: Budgets | null): BudgetForm {
@@ -24,6 +25,12 @@ export function budgetInput(form: BudgetForm): Budgets {
     entries.push([
       row.value.trim(),
       {
+        ...Object.fromEntries(
+          rateFields.flatMap(({ key }) => {
+            const value = row.limits[key].trim();
+            return value ? [[key, Number(value)]] : [];
+          })
+        ),
         ...Object.fromEntries(costFields.map(({ key }) => [key, normalizeDecimal(row.limits[key]) || null])),
         budget_duration: row.limits.budget_duration.trim() || null,
         cost_basis: row.limits.cost_basis === 'charge' ? 'charge' : 'cost',
@@ -50,8 +57,11 @@ export function budgetError(form: BudgetForm): string {
     pairs.add(pair);
     const error = limitsError(row.limits);
     if (error) return error;
-    if (!costFields.some(({ key }) => row.limits[key].trim()))
-      return 'Enter at least one cost cap for each pair, or remove its budget.';
+    const hasCost = costFields.some(({ key }) => row.limits[key].trim());
+    const hasRate = rateFields.some(({ key }) => row.limits[key].trim());
+    if (!hasCost && !hasRate) return 'Enter at least one cost cap or rate limit for each pair, or remove its budget.';
+    if (!hasCost && (row.limits.enforcement_mode === 'soft' || row.limits.enforcement_mode === 'throttle'))
+      return 'Soft and throttle enforcement modes require at least one cost cap.';
   }
   return '';
 }

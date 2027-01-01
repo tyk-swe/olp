@@ -1,6 +1,8 @@
 package authority
 
 import (
+	"slices"
+
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/limits"
 )
@@ -58,6 +60,24 @@ func (d Dimensions) apply(p AdmissionLimits) AdmissionLimits {
 	return selected
 }
 
+// applyBudget is apply for an aggregate boundary, whose attribution entries may
+// carry rates as well as cost caps.
+func (d Dimensions) applyBudget(p BudgetPolicy) BudgetPolicy {
+	if d&Requests != 0 {
+		p.RequestsPerMinute = nil
+	}
+	if d&Concurrency != 0 {
+		p.MaxConcurrency = nil
+	}
+	if d&Tokens != 0 {
+		p.TokensPerMinute = nil
+	}
+	if d&Budgets != 0 {
+		p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, p.TotalCostLimit, p.BudgetDuration = nil, nil, nil, nil, nil
+	}
+	return p
+}
+
 type Scope uint8
 
 const (
@@ -81,6 +101,7 @@ type ApplicableLimits struct {
 	delegated                  bool
 	increases                  map[string]string
 	aggregates                 []aggregateLimit
+	deferredThrottle           bool
 }
 
 func (a *Authority) LimitsFor(route string) ApplicableLimits {
@@ -150,7 +171,12 @@ func (l ApplicableLimits) CostBudgeted() bool {
 			return true
 		}
 	}
-	return len(l.aggregates) > 0
+	for _, b := range l.aggregates {
+		if b.policy.CostBudgeted() {
+			return true
+		}
+	}
+	return false
 }
 
 func (l ApplicableLimits) Without(d Dimensions) ApplicableLimits {
@@ -161,15 +187,44 @@ func (l ApplicableLimits) Without(d Dimensions) ApplicableLimits {
 	for scope, p := range l.policies {
 		selected.policies[scope] = d.apply(p)
 	}
-	if d&Budgets != 0 {
-		selected.aggregates = nil
+	selected.aggregates = nil
+	for _, b := range l.aggregates {
+		excluded := d
+		if l.deferredThrottle && b.throttlesSharedRates() {
+			excluded &^= Requests | Concurrency
+		}
+		if b.policy = excluded.applyBudget(b.policy); b.policy.Limited() {
+			selected.aggregates = append(selected.aggregates, b)
+		}
 	}
 	return selected
+}
+
+// DeferThrottled splits an admission made in two steps. A throttled boundary's
+// rates depend on its cost, so first omits it and then keeps its request and
+// concurrency limits for the step that judges the cost. deferred reports that
+// work dispatched between the steps would run outside those limits.
+func (l ApplicableLimits) DeferThrottled() (first, then ApplicableLimits, deferred bool) {
+	first, then = l, l
+	if slices.ContainsFunc(l.aggregates, aggregateLimit.throttlesSharedRates) {
+		first.aggregates = slices.DeleteFunc(slices.Clone(l.aggregates), aggregateLimit.throttlesSharedRates)
+		then.deferredThrottle, deferred = true, true
+	}
+	return first, then, deferred
+}
+
+func (b aggregateLimit) throttlesSharedRates() bool {
+	return b.policy.IsThrottle() && b.policy.CostBudgeted() && (b.policy.RequestsPerMinute != nil || b.policy.MaxConcurrency != nil)
 }
 
 func (l ApplicableLimits) TokenBudgeted() bool {
 	for _, p := range l.policies {
 		if p.TokensPerMinute != nil {
+			return true
+		}
+	}
+	for _, b := range l.aggregates {
+		if b.policy.TokensPerMinute != nil {
 			return true
 		}
 	}

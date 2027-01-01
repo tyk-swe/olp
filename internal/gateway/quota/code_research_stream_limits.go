@@ -35,6 +35,11 @@ func (a *Admission) ReserveResearchStream(ctx context.Context, authority keyauth
 	if authority.ProjectID != nil {
 		boundaries = append(boundaries, boundary{scope: "project-end-user:" + *authority.ProjectID + ":" + authority.EndUserDigest, max: applicable.Policy(keyauthority.ProjectUser).MaxConcurrency})
 	}
+	for aggregate := range applicable.Aggregates {
+		if aggregate.MaxConcurrency != nil {
+			boundaries = append(boundaries, boundary{scope: "attribution:" + aggregate.Owner.ID, max: aggregate.MaxConcurrency})
+		}
+	}
 	if providerLimits != nil {
 		boundaries = append(boundaries, boundary{scope: "provider:" + provider, max: providerLimits.MaxConcurrency, provider: true})
 	}

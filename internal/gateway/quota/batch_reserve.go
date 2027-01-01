@@ -113,7 +113,7 @@ func (a *Admission) reserveCallerBoundary(ctx context.Context, keyID string, bou
 			}
 			if rateExceeded, ok := errors.AsType[*limits.ExceededError](rateErr); ok {
 				a.RecordRejection(rateExceeded.Dimension)
-				return nil, boundary.onExceeded(rateExceeded)
+				return nil, boundary.throttledExceeded(rateExceeded)
 			}
 			return nil, a.Outage(cmp.Or(boundary.outageKeyID, keyID), false, rateErr)
 		}

@@ -22,6 +22,9 @@ type CostBoundary struct {
 	Lookup                    string
 	Budget                    *limits.CostBudget
 	Aggregate                 *AggregateAccount
+	RequestsPerMinute         *int64
+	TokensPerMinute           *int64
+	MaxConcurrency            *int64
 	Soft                      bool
 	EnforcementMode           string
 	ThrottlePercent           int
@@ -67,9 +70,7 @@ type aggregateLimit struct {
 }
 
 func (a *Authority) aggregateLimits() []aggregateLimit {
-	if a.excluded&Budgets != 0 {
-		return nil
-	}
+	excluded := a.excluded | a.sharedExcluded
 	var result []aggregateLimit
 	for _, level := range [...]struct {
 		name, subject string
@@ -79,7 +80,7 @@ func (a *Authority) aggregateLimits() []aggregateLimit {
 		{"organization", ptr.Value(a.OrganizationID), a.OrganizationBudget},
 		{"project", ptr.Value(a.ProjectID), a.ProjectBudget},
 	} {
-		if level.policy.Limited() {
+		if excluded&Budgets == 0 && level.policy.CostBudgeted() {
 			result = append(result, aggregateLimit{AggregateAccount{Level: level.name, Key: level.subject}, *level.policy})
 		}
 	}
@@ -91,13 +92,13 @@ func (a *Authority) aggregateLimits() []aggregateLimit {
 		if key == attribution.DelegationPairKey && a.DelegationPairDigest != "" {
 			continue
 		}
-		policy := a.ProjectAttributionBudgets[key][value]
+		policy := excluded.applyBudget(a.ProjectAttributionBudgets[key][value])
 		if policy.Limited() {
 			result = append(result, aggregateLimit{AggregateAccount{"attribution", key, value}, policy})
 		}
 	}
 	if pair := a.DelegationPairDigest; pair != "" {
-		policy := a.ProjectAttributionBudgets[attribution.DelegationPairKey][pair]
+		policy := excluded.applyBudget(a.ProjectAttributionBudgets[attribution.DelegationPairKey][pair])
 		if policy.Limited() {
 			result = append(result, aggregateLimit{AggregateAccount{"attribution", attribution.DelegationPairKey, pair}, policy})
 		}
@@ -134,6 +135,9 @@ func (l *ApplicableLimits) aggregateBoundary(b aggregateLimit) CostBoundary {
 		Lookup:                    limits.AggregateBudgetLookup(id),
 		Aggregate:                 &account,
 		Budget:                    budget,
+		RequestsPerMinute:         p.RequestsPerMinute,
+		TokensPerMinute:           p.TokensPerMinute,
+		MaxConcurrency:            p.MaxConcurrency,
 		Soft:                      p.IsSoft(),
 		EnforcementMode:           mode,
 		ThrottlePercent:           ptr.Value(p.ThrottlePercent),
@@ -182,7 +186,12 @@ func (l ApplicableLimits) DebitStatus() (budgeted, resolved bool) {
 			return true, true
 		}
 	}
-	return len(l.aggregates) > 0, true
+	for _, b := range l.aggregates {
+		if b.policy.CostBudgeted() {
+			return true, true
+		}
+	}
+	return false, true
 }
 
 func (l ApplicableLimits) CostBoundaries() CostBoundaries {
@@ -200,10 +209,13 @@ func (l ApplicableLimits) CostBoundaries() CostBoundaries {
 	}
 	pairUncapped := l.pair != ""
 	for b := range l.Aggregates {
-		if b.Aggregate.Level == "attribution" && b.Aggregate.Key == attribution.DelegationPairKey {
+		isPair := b.Aggregate.Level == "attribution" && b.Aggregate.Key == attribution.DelegationPairKey
+		if isPair {
 			pairUncapped = false
 		}
-		result = append(result, b)
+		if b.Budget != nil || isPair {
+			result = append(result, b)
+		}
 	}
 	if pairUncapped {
 		result = append(result, l.aggregateBoundary(aggregateLimit{account: AggregateAccount{"attribution", attribution.DelegationPairKey, l.pair}}))

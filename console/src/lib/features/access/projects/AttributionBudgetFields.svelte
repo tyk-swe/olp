@@ -5,7 +5,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import BudgetBehaviorFields from '#lib/features/budgets/BudgetBehaviorFields.svelte';
   import { limitForm, costBasisLabels } from '#lib/features/budgets/limitForm.js';
-  import { costFields, type BudgetForm } from './attributionBudgetPolicy';
+  import { costFields, rateFields, type BudgetForm } from './attributionBudgetPolicy';
   let { form = $bindable(), disabled = false }: { form: BudgetForm; disabled?: boolean } = $props();
   let fieldsetEl = $state<HTMLFieldSetElement>();
 
@@ -27,6 +27,14 @@
     <div class="budget-pair">
       <InputField label="Attribution label" bind:value={row.label} maxlength={64} />
       <InputField label="Attribution value" bind:value={row.value} />
+      {#each rateFields as field (field.key)}
+        <InputField
+          label={field.label}
+          bind:value={row.limits[field.key]}
+          inputmode="numeric"
+          placeholder="Unlimited"
+        />
+      {/each}
       {#each costFields as field (field.key)}
         <InputField
           label={field.label}

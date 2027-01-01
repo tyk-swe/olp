@@ -54,4 +54,53 @@ describe('attribution budgets', () => {
     expect(budgetError(rows)).toContain('at most 64');
     expect(budgetError(rows.slice(0, 64))).toBe('');
   });
+
+  it('accepts rate-only attribution entries without cost caps and omits unset rate fields', () => {
+    const rows = budgetForm({
+      tenant: { acme: { requests_per_minute: 60, tokens_per_minute: 100000, max_concurrency: 4 } }
+    });
+    expect(budgetError(rows)).toBe('');
+    expect(budgetInput(rows)).toEqual({
+      tenant: {
+        acme: {
+          requests_per_minute: 60,
+          tokens_per_minute: 100000,
+          max_concurrency: 4,
+          daily_cost_limit: null,
+          weekly_cost_limit: null,
+          monthly_cost_limit: null,
+          total_cost_limit: null,
+          budget_duration: null,
+          cost_basis: 'cost',
+          enforcement_mode: 'hard'
+        }
+      }
+    });
+    const costOnlyInput = budgetInput(budgetForm(configured));
+    expect('requests_per_minute' in costOnlyInput.team.alpha).toBe(false);
+    expect('tokens_per_minute' in costOnlyInput.team.alpha).toBe(false);
+    expect('max_concurrency' in costOnlyInput.team.alpha).toBe(false);
+  });
+
+  it('rejects soft and throttle enforcement modes when no cost cap is configured', () => {
+    const [rateOnly] = budgetForm({ tenant: { acme: { requests_per_minute: 60 } } });
+    expect(budgetError([{ ...rateOnly, limits: { ...rateOnly.limits, enforcement_mode: 'soft' } }])).toContain(
+      'at least one cost cap'
+    );
+    expect(
+      budgetError([
+        { ...rateOnly, limits: { ...rateOnly.limits, enforcement_mode: 'throttle', throttle_percent: '25' } }
+      ])
+    ).toContain('at least one cost cap');
+  });
+
+  it('rejects invalid standalone rate and concurrency values', () => {
+    const [rateOnly] = budgetForm({ tenant: { acme: { requests_per_minute: 60 } } });
+    expect(budgetError([{ ...rateOnly, limits: { ...rateOnly.limits, requests_per_minute: '0' } }])).toContain(
+      'positive whole numbers'
+    );
+    expect(budgetError([{ ...rateOnly, limits: { ...rateOnly.limits, max_concurrency: '-2' } }])).toContain(
+      'positive whole numbers'
+    );
+  });
 });

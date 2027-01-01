@@ -36,6 +36,7 @@ type State struct {
 	entry                    *cache.Entry
 	admitted                 bool // Set only after the replay passes admission.
 	embeddingDispatched      bool // An embedding consumed the parent's shared request reservation.
+	exactOnly                bool // A semantic lookup would dispatch an embedding before admission.
 	result                   string
 	lookupReason             usage.CacheLookupReason
 	backendIssue             bool
@@ -228,7 +229,9 @@ func (s *Service) Admit(ctx context.Context, c *State, x *Request, applicable ke
 		return admit.ReserveKey(ctx, applicable, req)
 	}
 	rateRequest := quota.KeyRequest{Exclude: req.Exclude | keyauthority.Tokens | keyauthority.Budgets, Surface: req.Surface, TTL: req.TTL}
-	lease, e := admit.ReserveKey(ctx, applicable, rateRequest)
+	first, then, deferred := applicable.DeferThrottled()
+	c.exactOnly = deferred
+	lease, e := admit.ReserveKey(ctx, first, rateRequest)
 	c.rateLease = lease
 	if e != nil {
 		return nil, e
@@ -236,7 +239,7 @@ func (s *Service) Admit(ctx context.Context, c *State, x *Request, applicable ke
 	if e := s.lookup(ctx, c, x); e != nil {
 		return nil, e
 	}
-	remaining, e := admit.ReserveKey(ctx, applicable, c.remainingReservation(req, x.AccountingID))
+	remaining, e := admit.ReserveKey(ctx, then, c.remainingReservation(req, x.AccountingID))
 	if e == nil && c.entry != nil {
 		c.admitted = true
 		c.result = c.lookupResult()

@@ -129,6 +129,8 @@ func (f *Forwarder) codeRateAuthority(r *http.Request, verified, fresh keyauthor
 	if identified.EndUserDigest != verified.EndUserDigest {
 		return keyauthority.Authority{}, code.Refuse(409, "code_end_user_changed")
 	}
+	// The ledger's authority document carries no labels or label limits.
+	identified.Attribution, identified.ProjectAttributionBudgets = verified.Attribution, verified.ProjectAttributionBudgets
 	return identified, nil
 }
 

@@ -36,18 +36,28 @@ func buildAggregateBoundaries(l *keyauthority.ApplicableLimits, ttl time.Duratio
 			Lookup:   b.Lookup,
 			LeaseTTL: ttl,
 			Cost:     b.Budget,
-			Rate:     admission.RateLimits{Tokens: tokens},
+			Rate: admission.RateLimits{
+				RequestsPerMinute: b.RequestsPerMinute,
+				TokensPerMinute:   b.TokensPerMinute,
+				MaxConcurrency:    b.MaxConcurrency,
+				Tokens:            tokens,
+			},
 		})
-		boundary := newCallerBoundary(request, b.Owner.ID, "", func(ex *limits.ExceededError) *fault.Error {
+		boundary := newCallerBoundary(request, b.Owner.ID, "This request exceeds the "+label+" token limit.", func(ex *limits.ExceededError) *fault.Error {
 			failure := RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis, ex.NoRetry)
 			if isCostDimension(ex.Dimension) {
 				failure.Message = "The " + label + " " + budgetKind(basis) + " was exhausted. Unpriced attempts accrue 0."
-			} else {
-				failure.Message = "The " + label + " throttled rate limit was exceeded."
+				failure.Param = &param
+				return failure
 			}
+			return budgetBoundaryError(failure, label, param)
+		})
+		boundary.onThrottledExceeded = func(ex *limits.ExceededError) *fault.Error {
+			failure := RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis, ex.NoRetry)
+			failure.Message = "The " + label + " throttled rate limit was exceeded."
 			failure.Param = &param
 			return failure
-		})
+		}
 		boundary.softCost = b.Soft
 		boundary.throttleCost = b.EnforcementMode == "throttle"
 		boundary.throttlePercent = b.ThrottlePercent
