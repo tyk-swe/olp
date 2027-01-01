@@ -212,3 +212,202 @@ func TestRefreshGrantClassifiesRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestResponseCodeClassifiesTransientAndPermanentErrors(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		status  int
+		headers map[string][]string
+		body    string
+		want    string
+	}{
+		{name: "429 rate limited", status: http.StatusTooManyRequests, body: `{"error":"rate_limit_error"}`, want: abi.CodeSlowDown},
+		{name: "500 internal error", status: http.StatusInternalServerError, body: `internal error`, want: abi.CodeSlowDown},
+		{name: "502 bad gateway", status: http.StatusBadGateway, body: `<html>502 Bad Gateway</html>`, want: abi.CodeSlowDown},
+		{name: "503 service unavailable", status: http.StatusServiceUnavailable, body: `{"error":"overloaded"}`, want: abi.CodeSlowDown},
+		{name: "504 gateway timeout", status: http.StatusGatewayTimeout, body: ``, want: abi.CodeSlowDown},
+		{name: "599 edge 5xx", status: 599, body: ``, want: abi.CodeSlowDown},
+		{name: "403 cloudflare header", status: http.StatusForbidden, headers: map[string][]string{"Cf-Mitigated": {"challenge"}}, body: `blocked`, want: abi.CodeSlowDown},
+		{name: "403 cloudflare html", status: http.StatusForbidden, body: `<html><title>Just a moment...</title><script src="/cdn-cgi/challenge-platform/h/b/orchestrate"></script></html>`, want: abi.CodeSlowDown},
+		{name: "401 unauthorized", status: http.StatusUnauthorized, body: `{"error":"unauthorized"}`, want: abi.CodeInvalidGrant},
+		{name: "400 invalid_grant", status: http.StatusBadRequest, body: `{"error":"invalid_grant"}`, want: abi.CodeInvalidGrant},
+		{name: "403 non-cloudflare", status: http.StatusForbidden, body: `{"error":"forbidden"}`, want: "claude_authorization_failed"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := responseCode(tc.status, tc.headers, []byte(tc.body)); got != tc.want {
+				t.Fatalf("responseCode(%d) = %q, want %q", tc.status, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRefreshGrantPreservesRotatedTokensOnTransientProfileFailure(t *testing.T) {
+	t.Parallel()
+
+	accountUUID := "11111111-2222-3333-4444-555555555555"
+	orgUUID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	existingFacts := map[string]string{"account_uuid": accountUUID, "organization_uuid": orgUUID}
+	refresh := abi.GrantRefresh{
+		Profile:      ProfileID,
+		RefreshToken: "sk-ant-ort01-old",
+		Facts:        existingFacts,
+	}
+
+	transientCases := []struct {
+		name  string
+		fetch func() (abi.HTTPResponse, error)
+	}{
+		{
+			name: "profile 429",
+			fetch: func() (abi.HTTPResponse, error) {
+				return abi.HTTPResponse{Status: http.StatusTooManyRequests, Body: []byte(`{"error":"rate_limit"}`)}, nil
+			},
+		},
+		{
+			name: "profile 503",
+			fetch: func() (abi.HTTPResponse, error) {
+				return abi.HTTPResponse{Status: http.StatusServiceUnavailable, Body: []byte(`unavailable`)}, nil
+			},
+		},
+		{
+			name: "profile cloudflare 403",
+			fetch: func() (abi.HTTPResponse, error) {
+				return abi.HTTPResponse{
+					Status: http.StatusForbidden,
+					Header: map[string][]string{"Cf-Mitigated": {"challenge"}},
+					Body:   []byte(`<html>Just a moment... Cloudflare</html>`),
+				}, nil
+			},
+		},
+		{
+			name: "profile transport error",
+			fetch: func() (abi.HTTPResponse, error) {
+				return abi.HTTPResponse{}, errors.New("connection reset by peer")
+			},
+		},
+	}
+
+	for _, tc := range transientCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			adapter := Adapter{
+				Fetch: func(_ context.Context, req abi.HTTPRequest) (abi.HTTPResponse, error) {
+					switch req.URL {
+					case TokenURL:
+						return abi.HTTPResponse{
+							Status: http.StatusOK,
+							Body:   []byte(`{"access_token":"sk-ant-oat01-new","refresh_token":"sk-ant-ort01-rotated","token_type":"Bearer","expires_in":3600}`),
+						}, nil
+					case ProfileURL:
+						return tc.fetch()
+					default:
+						t.Fatalf("unexpected URL: %s", req.URL)
+						return abi.HTTPResponse{}, nil
+					}
+				},
+			}
+			got, err := adapter.RefreshGrant(t.Context(), refresh)
+			if err != nil {
+				t.Fatalf("RefreshGrant failed on transient profile error: %v", err)
+			}
+			if got.AccessToken != "sk-ant-oat01-new" || got.RefreshToken != "sk-ant-ort01-rotated" || got.ExpiresIn != 3600 {
+				t.Fatalf("rotated tokens not preserved: %+v", got)
+			}
+			if got.Principal != Principal(existingFacts) || got.Facts["account_uuid"] != accountUUID || got.Facts["organization_uuid"] != orgUUID {
+				t.Fatalf("existing verified facts not preserved: %+v", got)
+			}
+		})
+	}
+}
+
+func TestRefreshGrantStillRejectsProfileAuthFailureAndAccountMismatch(t *testing.T) {
+	t.Parallel()
+
+	accountUUID := "11111111-2222-3333-4444-555555555555"
+	orgUUID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	otherOrgUUID := "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee"
+	refresh := abi.GrantRefresh{
+		Profile:      ProfileID,
+		RefreshToken: "sk-ant-ort01-old",
+		Facts:        map[string]string{"account_uuid": accountUUID, "organization_uuid": orgUUID},
+	}
+
+	t.Run("profile 401 returns invalid_grant", func(t *testing.T) {
+		t.Parallel()
+		adapter := Adapter{
+			Fetch: func(_ context.Context, req abi.HTTPRequest) (abi.HTTPResponse, error) {
+				if req.URL == TokenURL {
+					return abi.HTTPResponse{
+						Status: http.StatusOK,
+						Body:   []byte(`{"access_token":"sk-ant-oat01-new","refresh_token":"sk-ant-ort01-rotated","token_type":"Bearer","expires_in":3600}`),
+					}, nil
+				}
+				return abi.HTTPResponse{Status: http.StatusUnauthorized, Body: []byte(`{"error":"unauthorized"}`)}, nil
+			},
+		}
+		_, err := adapter.RefreshGrant(t.Context(), refresh)
+		if reported, ok := errors.AsType[*abi.Error](err); !ok || reported.Code != abi.CodeInvalidGrant {
+			t.Fatalf("expected invalid_grant, got %v", err)
+		}
+	})
+
+	t.Run("profile different org returns invalid_grant", func(t *testing.T) {
+		t.Parallel()
+		adapter := Adapter{
+			Fetch: func(_ context.Context, req abi.HTTPRequest) (abi.HTTPResponse, error) {
+				if req.URL == TokenURL {
+					return abi.HTTPResponse{
+						Status: http.StatusOK,
+						Body:   []byte(`{"access_token":"sk-ant-oat01-new","refresh_token":"sk-ant-ort01-rotated","token_type":"Bearer","expires_in":3600}`),
+					}, nil
+				}
+				return abi.HTTPResponse{
+					Status: http.StatusOK,
+					Body:   []byte(`{"account":{"uuid":"` + accountUUID + `"},"organization":{"uuid":"` + otherOrgUUID + `"}}`),
+				}, nil
+			},
+		}
+		_, err := adapter.RefreshGrant(t.Context(), refresh)
+		if reported, ok := errors.AsType[*abi.Error](err); !ok || reported.Code != abi.CodeInvalidGrant {
+			t.Fatalf("expected invalid_grant on org mismatch, got %v", err)
+		}
+	})
+}
+
+func TestExchangeGrantRequiresProfileVerification(t *testing.T) {
+	t.Parallel()
+
+	adapter := Adapter{
+		Fetch: func(_ context.Context, req abi.HTTPRequest) (abi.HTTPResponse, error) {
+			if req.URL == TokenURL {
+				return abi.HTTPResponse{
+					Status: http.StatusOK,
+					Body:   []byte(`{"access_token":"sk-ant-oat01-new","refresh_token":"sk-ant-ort01-new","token_type":"Bearer","expires_in":3600}`),
+				}, nil
+			}
+			return abi.HTTPResponse{Status: http.StatusServiceUnavailable, Body: []byte(`unavailable`)}, nil
+		},
+	}
+
+	start, err := adapter.StartGrant(t.Context(), abi.GrantStart{Profile: ProfileID})
+	if err != nil {
+		t.Fatalf("StartGrant error: %v", err)
+	}
+	parsedURL, err := url.Parse(start.URL)
+	if err != nil {
+		t.Fatalf("parse start URL: %v", err)
+	}
+	_, err = adapter.ExchangeGrant(t.Context(), abi.GrantExchange{
+		Profile: ProfileID,
+		Session: start.Session,
+		Input:   "authcode123#" + parsedURL.Query().Get("state"),
+	})
+	if reported, ok := errors.AsType[*abi.Error](err); !ok || reported.Code != abi.CodeSlowDown {
+		t.Fatalf("ExchangeGrant on 503 profile returned %v, want %s", err, abi.CodeSlowDown)
+	}
+}
