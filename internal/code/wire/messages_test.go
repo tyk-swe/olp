@@ -1,6 +1,7 @@
 package wire_test
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/code/wire"
@@ -38,4 +39,40 @@ func TestMessagesStreamUsageWithLeadingBOM(t *testing.T) {
 		t.Fatal("stream did not finish")
 	}
 	assertUsage(t, got.Usage, `{"Total":19,"Input":10,"Output":9,"Cached":null,"Reasoning":null}`)
+}
+
+func TestRejectionBodyPrefix(t *testing.T) {
+	t.Parallel()
+	if got := wire.RejectionBody(nil); got != nil {
+		t.Fatalf("RejectionBody(nil) = %v, want nil", got)
+	}
+	if got := wire.RejectionBody([]byte{}); got != nil {
+		t.Fatalf("RejectionBody(empty) = %v, want nil", got)
+	}
+
+	small := []byte(`{"error":"rate_limit_exceeded"}`)
+	gotSmall := wire.RejectionBody(small)
+	if !bytes.Equal(gotSmall, small) {
+		t.Fatalf("RejectionBody(small) = %q, want %q", gotSmall, small)
+	}
+	small[0] = 'X'
+	if gotSmall[0] == 'X' {
+		t.Fatal("RejectionBody(small) aliased input slice")
+	}
+
+	const limit = 64 << 10
+	large := bytes.Repeat([]byte("a"), limit+1024)
+	copy(large[:12], "PREFIX-START")
+	copy(large[limit-10:limit], "PREFIX-END")
+	gotLarge := wire.RejectionBody(large)
+	if len(gotLarge) != limit {
+		t.Fatalf("len(RejectionBody(large)) = %d, want %d", len(gotLarge), limit)
+	}
+	if !bytes.Equal(gotLarge, large[:limit]) {
+		t.Fatal("RejectionBody(large) did not preserve exact 64 KiB prefix")
+	}
+	large[0] = 'Z'
+	if gotLarge[0] == 'Z' {
+		t.Fatal("RejectionBody(large) aliased input slice")
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/coder/websocket"
@@ -406,16 +407,19 @@ func (a *codeAttempt) observeCooldownClass(ctx context.Context, o codemode.Obser
 	if status == 0 {
 		status = a.end.status
 	}
-	if len(o.RejectionBody) == 0 && !(status == http.StatusTooManyRequests && a.endpoint.Observation == codeadapter.ObserveCodex) {
+	if status < 400 {
 		return codeadapter.Classification{}, false
 	}
 	adapter, ok := codeadapter.ForConnection(a.config.Kind, a.config.AuthMode, a.config.ProfileID)
 	if !ok {
 		return codeadapter.Classification{}, false
 	}
-	headers := http.Header{"Retry-After": o.RetryAfter}
-	if len(o.RetryAfter) == 0 && a.end.responseHeaders != nil {
-		headers = a.end.responseHeaders
+	headers := http.Header{}
+	if a.end.responseHeaders != nil {
+		headers = a.end.responseHeaders.Clone()
+	}
+	if len(o.RetryAfter) > 0 {
+		headers["Retry-After"] = slices.Clone(o.RetryAfter)
 	}
 	now := a.forwarder.clock().UTC()
 	classification, ok := adapter.Classify(a.endpoint, status, o.RejectionBody, headers, now)

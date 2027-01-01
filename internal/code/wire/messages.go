@@ -141,9 +141,14 @@ func failed(status int, body []byte) code.Observation {
 	return code.Observation{Terminal: true, Status: status, Outcome: outcome, RejectionBody: RejectionBody(body)}
 }
 
+const maxRejectionBody = 64 << 10
+
 func RejectionBody(body []byte) []byte {
-	if len(body) == 0 || len(body) > 64<<10 {
+	if len(body) == 0 {
 		return nil
+	}
+	if len(body) > maxRejectionBody {
+		body = body[:maxRejectionBody]
 	}
 	return bytes.Clone(body)
 }

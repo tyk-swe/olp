@@ -299,17 +299,23 @@ func (f *Forwarder) isZstdEncodingRefusal(ctx context.Context, resp *http.Respon
 }
 
 func (f *Forwarder) inspectUpstreamStatus(ctx context.Context, attempt *codeAttempt, resp *http.Response, inPlace int) (bool, time.Duration) {
-	if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusBadRequest {
+	switch resp.StatusCode {
+	case http.StatusTooManyRequests, http.StatusForbidden, http.StatusBadRequest, http.StatusUnavailableForLegalReasons:
+	default:
 		return false, 0
 	}
-	peeked, readErr := readTranslatedRejection(ctx, resp.Body, (64<<10)+1)
+	const maxInspect = 64 << 10
+	peeked, readErr := readTranslatedRejection(ctx, resp.Body, maxInspect+1)
 	resp.Body = codeRejectionBody{Reader: io.MultiReader(bytes.NewReader(peeked), resp.Body), Closer: resp.Body}
-	if readErr != nil || len(peeked) > 64<<10 {
+	if readErr != nil {
 		return false, 0
 	}
 	inspected := peeked
+	if len(inspected) > maxInspect {
+		inspected = inspected[:maxInspect]
+	}
 	if encoding := resp.Header.Get("Content-Encoding"); encoding != "" {
-		if decoded, err := wire.Decode(peeked, encoding, 64<<10); err == nil {
+		if decoded, err := wire.Decode(inspected, encoding, maxInspect); err == nil {
 			inspected = decoded
 		}
 	}
