@@ -217,3 +217,144 @@ func TestEncodeFieldsChatTokenLimits(t *testing.T) {
 		})
 	}
 }
+
+func TestResponsesContinuationValidation(t *testing.T) {
+	cases := []struct {
+		name      string
+		body      string
+		wantCode  string
+		wantParam string
+	}{
+		{
+			name:      "previous_response_id and string conversation rejected",
+			body:      `{"model":"route","input":"hi","previous_response_id":"resp_1","conversation":"conv_1"}`,
+			wantCode:  "invalid_value",
+			wantParam: "conversation",
+		},
+		{
+			name:      "previous_response_id and object conversation rejected",
+			body:      `{"model":"route","input":"hi","previous_response_id":"resp_1","conversation":{"id":"conv_1"}}`,
+			wantCode:  "invalid_value",
+			wantParam: "conversation",
+		},
+		{
+			name:      "previous_response_id and conversation rejected with omitted input",
+			body:      `{"model":"route","previous_response_id":"resp_1","conversation":"conv_1"}`,
+			wantCode:  "invalid_value",
+			wantParam: "conversation",
+		},
+		{
+			name:      "empty previous_response_id rejected with input",
+			body:      `{"model":"route","input":"hi","previous_response_id":""}`,
+			wantCode:  "invalid_value",
+			wantParam: "previous_response_id",
+		},
+		{
+			name:      "empty previous_response_id rejected with omitted input",
+			body:      `{"model":"route","previous_response_id":""}`,
+			wantCode:  "invalid_value",
+			wantParam: "previous_response_id",
+		},
+		{
+			name:      "empty previous_response_id rejected with null input",
+			body:      `{"model":"route","input":null,"previous_response_id":""}`,
+			wantCode:  "invalid_value",
+			wantParam: "previous_response_id",
+		},
+		{
+			name:      "non-string previous_response_id rejected",
+			body:      `{"model":"route","input":"hi","previous_response_id":123}`,
+			wantCode:  "invalid_value",
+			wantParam: "previous_response_id",
+		},
+		{
+			name:      "empty conversation string rejected with omitted input",
+			body:      `{"model":"route","conversation":""}`,
+			wantCode:  "invalid_value",
+			wantParam: "conversation",
+		},
+		{
+			name:      "empty conversation object id rejected with omitted input",
+			body:      `{"model":"route","conversation":{"id":""}}`,
+			wantCode:  "invalid_value",
+			wantParam: "conversation",
+		},
+		{
+			name: "previous_response_id with null conversation allowed",
+			body: `{"model":"route","input":"hi","previous_response_id":"resp_1","conversation":null}`,
+		},
+		{
+			name: "previous_response_id with null conversation and omitted input allowed",
+			body: `{"model":"route","previous_response_id":"resp_1","conversation":null}`,
+		},
+		{
+			name: "null previous_response_id with string conversation allowed",
+			body: `{"model":"route","input":"hi","previous_response_id":null,"conversation":"conv_1"}`,
+		},
+		{
+			name: "null previous_response_id with object conversation and null input allowed",
+			body: `{"model":"route","input":null,"previous_response_id":null,"conversation":{"id":"conv_1"}}`,
+		},
+		{
+			name: "both null with input allowed",
+			body: `{"model":"route","input":"hi","previous_response_id":null,"conversation":null}`,
+		},
+		{
+			name:      "both null with omitted input rejected",
+			body:      `{"model":"route","previous_response_id":null,"conversation":null}`,
+			wantCode:  "missing_required_parameter",
+			wantParam: "input",
+		},
+		{
+			name: "prompt continuation with omitted input allowed",
+			body: `{"model":"route","prompt":{"id":"pmpt_1"}}`,
+		},
+	}
+
+	for _, family := range []wire.Format{wire.Responses, wire.InputTokens} {
+		for _, tc := range cases {
+			t.Run(string(family)+"/"+tc.name, func(t *testing.T) {
+				doc, err := ParseSource([]byte(tc.body))
+				if err != nil {
+					t.Fatalf("ParseSource: %v", err)
+				}
+				accepted := sameValidation(t, family, doc)
+				_, err = Parse(family, []byte(tc.body))
+				if tc.wantCode == "" {
+					if err != nil {
+						t.Fatalf("expected valid request, got error: %v", err)
+					}
+					if !accepted {
+						t.Fatalf("expected sameValidation to accept request")
+					}
+					return
+				}
+				if accepted {
+					t.Fatalf("expected sameValidation to reject request")
+				}
+				var reqErr *wire.RequestError
+				if !errors.As(err, &reqErr) {
+					t.Fatalf("expected *wire.RequestError, got %T (%v)", err, err)
+				}
+				if reqErr.Code != tc.wantCode || reqErr.Param != tc.wantParam {
+					t.Fatalf("got code=%q param=%q, want code=%q param=%q", reqErr.Code, reqErr.Param, tc.wantCode, tc.wantParam)
+				}
+			})
+		}
+	}
+
+	t.Run("ValidateWithChanges rejects conflicting continuation fields", func(t *testing.T) {
+		req, err := Parse(wire.Responses, []byte(`{"model":"route","input":"hi","previous_response_id":"resp_1"}`))
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		err = ValidateWithChanges(req, map[string]json.RawMessage{"conversation": json.RawMessage(`"conv_1"`)}, nil)
+		var reqErr *wire.RequestError
+		if !errors.As(err, &reqErr) {
+			t.Fatalf("expected *wire.RequestError, got %T (%v)", err, err)
+		}
+		if reqErr.Code != "invalid_value" || reqErr.Param != "conversation" {
+			t.Fatalf("got code=%q param=%q, want code=%q param=%q", reqErr.Code, reqErr.Param, "invalid_value", "conversation")
+		}
+	})
+}
