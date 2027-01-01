@@ -7,7 +7,7 @@ import type { SdkExample } from './sdkSnippets';
 
 export type ConnectionPolicy = Pick<
   CreateApiKeyInput,
-  'scopes' | 'project_id' | 'allowed_routes' | 'allowed_route_groups'
+  'scopes' | 'project_id' | 'allowed_routes' | 'allowed_route_groups' | 'allowed_toolsets'
 > & { paused_at?: string | null };
 
 export function selectConnectionExample(

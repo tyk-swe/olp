@@ -702,3 +702,51 @@ it('returns focus to the publication trigger when the editor closes', async () =
     await eventually(() => expect(document.activeElement).toBe(trigger));
   }
 });
+
+it('renders Connect MCP clients pre-scoped to toolset_id for saved toolset publications', () => {
+  const toolsetPublication: Publication = {
+    id: 'ts-01J9',
+    project_id: 'proj-1',
+    kind: 'toolset',
+    name: 'Engineering Tools',
+    retired: false,
+    revision_id: 'rev-toolset-1',
+    etag: '"ts-01J9"',
+    draft: { project_id: 'proj-1', name: 'Engineering Tools', toolset: { tools: [] } }
+  };
+  const status = createRawSnippet(() => ({ render: () => '<span>Active</span>' }));
+  const draft = $state(publicationDraft(toolsetPublication));
+
+  const { target } = mountWithState(
+    PublicationEditor,
+    {
+      kind: 'toolsets',
+      current: toolsetPublication,
+      busy: false,
+      canPrice: false,
+      canManage: true,
+      canTrust: false,
+      unsaved: false,
+      inspected: null,
+      status,
+      projects: [{ id: 'proj-1', name: 'Core' }],
+      servers: [],
+      draft,
+      onWrite: vi.fn(),
+      onAbandon: vi.fn(),
+      onChooseServer: vi.fn(),
+      onSavePricing: vi.fn(),
+      onAddTool: vi.fn(),
+      onInspect: vi.fn()
+    },
+    { attach: true }
+  );
+
+  expect(target.textContent).toContain('Connect MCP clients');
+  expect(target.querySelector('.gateway-url-row code')?.textContent).toContain('/mcp?toolset_id=ts-01J9');
+  const parsed = JSON.parse(target.querySelector('pre')?.textContent ?? '') as {
+    mcpServers: Record<string, { url: string; headers: { Authorization: string } }>;
+  };
+  expect(parsed.mcpServers['engineering-tools'].url).toContain('/mcp?toolset_id=ts-01J9');
+  expect(parsed.mcpServers['engineering-tools'].headers.Authorization).toBe('Bearer ${env:OLP_API_KEY}');
+});

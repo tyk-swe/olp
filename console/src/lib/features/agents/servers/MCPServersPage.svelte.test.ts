@@ -160,7 +160,12 @@ it('opens the server detail page directly on Configuration without stacking tool
   await eventually(() => expect(findControl(target, 'Name').value).toBe('Original'));
 
   const tabLinks = [...target.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Server sections"] a')];
-  expect(tabLinks.map((a) => a.textContent?.trim())).toEqual(['Configuration', 'Certified tools', 'Live catalog']);
+  expect(tabLinks.map((a) => a.textContent?.trim())).toEqual([
+    'Configuration',
+    'Certified tools',
+    'Live catalog',
+    'Connect'
+  ]);
   expect(target.textContent).not.toContain('Live catalog review');
   expect(target.textContent).not.toContain('Raw certified catalog JSON');
 });
@@ -176,7 +181,7 @@ it('hides Live catalog tab for stdio servers, retired servers, and read-only rol
   await eventually(() => expect(findControl(stdioView.target, 'Name').value).toBe('Original'));
   expect(
     [...stdioView.target.querySelectorAll('nav[aria-label="Server sections"] a')].map((a) => a.textContent?.trim())
-  ).toEqual(['Configuration', 'Certified tools']);
+  ).toEqual(['Configuration', 'Certified tools', 'Connect']);
 
   const retiredServer = mcpServer({ retired_at: '2026-01-02T00:00:00Z' });
   serve(routes({ ...managerMembership, 'GET /api/v1/mcp-servers/server': () => retiredServer }), ['read', 'configure']);
@@ -193,7 +198,7 @@ it('hides Live catalog tab for stdio servers, retired servers, and read-only rol
   expect(readOnlyView.target.querySelector('form')).toBeNull();
   expect(
     [...readOnlyView.target.querySelectorAll('nav[aria-label="Server sections"] a')].map((a) => a.textContent?.trim())
-  ).toEqual(['Configuration', 'Certified tools']);
+  ).toEqual(['Configuration', 'Certified tools', 'Connect']);
 });
 
 it('keeps a refused approval visible after the server reloads', async () => {
@@ -1111,4 +1116,100 @@ it('shows REST dispatch changes before approval even when the tool schema is unc
   expect(page.target.textContent).not.toContain('Modified tools');
   expect(page.approvals).not.toHaveBeenCalled();
   expect(findButton(page.target, 'Approve and certify')).toBeTruthy();
+});
+
+it('renders a Connect tab on MCPServerDetailPage with matching published toolsets and federated /mcp fallback', async () => {
+  currentUrl.href = `${baseUrl}?tab=connect`;
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/mcp-servers/server': reviewedServer,
+      'GET /api/v1/toolsets': {
+        items: [
+          {
+            id: 'ts-match',
+            project_id: reviewedServer.project_id,
+            kind: 'toolset',
+            name: 'engineering-tools',
+            etag: 'etag-1',
+            revision_id: 'rev-1',
+            retired: false
+          },
+          {
+            id: 'ts-other',
+            project_id: reviewedServer.project_id,
+            kind: 'toolset',
+            name: 'unrelated-tools',
+            etag: 'etag-2',
+            revision_id: 'rev-2',
+            retired: false
+          }
+        ]
+      },
+      'GET /api/v1/toolsets/ts-match/revisions/rev-1': {
+        id: 'rev-1',
+        publication_id: 'ts-match',
+        project_id: reviewedServer.project_id,
+        kind: 'toolset',
+        digest: 'a'.repeat(64),
+        current: true,
+        labels: [],
+        definition: {
+          project_id: reviewedServer.project_id,
+          name: 'engineering-tools',
+          toolset: {
+            tools: [
+              {
+                server_id: reviewedServer.id,
+                revision_id: 'revision-1',
+                catalog_digest: 'a'.repeat(64),
+                name: 'search',
+                alias: 't_1'
+              }
+            ]
+          }
+        }
+      },
+      'GET /api/v1/toolsets/ts-other/revisions/rev-2': {
+        id: 'rev-2',
+        publication_id: 'ts-other',
+        project_id: reviewedServer.project_id,
+        kind: 'toolset',
+        digest: 'b'.repeat(64),
+        current: true,
+        labels: [],
+        definition: {
+          project_id: reviewedServer.project_id,
+          name: 'unrelated-tools',
+          toolset: {
+            tools: [
+              {
+                server_id: 'other-server',
+                revision_id: 'revision-9',
+                catalog_digest: 'b'.repeat(64),
+                name: 'ping',
+                alias: 't_2'
+              }
+            ]
+          }
+        }
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(MCPServerDetailPage, { serverId: reviewedServer.id }, { attach: true });
+
+  await eventually(() => {
+    expect(target.textContent).toContain('Connect MCP clients');
+    const select = findControl(target, 'Endpoint scope', HTMLSelectElement);
+    expect(select.value).toBe('ts-match');
+  });
+
+  const select = findControl(target, 'Endpoint scope', HTMLSelectElement);
+  expect([...select.options].map((option) => option.value)).toEqual(['ts-match', '']);
+  expect(target.querySelector('.gateway-url-row code')?.textContent).toContain('/mcp?toolset_id=ts-match');
+
+  setFieldValue(select, '');
+  expect(target.querySelector('.gateway-url-row code')?.textContent).toMatch(/\/mcp$/);
 });

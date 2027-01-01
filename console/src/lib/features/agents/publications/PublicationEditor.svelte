@@ -21,6 +21,7 @@
   import { publicationKeys, type PublicationKind } from '#lib/domain/publications/api.js';
   import { readResult } from '#lib/editing/result.js';
   import { listServers } from '#lib/features/agents/servers/serverApi.js';
+  import MCPConnectPanel from '#lib/features/agents/MCPConnectPanel.svelte';
   import { buildPlaygroundReplayHref } from '#lib/features/playground/playgroundParams.js';
   import { formatDate } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
@@ -469,6 +470,10 @@
         />
         <PromptEvalPanel publication={current} revisions={revisionList} {canManage} />
       {/key}
+    {:else if kind === 'toolsets' && current.revision_id && !current.retired}
+      <div class="stack">
+        <MCPConnectPanel heading="Connect MCP clients" toolsetId={current.id} serverName={current.name} />
+      </div>
     {/if}
     <div class="stack">
       <h3>Retire</h3>
