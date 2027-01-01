@@ -50,6 +50,7 @@ func (c *streamTransport) exchange(ctx context.Context, _ string, id int, method
 	if id == 0 {
 		return nil, nil
 	}
+	serverRequests := 0
 	for {
 		message, readErr := c.connection.Read(ctx)
 		if readErr != nil {
@@ -58,7 +59,14 @@ func (c *streamTransport) exchange(ctx context.Context, _ string, id int, method
 		switch reply := message.(type) {
 		case *jsonrpc.Request:
 			if reply.ID.IsValid() {
-				return nil, ErrTransport
+				serverRequests++
+				if serverRequests > maxServerRequestsPerExchange {
+					return nil, ErrTransport
+				}
+				if err := c.connection.Write(ctx, serverRequestResponse(reply.ID, reply.Method)); err != nil {
+					return nil, ErrTransport
+				}
+				continue
 			}
 			if reply.Method == "notifications/tools/list_changed" {
 				c.listChanged.Store(true)
