@@ -325,8 +325,22 @@ func TestCodeTokenBudgetsEnforcementAndLifecycle(t *testing.T) {
 	// Clear prior bound_violation attempt state so we can test monthly vs daily isolation cleanly.
 	mustExec(t, pool, `UPDATE olp.code_attempts SET state='settled' WHERE id=$1`, third.Attempt.ID)
 
+	// On the 1st of a UTC month, month start equals day start, so the 5000-token attempt
+	// inserted at month start is also counted in today's daily window (total 5565).
+	// Use a 5000 daily cap on days 2..31 to prove daily excludes the month-start attempt,
+	// and a 6000 daily cap on the 1st so the 100-token admission under the 6000 monthly cap
+	// is not blocked by the daily cap.
+	var isFirstOfMonth bool
+	if err := pool.QueryRow(t.Context(), `SELECT date_trunc('day',now() AT TIME ZONE 'UTC') = date_trunc('month',now() AT TIME ZONE 'UTC')`).Scan(&isFirstOfMonth); err != nil {
+		t.Fatal(err)
+	}
+	dailyCap := int64(5000)
+	if isFirstOfMonth {
+		dailyCap = 6000
+	}
+
 	// Disabled budgets do not block even an unbounded admission.
-	monthlyBudget := insertTokenBudget(t, pool, journey.route.ProjectID, userID, nil, nil, new(int64(5000)), new(int64(6000)), true)
+	monthlyBudget := insertTokenBudget(t, pool, journey.route.ProjectID, userID, nil, nil, new(dailyCap), new(int64(6000)), true)
 	insertTokenBudget(t, pool, journey.route.ProjectID, userID, nil, nil, new(int64(1)), new(int64(1)), false)
 
 	// Insert a historical attempt from the previous month (should be ignored by both day and month).
