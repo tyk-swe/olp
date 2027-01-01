@@ -354,6 +354,62 @@ func TestFingerprintConfigClaudeAdapter(t *testing.T) {
 	}
 }
 
+func TestFingerprintConfigCodexAndAntigravityAdapters(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		adapter     code.Adapter
+		profile     cloak.Profile
+		order       func(string, string) []string
+		wantProfile egress.FingerprintProfile
+		wantKey     string
+		samplePath  string
+	}{
+		{"codex cloaked with order", code.AdapterCodex, cloak.ProfileCodexCLI, cloak.CodexWireHeaderOrder, egress.ProfileChromeHTTP1, "codex-cli", "/responses"},
+		{"codex cloaked nil order", code.AdapterCodex, cloak.ProfileCodexCLI, nil, egress.ProfileChromeHTTP1, "codex-cli", "/responses"},
+		{"codex native ProfileNone", code.AdapterCodex, cloak.ProfileNone, nil, egress.ProfileChromeHTTP1, "codex-cli", "/responses"},
+		{"codex empty profile", code.AdapterCodex, "", nil, egress.ProfileChromeHTTP1, "codex-cli", "/responses"},
+		{"antigravity cloaked with order", code.AdapterAntigravity, cloak.ProfileAntigravity, cloak.AntigravityWireHeaderOrder, egress.ProfileAntigravityHTTP1, "antigravity", "/v1internal:streamGenerateContent"},
+		{"antigravity cloaked nil order", code.AdapterAntigravity, cloak.ProfileAntigravity, nil, egress.ProfileAntigravityHTTP1, "antigravity", "/v1internal:streamGenerateContent"},
+		{"antigravity ProfileNone", code.AdapterAntigravity, cloak.ProfileNone, nil, egress.ProfileAntigravityHTTP1, "antigravity", "/v1internal:streamGenerateContent"},
+		{"antigravity empty profile", code.AdapterAntigravity, "", nil, egress.ProfileAntigravityHTTP1, "antigravity", "/v1internal:streamGenerateContent"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := fingerprintConfig(tc.adapter, tc.profile, tc.order, true)
+			if cfg.Profile != tc.wantProfile {
+				t.Fatalf("Profile = %q, want %q", cfg.Profile, tc.wantProfile)
+			}
+			if cfg.HeaderOrderKey != tc.wantKey {
+				t.Fatalf("HeaderOrderKey = %q, want %q", cfg.HeaderOrderKey, tc.wantKey)
+			}
+			if cfg.HeaderOrder == nil {
+				t.Fatal("HeaderOrder = nil, want non-nil")
+			}
+			if len(cfg.HeaderOrder(http.MethodPost, tc.samplePath)) == 0 {
+				t.Fatal("HeaderOrder returned empty slice")
+			}
+		})
+	}
+
+	wsCodex := codeWebSocketFingerprintConfig(code.AdapterCodex)
+	if wsCodex.Profile != egress.ProfileChromeHTTP1 {
+		t.Fatalf("codex WS Profile = %q, want %q", wsCodex.Profile, egress.ProfileChromeHTTP1)
+	}
+	if wsCodex.HeaderOrderKey != "codex-cli" {
+		t.Fatalf("codex WS HeaderOrderKey = %q, want %q", wsCodex.HeaderOrderKey, "codex-cli")
+	}
+	if wsCodex.HeaderOrder == nil {
+		t.Fatal("codex WS HeaderOrder = nil, want non-nil")
+	}
+	if len(wsCodex.HeaderOrder(http.MethodGet, "/responses")) == 0 {
+		t.Fatal("codex WS HeaderOrder returned empty slice")
+	}
+
+	wsOther := codeWebSocketFingerprintConfig(code.AdapterOpenCodeGo)
+	if wsOther.Profile != egress.ProfileHTTP1Strict || wsOther.HeaderOrder != nil || wsOther.HeaderOrderKey != "" {
+		t.Fatalf("non-codex WS fingerprint config = %+v, want ProfileHTTP1Strict with no HeaderOrder", wsOther)
+	}
+}
+
 func TestNativeNonClaudeMessagesSanitizationAndBetaGuard(t *testing.T) {
 	adapters := []code.Adapter{
 		code.AdapterOpenCodeGo,

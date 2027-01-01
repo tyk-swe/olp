@@ -90,6 +90,10 @@ func chromeHTTP1ClientHelloSpec() *utls.ClientHelloSpec {
 	return &spec
 }
 
+func antigravityHTTP1ClientHelloSpec() *utls.ClientHelloSpec {
+	return chromeHTTP1ClientHelloSpec()
+}
+
 func dialUTLS(
 	ctx context.Context,
 	prep preparedConnection,

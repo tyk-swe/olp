@@ -26,12 +26,13 @@ const (
 	ProfileClaudeCodeNodeTLS FingerprintProfile = "claude-code-node-tls"
 	ProfileChromeAuto        FingerprintProfile = "chrome-auto"
 	ProfileChromeHTTP1       FingerprintProfile = "chrome-http1"
+	ProfileAntigravityHTTP1  FingerprintProfile = "antigravity-http1"
 	ProfileHTTP1Strict       FingerprintProfile = "http1-strict"
 )
 
 func (p FingerprintProfile) Valid() bool {
 	switch p {
-	case ProfileDefault, ProfileClaudeCodeNodeTLS, ProfileChromeAuto, ProfileChromeHTTP1, ProfileHTTP1Strict:
+	case ProfileDefault, ProfileClaudeCodeNodeTLS, ProfileChromeAuto, ProfileChromeHTTP1, ProfileAntigravityHTTP1, ProfileHTTP1Strict:
 		return true
 	default:
 		return false
@@ -151,6 +152,8 @@ func (p Policy) newFingerprintTransport(cfg FingerprintConfig, opts clientOption
 		return buildChromeAutoTransport(prep, cfg, defaultSessionCacheCapacity), nil
 	case ProfileChromeHTTP1:
 		return buildHTTP1UTLSTransport(prep, cfg, defaultSessionCacheCapacity, chromeHTTP1ClientHelloSpec), nil
+	case ProfileAntigravityHTTP1:
+		return buildHTTP1UTLSTransport(prep, cfg, defaultSessionCacheCapacity, antigravityHTTP1ClientHelloSpec), nil
 	case ProfileHTTP1Strict:
 		return buildStandardFingerprintTransport(prep, cfg, false), nil
 	default:

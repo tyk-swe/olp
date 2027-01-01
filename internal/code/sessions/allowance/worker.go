@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/cloak"
 	"github.com/tyk-swe/olp/internal/code/plans"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
@@ -205,10 +206,10 @@ func (r *Reader) httpClient(ctx context.Context, entry DueAccount) (*http.Client
 		}
 		secret = resolved
 	}
-	if entry.Configuration.ProfileID == "codex-subscription" {
+	if fp, ok := allowanceFingerprintConfig(entry.Configuration.ProfileID); ok {
 		client, err := r.Egress.FingerprintClient(
 			"account:"+entry.Account.ID,
-			egress.FingerprintConfig{Profile: egress.ProfileChromeAuto},
+			fp,
 			egress.WithConnectionOptions(entry.Configuration.Options.Network),
 			egress.WithNetworkSecret(secret),
 			egress.WithResponseHeaderTimeout(readTimeout),
@@ -223,6 +224,17 @@ func (r *Reader) httpClient(ctx context.Context, entry DueAccount) (*http.Client
 		return nil, nil, err
 	}
 	return client, client.CloseIdleConnections, nil
+}
+
+func allowanceFingerprintConfig(profileID string) (egress.FingerprintConfig, bool) {
+	if profileID == "codex-subscription" {
+		return egress.FingerprintConfig{
+			Profile:        egress.ProfileChromeHTTP1,
+			HeaderOrder:    cloak.CodexWireHeaderOrder,
+			HeaderOrderKey: "codex-cli",
+		}, true
+	}
+	return egress.FingerprintConfig{}, false
 }
 
 type fetchResult struct {

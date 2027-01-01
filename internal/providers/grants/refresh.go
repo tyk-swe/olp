@@ -262,9 +262,11 @@ func (r *Refresher) client(ctx context.Context, conn *pgx.Conn, g *dueGrant) (*h
 func FingerprintProfile(profileID string) egress.FingerprintProfile {
 	switch profileID {
 	case "codex-subscription":
-		return egress.ProfileChromeAuto
+		return egress.ProfileChromeHTTP1
 	case "claude-subscription":
 		return egress.ProfileClaudeCodeNodeTLS
+	case "antigravity-subscription":
+		return egress.ProfileAntigravityHTTP1
 	default:
 		return egress.ProfileDefault
 	}

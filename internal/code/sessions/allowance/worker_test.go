@@ -2,15 +2,19 @@ package allowance
 
 import (
 	"context"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/worker"
 
 	"github.com/tyk-swe/olp/internal/code"
@@ -353,5 +357,51 @@ func TestReadMiniMaxActiveAllowanceUnchanged(t *testing.T) {
 	}
 	if len(store.observed) != 1 || len(store.completed) != 1 || len(store.health) != 0 {
 		t.Fatalf("minimax observed %v completed %v health %v", store.observed, store.completed, store.health)
+	}
+}
+
+func TestCodexAllowanceUsesChromeHTTP1Fingerprint(t *testing.T) {
+	fp, ok := allowanceFingerprintConfig(codex.ProfileID)
+	if !ok {
+		t.Fatalf("expected fingerprint config for %q", codex.ProfileID)
+	}
+	if fp.Profile != egress.ProfileChromeHTTP1 {
+		t.Fatalf("Profile = %q, want %q", fp.Profile, egress.ProfileChromeHTTP1)
+	}
+	if fp.HeaderOrder == nil || fp.HeaderOrderKey == "" {
+		t.Fatalf("expected non-nil HeaderOrder and non-empty HeaderOrderKey, got %+v", fp)
+	}
+	if _, ok := allowanceFingerprintConfig(plans.MiniMaxProfile); ok {
+		t.Fatalf("unexpected fingerprint config for %q", plans.MiniMaxProfile)
+	}
+
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Proto", r.Proto)
+		_, _ = io.WriteString(w, "ok")
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	rootsPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
+	entry := dueAccount()
+	entry.Configuration.Options.Network = &egress.ConnectionOptions{TrustRootsPEM: rootsPEM}
+	r := &Reader{
+		Egress: &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}},
+		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	client, cleanup, err := r.httpClient(t.Context(), entry)
+	if err != nil {
+		t.Fatalf("httpClient: %v", err)
+	}
+	defer cleanup()
+
+	resp, err := client.Get(srv.URL + "/backend-api/wham/usage")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if got := resp.Header.Get("X-Proto"); got != "HTTP/1.1" {
+		t.Fatalf("codex allowance negotiated %q against HTTP/2 server, want HTTP/1.1", got)
 	}
 }
