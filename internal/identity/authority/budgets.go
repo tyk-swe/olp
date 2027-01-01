@@ -107,20 +107,9 @@ func (a *Authority) aggregateLimits() []aggregateLimit {
 	return result
 }
 
-func (l *ApplicableLimits) aggregateBoundary(b aggregateLimit) CostBoundary {
-	p, account := b.policy, b.account
-	var id string
-	if account.Level == "attribution" {
-		id = limits.AttributionBudgetID(ptr.Value(l.project), account.Key, account.Value)
-	} else if account.Key != "" {
-		id = limits.AggregateBudgetID(account.Level, account.Key)
-	}
-	owner := limits.Owner{ID: id, Kind: limits.OwnerAggregate, Basis: p.Basis()}
-	budget := limits.BudgetWithTotal(owner, p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, p.TotalCostLimit, p.BudgetDuration, l.increases[id])
-	mode := p.EnforcementMode
-	if mode == "" {
-		mode = "hard"
-	}
+func (l *ApplicableLimits) costBoundary(owner limits.Owner, lookup string, aggregate *AggregateAccount, p AdmissionLimits) CostBoundary {
+	budget := limits.BudgetWithTotal(owner, p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, p.TotalCostLimit, p.BudgetDuration, l.increases[owner.ID])
+	mode := p.EffectiveEnforcementMode()
 	if budget != nil {
 		budget.Soft = p.IsSoft()
 		budget.EnforcementMode = mode
@@ -132,8 +121,8 @@ func (l *ApplicableLimits) aggregateBoundary(b aggregateLimit) CostBoundary {
 	}
 	return CostBoundary{
 		Owner:                     owner,
-		Lookup:                    limits.AggregateBudgetLookup(id),
-		Aggregate:                 &account,
+		Lookup:                    lookup,
+		Aggregate:                 aggregate,
 		Budget:                    budget,
 		RequestsPerMinute:         p.RequestsPerMinute,
 		TokensPerMinute:           p.TokensPerMinute,
@@ -144,6 +133,18 @@ func (l *ApplicableLimits) aggregateBoundary(b aggregateLimit) CostBoundary {
 		ThrottleRequestsPerMinute: p.ThrottleRequestsPerMinute,
 		ThrottleTokensPerMinute:   p.ThrottleTokensPerMinute,
 	}
+}
+
+func (l *ApplicableLimits) aggregateBoundary(b aggregateLimit) CostBoundary {
+	p, account := b.policy, b.account
+	var id string
+	if account.Level == "attribution" {
+		id = limits.AttributionBudgetID(ptr.Value(l.project), account.Key, account.Value)
+	} else if account.Key != "" {
+		id = limits.AggregateBudgetID(account.Level, account.Key)
+	}
+	owner := limits.Owner{ID: id, Kind: limits.OwnerAggregate, Basis: p.Basis()}
+	return l.costBoundary(owner, limits.AggregateBudgetLookup(id), &account, p.admissionLimits())
 }
 
 func (l *ApplicableLimits) Aggregates(yield func(CostBoundary) bool) {

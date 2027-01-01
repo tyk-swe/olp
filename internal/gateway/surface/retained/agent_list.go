@@ -21,10 +21,10 @@ import (
 
 type agentListing struct {
 	server    surface
-	r         *http.Request
 	x         *kernel.Run
 	authority authority.Authority
 	endpoint  retained.Endpoint
+	size      int
 	workers   int
 }
 
@@ -32,6 +32,28 @@ type agentListed struct {
 	resource *resources.Resource
 	pin      *kernel.Pin
 	route    *routing.Route
+}
+
+type agentScan struct {
+	cursor    string
+	pending   []*resources.Resource
+	lastBatch bool
+	exhausted bool
+	ready     []agentListed
+	overall   time.Duration
+}
+
+type agentReservation struct {
+	stateReserved bool
+	costChecked   bool
+	admitted      map[string]bool
+}
+
+type agentPage struct {
+	items     []json.RawMessage
+	delivered []*kernel.PinnedExchange
+	last      *resources.Resource
+	more      bool
 }
 
 type agentFetchResult struct {
@@ -44,38 +66,35 @@ type agentFetchResult struct {
 }
 
 func (s surface) listRetainedLifecycle(w http.ResponseWriter, r *http.Request, x *kernel.Run, a authority.Authority, e retained.Endpoint, fail func(*fault.Error)) int {
-	l := agentListing{server: s, r: r, x: x, authority: a, endpoint: e}
-	rows, more, err := l.rows()
+	query := r.URL.Query()
+	size, refusal := agentPageSize(query.Get("page_size"))
+	if refusal != nil {
+		fail(refusal)
+		return refusal.Status
+	}
+	l := agentListing{server: s, x: x, authority: a, endpoint: e, size: size}
+	scan, err := l.fill(r.Context(), agentScan{cursor: query.Get("page_token"), ready: make([]agentListed, 0, size+1)}, size)
 	if err != nil {
 		fail(err)
 		return err.Status
 	}
-	ready, overall, err := l.ready(rows)
-	if err != nil {
-		fail(err)
-		return err.Status
-	}
-	ctx, cancel := retainedPageDeadline(r.Context(), len(ready), overall)
+	ctx, cancel := retainedPageDeadline(r.Context(), len(scan.ready), scan.overall)
 	defer cancel()
-	if err := l.reserve(ctx, ready, overall); err != nil {
-		fail(err)
-		return err.Status
-	}
-	items, delivered, err := l.read(ctx, ready)
+	page, err := l.read(ctx, scan)
 	if err != nil {
 		fail(err)
 		return err.Status
 	}
-	response := map[string]any{e.Collection: items}
-	if more && len(rows) > 0 {
-		response["next_page_token"] = rows[len(rows)-1].ID
+	response := map[string]any{e.Collection: page.items}
+	if page.more && page.last != nil {
+		response["next_page_token"] = page.last.ID
 	}
 	body, err := encodeRetainedPage(response)
 	if err != nil {
 		fail(err)
 		return err.Status
 	}
-	s.kernel.Settle.WriteStateJSONStatus(w, x, body, http.StatusOK, delivered...)
+	s.kernel.Settle.WriteStateJSONStatus(w, x, body, http.StatusOK, page.delivered...)
 	return http.StatusOK
 }
 
@@ -90,139 +109,179 @@ func agentPageSize(raw string) (int, *fault.Error) {
 	return size, nil
 }
 
-func (l agentListing) rows() ([]*resources.Resource, bool, *fault.Error) {
-	query := l.r.URL.Query()
-	size, refusal := agentPageSize(query.Get("page_size"))
-	if refusal != nil {
-		return nil, false, refusal
+func (l agentListing) fill(ctx context.Context, from agentScan, target int) (agentScan, *fault.Error) {
+	scan := from
+	for len(scan.ready) <= target && !scan.exhausted {
+		next, refusal := l.advance(ctx, scan, target)
+		if refusal != nil {
+			return scan, refusal
+		}
+		scan = next
 	}
-	rows, err := l.server.store.ListLifecycle(l.r.Context(), l.endpoint.Kind, l.x.Caller.KeyID(), size+1, query.Get("page_token"))
-	if errors.Is(err, resources.ErrNotFound) {
-		return nil, false, fault.InvalidRequest("invalid_parameter", "The page token is unavailable for this owner.", nil)
-	}
-	if err != nil {
-		return nil, false, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider state is unavailable.")
-	}
-	if len(rows) > size {
-		return rows[:size], true, nil
-	}
-	return rows, false, nil
+	return scan, nil
 }
 
-func (l agentListing) ready(rows []*resources.Resource) ([]agentListed, time.Duration, *fault.Error) {
-	resolvedByPos, batchErr := l.server.resolveRetainedRows(l.r.Context(), l.x, l.authority, rows, l.endpoint.Operation)
-	if batchErr != nil {
-		return nil, 0, batchErr
+func (l agentListing) advance(ctx context.Context, from agentScan, target int) (agentScan, *fault.Error) {
+	scan := from
+	if len(scan.pending) == 0 {
+		fetchLimit := min(max(target+1-len(scan.ready), 101), 1001)
+		rows, err := l.server.store.ListLifecycle(ctx, l.endpoint.Kind, l.x.Caller.KeyID(), fetchLimit, scan.cursor)
+		if errors.Is(err, resources.ErrNotFound) {
+			return scan, fault.InvalidRequest("invalid_parameter", "The page token is unavailable for this owner.", nil)
+		}
+		if err != nil {
+			return scan, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider state is unavailable.")
+		}
+		scan.pending, scan.lastBatch = rows, len(rows) < fetchLimit
+		if len(rows) == 0 {
+			scan.exhausted = true
+			return scan, nil
+		}
 	}
-	ready := make([]agentListed, 0, len(rows))
-	var overall time.Duration
-	for pos, resource := range rows {
+	resolvedByPos, batchErr := l.server.resolveRetainedRows(ctx, l.x, l.authority, scan.pending, l.endpoint.Operation)
+	if batchErr != nil {
+		return scan, batchErr
+	}
+	consumed := 0
+	for pos, resource := range scan.pending {
+		consumed++
+		scan.cursor = resource.ID
 		res := resolvedByPos[pos]
 		if res == nil {
 			continue
 		}
 		if res.Err != nil {
 			if res.Err.Status != http.StatusNotFound && res.Err.Status != http.StatusConflict {
-				return nil, 0, res.Err
+				return scan, res.Err
 			}
 			continue
 		}
 		pin, route := res.Pin, res.Route
 		if err := l.x.GuardrailSurfaceGate(route); err != nil {
-			return nil, 0, err
+			return scan, err
 		}
 		if err := l.server.kernel.Retained.RetainedControlPolicy(l.x, pin, route); err != nil {
-			return nil, 0, err
+			return scan, err
 		}
-		ready = append(ready, agentListed{resource: resource, pin: pin, route: route})
 		timeout := time.Duration(route.OverallTimeout) * time.Millisecond
-		if len(ready) == 1 || timeout < overall {
-			overall = timeout
+		if len(scan.ready) == 0 || timeout < scan.overall {
+			scan.overall = timeout
+		}
+		scan.ready = append(scan.ready, agentListed{resource: resource, pin: pin, route: route})
+		if len(scan.ready) > target {
+			break
 		}
 	}
-	return ready, overall, nil
+	scan.pending = scan.pending[consumed:]
+	scan.exhausted = len(scan.pending) == 0 && scan.lastBatch
+	return scan, nil
 }
 
-func (l agentListing) reserve(ctx context.Context, ready []agentListed, overall time.Duration) *fault.Error {
+func (l agentListing) reserve(ctx context.Context, resv *agentReservation, ready []agentListed, overall time.Duration) *fault.Error {
 	if len(ready) == 0 {
 		return nil
 	}
 	s, x := l.server, l.x
-	if err := s.kernel.Retained.ReserveState(ctx, x, l.authority, overall); err != nil {
-		return err
+	if !resv.stateReserved {
+		if err := s.kernel.Retained.ReserveState(ctx, x, l.authority, overall); err != nil {
+			return err
+		}
+		resv.stateReserved = true
+	}
+	if resv.admitted == nil {
+		resv.admitted = make(map[string]bool)
 	}
 	authority := x.AdmissionAuthority(l.authority)
-	admitted := make(map[string]bool)
-	costChecked := false
 	for _, entry := range ready {
-		if admitted[entry.route.Slug] {
+		if resv.admitted[entry.route.Slug] {
 			continue
 		}
-		lease, err := s.admission.ReserveRouteRead(ctx, authority.LimitsFor(entry.route.Slug), overall, &costChecked)
+		lease, err := s.admission.ReserveRouteRead(ctx, authority.LimitsFor(entry.route.Slug), overall, &resv.costChecked)
 		if err != nil {
 			return err
 		}
 		if lease != nil {
 			x.Accounting.JoinLease(lease)
 		}
-		admitted[entry.route.Slug] = true
+		resv.admitted[entry.route.Slug] = true
 	}
 	return nil
 }
 
-func (l agentListing) read(ctx context.Context, ready []agentListed) ([]json.RawMessage, []*kernel.PinnedExchange, *fault.Error) {
-	items := make([]json.RawMessage, 0, len(ready))
-	var delivered []*kernel.PinnedExchange
-	if len(ready) == 0 {
-		return items, delivered, nil
-	}
-	results, fetchErr := fanoutRetained(ctx, len(ready), l.workers, func(wctx context.Context, i int) (agentFetchResult, bool, *fault.Error) {
-		res := l.fetchItem(wctx, ctx, ready[i])
-		return res, res.cancelled, res.err
-	})
-	for i := range results {
-		results[i].exchange.Attach()
-	}
-	if fetchErr != nil {
-		return nil, nil, fetchErr
-	}
-
-	live := make([]agentFetchResult, 0, len(ready))
-	for i := range results {
-		res := results[i]
-		if res.lost {
-			if err := l.server.pinned.ReconcileNotFound(ctx, res.resource.ID, nil, fault.ServerError(503, "provider_state_unavailable", "The deleted resource could not be reconciled.")); err != nil {
-				return nil, nil, err
+func (l agentListing) read(ctx context.Context, from agentScan) (agentPage, *fault.Error) {
+	scan := from
+	page := agentPage{items: make([]json.RawMessage, 0, l.size)}
+	var resv agentReservation
+	next, bodySize := 0, 256
+	for len(page.items) < l.size && (next < len(scan.ready) || !scan.exhausted) {
+		needed := l.size - len(page.items)
+		if len(scan.ready)-next <= needed && !scan.exhausted {
+			refilled, refusal := l.fill(ctx, scan, next+needed)
+			if refusal != nil {
+				return page, refusal
 			}
-			continue
+			scan = refilled
 		}
-		if res.exchange == nil {
-			continue
+		batchLen := min(needed, len(scan.ready)-next)
+		if batchLen == 0 {
+			break
 		}
-		live = append(live, res)
-	}
-	if len(live) == 0 {
-		return items, delivered, nil
-	}
+		batch := scan.ready[next : next+batchLen]
+		next += batchLen
 
-	projInputs := make([]agentProjectionInput, len(live))
-	for i, item := range live {
-		projInputs[i] = agentProjectionInput{resource: item.resource, rewrite: item.rewrite}
-	}
-	projected, failedIdx, projectErr := l.server.projectRetainedAgents(ctx, projInputs)
-	if projectErr != nil {
-		return nil, nil, projectionError(live[failedIdx].exchange, projectErr)
-	}
-	size := 256
-	for i, item := range live {
-		size += len(projected[i]) + 1
-		if size > pinned.RetainedBodyLimit {
-			return nil, nil, fault.ServerError(502, "provider_protocol_error", "The resource page exceeds the supported response size; request a smaller page.")
+		if err := l.reserve(ctx, &resv, batch, scan.overall); err != nil {
+			return page, err
 		}
-		items = append(items, projected[i])
-		delivered = append(delivered, item.exchange)
+
+		results, fetchErr := fanoutRetained(ctx, len(batch), l.workers, func(wctx context.Context, i int) (agentFetchResult, bool, *fault.Error) {
+			res := l.fetchItem(wctx, ctx, batch[i])
+			return res, res.cancelled, res.err
+		})
+		for i := range results {
+			results[i].exchange.Attach()
+		}
+		if fetchErr != nil {
+			return page, fetchErr
+		}
+
+		live := make([]agentFetchResult, 0, len(batch))
+		for i := range results {
+			res := results[i]
+			if res.lost {
+				if err := l.server.pinned.ReconcileNotFound(ctx, res.resource.ID, nil, fault.ServerError(503, "provider_state_unavailable", "The deleted resource could not be reconciled.")); err != nil {
+					return page, err
+				}
+				continue
+			}
+			if res.exchange == nil {
+				continue
+			}
+			live = append(live, res)
+		}
+		if len(live) == 0 {
+			continue
+		}
+
+		projInputs := make([]agentProjectionInput, len(live))
+		for i, item := range live {
+			projInputs[i] = agentProjectionInput{resource: item.resource, rewrite: item.rewrite}
+		}
+		projected, failedIdx, projectErr := l.server.projectRetainedAgents(ctx, projInputs)
+		if projectErr != nil {
+			return page, projectionError(live[failedIdx].exchange, projectErr)
+		}
+		for i, item := range live {
+			bodySize += len(projected[i]) + 1
+			if bodySize > pinned.RetainedBodyLimit {
+				return page, fault.ServerError(502, "provider_protocol_error", "The resource page exceeds the supported response size; request a smaller page.")
+			}
+			page.items = append(page.items, projected[i])
+			page.delivered = append(page.delivered, item.exchange)
+			page.last = item.resource
+		}
 	}
-	return items, delivered, nil
+	page.more = next < len(scan.ready) || !scan.exhausted
+	return page, nil
 }
 
 func (l agentListing) fetchItem(poolCtx, parentCtx context.Context, entry agentListed) agentFetchResult {

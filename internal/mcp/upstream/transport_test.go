@@ -24,21 +24,23 @@ import (
 func TestDecodeToolResultAcceptsTextAndMedia(t *testing.T) {
 	data := base64.StdEncoding.EncodeToString([]byte("bytes"))
 	cases := []struct {
-		name          string
-		raw           string
-		wantMediaType string
-		wantMimeType  string
-		wantTextAnn   string
-		wantTextMeta  string
-		wantMediaAnn  string
-		wantMediaMeta string
-		wantTopMeta   string
+		name           string
+		raw            string
+		wantMediaType  string
+		wantMimeType   string
+		wantStructured string
+		wantTextAnn    string
+		wantTextMeta   string
+		wantMediaAnn   string
+		wantMediaMeta  string
+		wantTopMeta    string
 	}{
 		{
-			name:          "text_and_media",
-			raw:           `{"content":[{"type":"text","text":"hello"},{"type":"image","data":"` + data + `","mimeType":"image/png"}],"structuredContent":{"ok":true}}`,
-			wantMediaType: "image",
-			wantMimeType:  "image/png",
+			name:           "text_and_media",
+			raw:            `{"content":[{"type":"text","text":"hello"},{"type":"image","data":"` + data + `","mimeType":"image/png"}],"structuredContent":{"ok":true}}`,
+			wantMediaType:  "image",
+			wantMimeType:   "image/png",
+			wantStructured: `{"ok":true}`,
 		},
 		{
 			name: "meta_and_annotations",
@@ -66,12 +68,13 @@ func TestDecodeToolResultAcceptsTextAndMedia(t *testing.T) {
 					"olp.toolset_revision_id": "tsr_1"
 				}
 			}`,
-			wantMediaType: "image",
-			wantMimeType:  "image/png",
-			wantTextAnn:   `{"audience":["user"],"priority":0.5}`,
-			wantTextMeta:  `{"source":"upstream"}`,
-			wantMediaMeta: `{"trace":"abc"}`,
-			wantTopMeta:   `{"olp.attempt_id":"att_1","olp.dispatch_id":"disp_1","olp.toolset_id":"ts_1","olp.toolset_revision_id":"tsr_1"}`,
+			wantMediaType:  "image",
+			wantMimeType:   "image/png",
+			wantStructured: `{"ok":true}`,
+			wantTextAnn:    `{"audience":["user"],"priority":0.5}`,
+			wantTextMeta:   `{"source":"upstream"}`,
+			wantMediaMeta:  `{"trace":"abc"}`,
+			wantTopMeta:    `{"olp.attempt_id":"att_1","olp.dispatch_id":"disp_1","olp.toolset_id":"ts_1","olp.toolset_revision_id":"tsr_1"}`,
 		},
 		{
 			name: "audio_meta_and_annotations",
@@ -141,6 +144,7 @@ func TestDecodeToolResultAcceptsTextAndMedia(t *testing.T) {
 			assertRawJSON(t, "content[0].Meta", result.Content[0].Meta, tc.wantTextMeta)
 			assertRawJSON(t, "content[1].Annotations", result.Content[1].Annotations, tc.wantMediaAnn)
 			assertRawJSON(t, "content[1].Meta", result.Content[1].Meta, tc.wantMediaMeta)
+			assertRawJSON(t, "result.StructuredContent", result.StructuredContent, tc.wantStructured)
 			assertRawJSON(t, "result.Meta", result.Meta, tc.wantTopMeta)
 
 			marshaled, err := json.Marshal(result)
@@ -150,6 +154,11 @@ func TestDecodeToolResultAcceptsTextAndMedia(t *testing.T) {
 			var rawTop map[string]json.RawMessage
 			if err := json.Unmarshal(marshaled, &rawTop); err != nil {
 				t.Fatalf("unmarshal marshaled result: %v", err)
+			}
+			if structuredVal, hasStructured := rawTop["structuredContent"]; hasStructured != (tc.wantStructured != "") {
+				t.Fatalf("marshaled structuredContent present=%t, want %t (raw=%s)", hasStructured, tc.wantStructured != "", marshaled)
+			} else if hasStructured {
+				assertRawJSON(t, "marshaled structuredContent", structuredVal, tc.wantStructured)
 			}
 			if _, hasTopMeta := rawTop["_meta"]; hasTopMeta != (tc.wantTopMeta != "") {
 				t.Fatalf("marshaled top-level _meta present=%t, want %t (raw=%s)", hasTopMeta, tc.wantTopMeta != "", marshaled)
@@ -186,6 +195,7 @@ func TestDecodeToolResultAcceptsTextAndMedia(t *testing.T) {
 			assertRawJSON(t, "roundTripped content[0].Meta", roundTripped.Content[0].Meta, tc.wantTextMeta)
 			assertRawJSON(t, "roundTripped content[1].Annotations", roundTripped.Content[1].Annotations, tc.wantMediaAnn)
 			assertRawJSON(t, "roundTripped content[1].Meta", roundTripped.Content[1].Meta, tc.wantMediaMeta)
+			assertRawJSON(t, "roundTripped result.StructuredContent", roundTripped.StructuredContent, tc.wantStructured)
 			assertRawJSON(t, "roundTripped result.Meta", roundTripped.Meta, tc.wantTopMeta)
 		})
 	}
@@ -201,7 +211,7 @@ func TestDecodeToolResultRejections(t *testing.T) {
 		`{"content":[{"type":"image","data":"eA=="}]}`,
 		`{"content":[{"type":"resource","text":"x"}]}`,
 		`{"content":[],"structuredContent":[1,2]}`,
-		`{"content":[],"unknown":true}`,
+		`{"content":[],"structuredContent":"bad"}`,
 		`{"content":[],"_meta":[]}`,
 		`{"content":[],"_meta":"bad"}`,
 		`{"content":[],"_meta":123}`,
@@ -210,7 +220,6 @@ func TestDecodeToolResultRejections(t *testing.T) {
 		`{"content":[{"type":"text","text":"x","annotations":"bad"}]}`,
 		`{"content":[{"type":"text","text":"x","_meta":[]}]}`,
 		`{"content":[{"type":"text","text":"x","_meta":false}]}`,
-		`{"content":[{"type":"text","text":"x","unknown":true}]}`,
 	}
 	for _, raw := range cases {
 		if _, err := decodeToolResult(json.RawMessage(raw)); !errors.Is(err, ErrTransport) {
@@ -239,7 +248,6 @@ func TestDecodeResultRequiresMatchingReply(t *testing.T) {
 		`{"jsonrpc":"2.0","id":7,"error":{"code":"-32602","message":"string code"}}`,
 		`{"jsonrpc":"2.0","id":7,"error":{"code":-32602}}`,
 		`{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":123}}`,
-		`{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":"bad","extra":true}}`,
 	} {
 		if err := decodeResult([]byte(raw), 7, &out); !errors.Is(err, ErrTransport) {
 			t.Errorf("decodeResult(%s) err = %v, want ErrTransport", raw, err)
@@ -402,7 +410,6 @@ func TestDecodeToolResultRejectsMalformedResources(t *testing.T) {
 		`{"content":[{"type":"resource","resource":{"uri":"file:///a","text":"x","blob":"eA=="}}]}`,
 		`{"content":[{"type":"resource","resource":{"uri":"file:///a","blob":"not-base64!"}}]}`,
 		`{"content":[{"type":"resource","resource":{"uri":"file:///a","text":"x","_meta":[]}}]}`,
-		`{"content":[{"type":"resource","resource":{"uri":"file:///a","text":"x","unknown":1}}]}`,
 		`{"content":[{"type":"resource","uri":"file:///a","resource":{"uri":"file:///a","text":"x"}}]}`,
 		`{"content":[{"type":"resource_link"}]}`,
 		`{"content":[{"type":"resource_link","uri":"file:///a"}]}`,
@@ -414,7 +421,6 @@ func TestDecodeToolResultRejectsMalformedResources(t *testing.T) {
 		`{"content":[{"type":"resource_link","uri":"file:///a","name":"a","icons":[null]}]}`,
 		`{"content":[{"type":"resource_link","uri":"file:///a","name":"a","icons":[{"src":""}]}]}`,
 		`{"content":[{"type":"resource_link","uri":"file:///a","name":"a","icons":[{"src":"https://example.com/i.png","theme":"invalid"}]}]}`,
-		`{"content":[{"type":"resource_link","uri":"file:///a","name":"a","icons":[{"src":"https://example.com/i.png","unknown":true}]}]}`,
 		`{"content":[{"type":"resource_link","uri":"file:///a","name":"a","annotations":[]}]}`,
 		`{"content":[{"type":"resource_link","uri":"file:///a","name":"a","_meta":"bad"}]}`,
 		`{"content":[{"type":"text","text":"hi","uri":"file:///a"}]}`,
@@ -797,7 +803,137 @@ func TestStreamableRepliesPreserveSSEFraming(t *testing.T) {
 }
 
 func TestDecodeToolResultRejectsTrailingTokens(t *testing.T) {
-	if _, err := decodeToolResult(json.RawMessage(`{"content":[]} {"content":[]}`)); err == nil {
-		t.Fatal("decodeToolResult accepted trailing JSON object")
+	if _, err := decodeToolResult(json.RawMessage(`{"content":[]} {"content":[]}`)); !errors.Is(err, ErrTransport) {
+		t.Fatalf("decodeToolResult trailing token err = %v, want ErrTransport", err)
 	}
+	if err := decodeRPCError(json.RawMessage(`{"code":-32602,"message":"bad"} {"extra":1}`)); !errors.Is(err, ErrTransport) {
+		t.Fatalf("decodeRPCError trailing token err = %v, want ErrTransport", err)
+	}
+	if _, err := decodeReadResourceResult(json.RawMessage(`{"contents":[]} {"contents":[]}`)); !errors.Is(err, ErrTransport) {
+		t.Fatalf("decodeReadResourceResult trailing token err = %v, want ErrTransport", err)
+	}
+	if _, err := decodeGetPromptResult(json.RawMessage(`{"messages":[]} {"messages":[]}`)); !errors.Is(err, ErrTransport) {
+		t.Fatalf("decodeGetPromptResult trailing token err = %v, want ErrTransport", err)
+	}
+}
+
+func TestDecodersAcceptUnknownExtensionFields(t *testing.T) {
+	t.Run("rpc_error", func(t *testing.T) {
+		var out struct {
+			Value string `json:"value"`
+		}
+		err := decodeResult([]byte(`{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":"bad","extra":true,"vendor":{"detail":1}}}`), 7, &out)
+		rpcErr, ok := errors.AsType[*RPCError](err)
+		if !ok || errors.Is(err, ErrTransport) {
+			t.Fatalf("decodeResult err = %v, want *RPCError", err)
+		}
+		if rpcErr.Code != -32602 || rpcErr.Message != "bad" || rpcErr.Data != nil {
+			t.Fatalf("rpcErr = %+v, want code=-32602 message=%q data=nil", rpcErr, "bad")
+		}
+	})
+
+	t.Run("tool_result", func(t *testing.T) {
+		raw := `{
+			"content": [
+				{
+					"type": "text",
+					"text": "hello",
+					"unknown": true
+				},
+				{
+					"type": "resource",
+					"resource": {
+						"uri": "file:///a",
+						"text": "body",
+						"unknown": 1
+					},
+					"vendorFlag": "ok"
+				},
+				{
+					"type": "resource_link",
+					"uri": "file:///b",
+					"name": "b",
+					"icons": [
+						{
+							"src": "https://example.com/i.png",
+							"unknown": true
+						}
+					],
+					"extensionField": 42
+				}
+			],
+			"structuredContent": null,
+			"unknown": true
+		}`
+		result, err := decodeToolResult(json.RawMessage(raw))
+		if err != nil {
+			t.Fatalf("decodeToolResult: %v", err)
+		}
+		if len(result.Content) != 3 || result.Content[0].Text != "hello" || result.Content[1].Resource == nil || *result.Content[1].Resource.Text != "body" || result.Content[2].URI != "file:///b" {
+			t.Fatalf("unexpected result: %+v", result)
+		}
+		if result.StructuredContent != nil {
+			t.Fatalf("StructuredContent = %s, want nil", result.StructuredContent)
+		}
+	})
+
+	t.Run("read_resource_result", func(t *testing.T) {
+		raw := `{
+			"contents": [
+				{
+					"uri": "file:///guide.md",
+					"text": "# Guide",
+					"vendorExt": "v1"
+				}
+			],
+			"extraTopLevel": true
+		}`
+		result, err := decodeReadResourceResult(json.RawMessage(raw))
+		if err != nil {
+			t.Fatalf("decodeReadResourceResult: %v", err)
+		}
+		if len(result.Contents) != 1 || result.Contents[0].URI != "file:///guide.md" || result.Contents[0].Text == nil || *result.Contents[0].Text != "# Guide" {
+			t.Fatalf("unexpected ReadResourceResult: %+v", result)
+		}
+	})
+
+	t.Run("get_prompt_result", func(t *testing.T) {
+		raw := `{
+			"description": "Summary prompt",
+			"messages": [
+				{
+					"role": "user",
+					"content": {
+						"type": "text",
+						"text": "Summarize MCP",
+						"vendorContentExt": 123
+					},
+					"vendorMessageExt": true
+				}
+			],
+			"extraTopLevel": {"nested": true}
+		}`
+		result, err := decodeGetPromptResult(json.RawMessage(raw))
+		if err != nil {
+			t.Fatalf("decodeGetPromptResult: %v", err)
+		}
+		if result.Description != "Summary prompt" || len(result.Messages) != 1 || result.Messages[0].Role != "user" || result.Messages[0].Content.Text != "Summarize MCP" {
+			t.Fatalf("unexpected GetPromptResult: %+v", result)
+		}
+	})
+
+	t.Run("null_and_malformed_still_rejected", func(t *testing.T) {
+		if err := decodeRPCError(json.RawMessage(`null`)); !errors.Is(err, ErrTransport) {
+			t.Fatalf("decodeRPCError(null) err = %v, want ErrTransport", err)
+		}
+		if _, err := decodeToolResult(json.RawMessage(`null`)); !errors.Is(err, ErrTransport) {
+			t.Fatalf("decodeToolResult(null) err = %v, want ErrTransport", err)
+		}
+		if _, err := decodeReadResourceResult(json.RawMessage(`null`)); !errors.Is(err, ErrTransport) {
+			t.Fatalf("decodeReadResourceResult(null) err = %v, want ErrTransport", err)
+		}
+		if _, err := decodeGetPromptResult(json.RawMessage(`null`)); !errors.Is(err, ErrTransport) {
+			t.Fatalf("decodeGetPromptResult(null) err = %v, want ErrTransport", err)
+		}
+	})
 }

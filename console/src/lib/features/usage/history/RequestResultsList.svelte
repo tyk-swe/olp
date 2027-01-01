@@ -1,28 +1,19 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import CursorPagination from '#lib/components/CursorPagination.svelte';
   import InfoPopover from '#lib/components/InfoPopover.svelte';
-  import LiveRefreshControl, { type LiveRefreshIntervalOption } from '#lib/components/LiveRefreshControl.svelte';
-  import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge, { type StatusTone } from '#lib/components/StatusBadge.svelte';
+  import HistoryResultsShell from './HistoryResultsShell.svelte';
   import SessionTimeline from './SessionTimeline.svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { errorMessage, type CursorPage } from '#lib/management/http.js';
-  import { cursorPaginationProps } from '#lib/listing/pagination.js';
+  import type { CursorPage } from '#lib/management/http.js';
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import type { ExportError } from '#lib/editing/exportController.svelte.js';
   import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
   import type { JsonlExportFormat } from '#lib/features/usage/history/api.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RequestListItem, RequestPollInterval } from '#lib/domain/requests/api.js';
-
-  const POLL_OPTIONS: readonly LiveRefreshIntervalOption[] = [
-    { value: false, label: 'Off' },
-    { value: 10_000, label: '10s' },
-    { value: 30_000, label: '30s' }
-  ];
 
   let {
     requests,
@@ -62,9 +53,6 @@
     exportErrors.length > 0 ? exportErrors : exportError ? [{ slot: 'export', label: '', message: exportError }] : []
   );
 
-  const empty = $derived(requests.data?.items.length === 0 && listState.history.length === 0);
-  const resultsShown = $derived(!requests.isPending && !requests.isError && !empty);
-  const pollPaused = $derived(pollInterval !== false && Boolean(listState.cursor));
   const sessionActive = $derived(Boolean(!queryProblem && listState.applied.session_id));
   let timeline = $state<ReturnType<typeof SessionTimeline>>();
   let sessionMaxLatencyMs = $state<number | null>(null);
@@ -87,11 +75,6 @@
   async function refresh() {
     timeline?.refresh();
     await requests.refetch();
-  }
-
-  function handlePollChange(interval: number | false) {
-    if (interval === 10_000 || interval === 30_000) onPollChange(interval);
-    else onPollChange(false);
   }
 
   function cacheResultTone(result: string): StatusTone {
@@ -234,184 +217,160 @@
     items={requests.data?.items ?? []}
     sessionId={listState.applied.session_id}
     applied={listState.applied}
-    pollInterval={pollPaused ? false : pollInterval}
+    pollInterval={listState.cursor ? false : pollInterval}
     onClear={onClearSession}
   />
 {/if}
 
-{#if !queryProblem}
-  <div class="toolbar">
-    <p class="muted" aria-live="polite">
-      {#if requests.data}
-        {requests.data.items.length} requests on this page
-      {/if}
-    </p>
-    <div class="page-actions">
-      <LiveRefreshControl
-        small
-        intervalOptions={POLL_OPTIONS}
-        selectedInterval={pollInterval}
-        onIntervalChange={handlePollChange}
-        pauseReason={pollPaused ? 'Live paused on older page' : undefined}
-        refreshing={requests.isFetching}
-        lastUpdatedAt={requests.dataUpdatedAt}
-        onRefresh={refresh}
-      />
-      <Button small onclick={onExport} busy={exporting}>{exporting ? 'Exporting…' : 'Export CSV'}</Button>
-      {#if onExportJsonl}
-        <Button small onclick={() => onExportJsonl('eval_record')} busy={exportingJsonl}>
-          {exportingJsonl ? 'Exporting JSONL…' : 'Export JSONL'}
-        </Button>
-      {/if}
-      {#if onToggleExportPanel}
-        <Button small variant="secondary" onclick={onToggleExportPanel} aria-expanded={exportPanelOpen}>
-          {exportPanelOpen ? 'Hide exports' : 'Exports & columns'}
-        </Button>
-      {/if}
-      {#if onSaveToDataset}
-        <Button small onclick={onSaveToDataset}>Save to dataset</Button>
-      {/if}
-    </div>
-  </div>
-  {#if activeExportErrors.length > 0}<div class="export-problem stack">
-      {#each activeExportErrors as problem (problem.slot)}
-        <Callout tone="danger" title={problem.label ? `${problem.label} export failed` : undefined}>
-          {problem.message}
-        </Callout>
-      {/each}
-    </div>{/if}
+<HistoryResultsShell
+  query={requests}
+  {listState}
+  {queryProblem}
+  {pollInterval}
+  {onPollChange}
+  onRefresh={refresh}
+  countText={(count) => `${count} requests on this page`}
+  key={(request) => request.id}
+  label="Request results"
+  pagesLabel="Request pages"
+  loading="Loading request metadata…"
+  columns={[
+    'Started',
+    'Route / operation',
+    'Status',
+    { label: 'Attempts', num: true },
+    { label: 'TTFT / latency', num: true },
+    { label: 'Tokens', num: true },
+    { label: 'Cost', num: true },
+    { label: 'Feedback', num: true },
+    { label: 'Details', hidden: true }
+  ]}
+  caption="Request metadata, newest first"
+  emptyTitle="No matching requests"
+  emptyText="Adjust the filters above or send traffic through a gateway route to inspect request history."
+  failureFallback="Request metadata is unavailable."
+>
+  {#snippet toolbarActions()}
+    <Button small onclick={onExport} busy={exporting}>{exporting ? 'Exporting…' : 'Export CSV'}</Button>
+    {#if onExportJsonl}
+      <Button small onclick={() => onExportJsonl('eval_record')} busy={exportingJsonl}>
+        {exportingJsonl ? 'Exporting JSONL…' : 'Export JSONL'}
+      </Button>
+    {/if}
+    {#if onToggleExportPanel}
+      <Button small variant="secondary" onclick={onToggleExportPanel} aria-expanded={exportPanelOpen}>
+        {exportPanelOpen ? 'Hide exports' : 'Exports & columns'}
+      </Button>
+    {/if}
+    {#if onSaveToDataset}
+      <Button small onclick={onSaveToDataset}>Save to dataset</Button>
+    {/if}
+  {/snippet}
 
-  <div class="desktop-results">
-    <QueryTable
-      query={requests}
-      rows={requests.data?.items}
-      key={(request) => request.id}
-      label="Request results"
-      loading="Loading request metadata…"
-      columns={[
-        'Started',
-        'Route / operation',
-        'Status',
-        { label: 'Attempts', num: true },
-        { label: 'TTFT / latency', num: true },
-        { label: 'Tokens', num: true },
-        { label: 'Cost', num: true },
-        { label: 'Feedback', num: true },
-        { label: 'Details', hidden: true }
-      ]}
-      caption="Request metadata, newest first"
-      emptyTitle="No matching requests"
-      emptyText="Adjust the filters above or send traffic through a gateway route to inspect request history."
-      emptyWhen={empty}
-      failure={errorMessage(requests.error, 'Request metadata is unavailable.')}
-      retryLabel="Try again"
-      busy={requests.isPlaceholderData}
-    >
-      {#snippet row(request)}
-        <td>
-          {formatDate(request.started_at)}<small>
-            {request.completed_at ? `Completed ${formatDate(request.completed_at)}` : 'In flight'}
-          </small>
-        </td>
-        <td>
-          {@render routeMeta(request)}
-        </td>
-        <td>
-          <div class="status-badges">
-            {@render statusBadges(request)}
-          </div>
-          {@render captureNote(request)}
-        </td>
-        <td class="num">{request.attempt_count}</td>
-        <td class="num">
-          {@render latencyCell(request, false)}
-        </td>
-        <td class="num">
-          {formatInteger(request.input_tokens)} in<br />{formatInteger(request.output_tokens)} out<small>
-            {formatCacheTokens(request)}
-          </small>
-        </td>
-        <td class="num">
-          {@render costDisplay(request)}
-        </td>
-        <td class="num">
-          {@render feedbackDisplay(request)}
-        </td>
-        <td>
-          <div class="row-actions">
-            {@render actionLinks(request, 'desktop')}
-          </div>
-        </td>
-      {/snippet}
-    </QueryTable>
-  </div>
-  {#if resultsShown}
-    <ul class="mobile-results" aria-label="Request results">
-      {#each requests.data?.items ?? [] as request (request.id)}
-        <li class="card">
-          <div class="mobile-result-heading">
-            <div>
-              {@render routeMeta(request)}
-            </div>
-            <div class="mobile-badges">
-              {@render statusBadges(request)}
-              {@render captureNote(request)}
-            </div>
-          </div>
-          <dl class="fact-grid fact-grid-2">
-            <div>
-              <dt>Started</dt>
-              <dd>{formatDate(request.started_at)}</dd>
-            </div>
-            <div>
-              <dt>Completed</dt>
-              <dd>
-                {request.completed_at ? formatDate(request.completed_at) : 'In flight'}
-              </dd>
-            </div>
-            <div>
-              <dt>Attempts</dt>
-              <dd>{request.attempt_count}</dd>
-            </div>
-            <div>
-              <dt>TTFT / latency</dt>
-              <dd>
-                {@render latencyCell(request, true)}
-              </dd>
-            </div>
-            <div>
-              <dt>Tokens</dt>
-              <dd>
-                {formatInteger(request.input_tokens)} in · {formatInteger(request.output_tokens)} out · {formatCacheTokens(
-                  request
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>Cost</dt>
-              <dd>
-                {@render costDisplay(request)}
-              </dd>
-            </div>
-            <div>
-              <dt>Feedback</dt>
-              <dd>
-                {@render feedbackDisplay(request)}
-              </dd>
-            </div>
-          </dl>
-          <div class="mobile-card-actions">
-            {@render actionLinks(request, 'mobile')}
-          </div>
-        </li>
-      {/each}
-    </ul>
-    <CursorPagination
-      {...cursorPaginationProps(listState, requests.isPlaceholderData ? null : requests.data?.nextCursor)}
-      label="Request pages"
-    />
-  {/if}
-{/if}
+  {#snippet afterToolbar()}
+    {#if activeExportErrors.length > 0}<div class="export-problem stack">
+        {#each activeExportErrors as problem (problem.slot)}
+          <Callout tone="danger" title={problem.label ? `${problem.label} export failed` : undefined}>
+            {problem.message}
+          </Callout>
+        {/each}
+      </div>{/if}
+  {/snippet}
+
+  {#snippet row(request)}
+    <td>
+      {formatDate(request.started_at)}<small>
+        {request.completed_at ? `Completed ${formatDate(request.completed_at)}` : 'In flight'}
+      </small>
+    </td>
+    <td>
+      {@render routeMeta(request)}
+    </td>
+    <td>
+      <div class="status-badges">
+        {@render statusBadges(request)}
+      </div>
+      {@render captureNote(request)}
+    </td>
+    <td class="num">{request.attempt_count}</td>
+    <td class="num">
+      {@render latencyCell(request, false)}
+    </td>
+    <td class="num">
+      {formatInteger(request.input_tokens)} in<br />{formatInteger(request.output_tokens)} out<small>
+        {formatCacheTokens(request)}
+      </small>
+    </td>
+    <td class="num">
+      {@render costDisplay(request)}
+    </td>
+    <td class="num">
+      {@render feedbackDisplay(request)}
+    </td>
+    <td>
+      <div class="row-actions">
+        {@render actionLinks(request, 'desktop')}
+      </div>
+    </td>
+  {/snippet}
+
+  {#snippet mobileHeading(request)}
+    <div>
+      {@render routeMeta(request)}
+    </div>
+    <div class="mobile-badges">
+      {@render statusBadges(request)}
+      {@render captureNote(request)}
+    </div>
+  {/snippet}
+
+  {#snippet mobileFacts(request)}
+    <div>
+      <dt>Started</dt>
+      <dd>{formatDate(request.started_at)}</dd>
+    </div>
+    <div>
+      <dt>Completed</dt>
+      <dd>
+        {request.completed_at ? formatDate(request.completed_at) : 'In flight'}
+      </dd>
+    </div>
+    <div>
+      <dt>Attempts</dt>
+      <dd>{request.attempt_count}</dd>
+    </div>
+    <div>
+      <dt>TTFT / latency</dt>
+      <dd>
+        {@render latencyCell(request, true)}
+      </dd>
+    </div>
+    <div>
+      <dt>Tokens</dt>
+      <dd>
+        {formatInteger(request.input_tokens)} in · {formatInteger(request.output_tokens)} out · {formatCacheTokens(
+          request
+        )}
+      </dd>
+    </div>
+    <div>
+      <dt>Cost</dt>
+      <dd>
+        {@render costDisplay(request)}
+      </dd>
+    </div>
+    <div>
+      <dt>Feedback</dt>
+      <dd>
+        {@render feedbackDisplay(request)}
+      </dd>
+    </div>
+  {/snippet}
+
+  {#snippet mobileActions(request)}
+    {@render actionLinks(request, 'mobile')}
+  {/snippet}
+</HistoryResultsShell>
 
 <style>
   .export-problem {
@@ -490,47 +449,5 @@
   }
   .warning-text {
     color: var(--warning);
-  }
-  .mobile-results {
-    display: none;
-  }
-  .mobile-results li {
-    padding: var(--pad-card);
-  }
-  .mobile-card-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-top: var(--space);
-  }
-  .mobile-card-actions .button {
-    flex: 1 1 8rem;
-  }
-  .mobile-result-heading {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 0.75rem;
-  }
-  .mobile-result-heading strong,
-  .mobile-result-heading small {
-    display: block;
-  }
-  .mobile-result-heading small {
-    margin-top: 0.15rem;
-    color: var(--foreground-muted);
-  }
-  .mobile-results dl {
-    --fact-dd-gap: 0.15rem;
-  }
-  @media (max-width: 40rem) {
-    .desktop-results :global(.scroll-table) {
-      display: none;
-    }
-    .mobile-results {
-      display: grid;
-      gap: 0.75rem;
-      margin-top: var(--space);
-    }
   }
 </style>

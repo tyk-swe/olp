@@ -5,25 +5,35 @@
   import FormDialog from '#lib/components/FormDialog.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { apiKeyKeys } from '#lib/domain/api-keys/api.js';
   import { projectQueries, type ProjectMembership, type SelfServiceKeysPolicy } from '#lib/domain/projects/api.js';
   import { overviewKeys } from '#lib/features/overview/api.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { errorMessage } from '#lib/management/http.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { createPersonalApiKey, type ApiKeySecret, type CreatePersonalApiKeyInput } from './api';
   import ApiKeyRotationFields from './ApiKeyRotationFields.svelte';
   import { rotationErrors, rotationInput } from './apiKeyPolicy.js';
   import type { ConnectionPolicy } from './connectionExample';
 
+  type MembershipsQuery = {
+    data?: ProjectMembership[];
+    isPending: boolean;
+    isError: boolean;
+    isFetching?: boolean;
+    error: unknown;
+    refetch: () => Promise<unknown>;
+  };
+
   let {
-    projects,
+    memberships,
     onClose,
     onCreated
   }: {
-    projects: ProjectMembership[];
+    memberships: MembershipsQuery;
     onClose: () => void;
     onCreated: (secret: ApiKeySecret, policy: ConnectionPolicy) => void;
   } = $props();
@@ -54,10 +64,32 @@
   let expiresAt = $state('');
   let rotation = $state({ rotationIntervalDays: '', autoRotate: false, autoRotateOverlapSeconds: '' });
 
+  const projects = $derived(memberships.data ?? []);
+
+  function resetProjectScopedState() {
+    allowAllRoutes = false;
+    allowedRoutes = '';
+    allowedRouteGroups = '';
+    mutation.reset();
+  }
+
   $effect(() => {
-    if (!selectedProjectId && projects.length > 0) {
+    if (projects.length === 0) {
+      if (selectedProjectId) selectedProjectId = '';
+      return;
+    }
+    if (!selectedProjectId || !projects.some((project) => project.id === selectedProjectId)) {
       selectedProjectId = projects[0].id;
     }
+  });
+
+  let previousProjectId = '';
+  $effect(() => {
+    const current = selectedProjectId;
+    if (previousProjectId && current !== previousProjectId) {
+      resetProjectScopedState();
+    }
+    previousProjectId = current;
   });
 
   const projectOptions = $derived(projects.map((project) => ({ value: project.id, label: project.name })));
@@ -70,6 +102,12 @@
 
   const policy = $derived<SelfServiceKeysPolicy | null>(guardrailQuery.data?.policy ?? null);
   const enabled = $derived(Boolean(policy?.enabled));
+
+  $effect(() => {
+    if (policy && !policy.allow_all_routes && allowAllRoutes) {
+      allowAllRoutes = false;
+    }
+  });
   const dirty = $derived(
     Boolean(
       name.trim() ||
@@ -113,7 +151,17 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (mutation.busy || !selectedProjectId || !enabled) return;
+    if (
+      mutation.busy ||
+      !selectedProjectId ||
+      !enabled ||
+      memberships.isPending ||
+      memberships.isError ||
+      guardrailQuery.isPending ||
+      guardrailQuery.isError
+    ) {
+      return;
+    }
 
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -121,8 +169,10 @@
       return;
     }
 
-    const routes = parseList(allowedRoutes);
-    const groups = parseList(allowedRouteGroups);
+    const effectiveAllowAllRoutes = Boolean(policy?.allow_all_routes && allowAllRoutes);
+    const routes = effectiveAllowAllRoutes ? [] : parseList(allowedRoutes);
+    const groups =
+      effectiveAllowAllRoutes || !policy?.allowed_route_groups?.length ? [] : parseList(allowedRouteGroups);
     let isoExpiry: string | null = null;
     if (expiresAt.trim()) {
       const parsed = new Date(expiresAt);
@@ -159,7 +209,7 @@
       monthly_cost_limit: monthlyCostLimit.trim() || null,
       allowed_routes: routes,
       allowed_route_groups: groups,
-      allow_all_routes: allowAllRoutes,
+      allow_all_routes: effectiveAllowAllRoutes,
       expires_at: isoExpiry,
       ...rotationInput(rotation)
     };
@@ -171,9 +221,11 @@
         await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
         await queryClient.invalidateQueries({ queryKey: overviewKeys.root });
         const effectiveRoutes =
-          routes.length > 0 || groups.length > 0 || allowAllRoutes ? routes : (policy?.allowed_routes ?? []);
+          routes.length > 0 || groups.length > 0 || effectiveAllowAllRoutes ? routes : (policy?.allowed_routes ?? []);
         const effectiveGroups =
-          routes.length > 0 || groups.length > 0 || allowAllRoutes ? groups : (policy?.allowed_route_groups ?? []);
+          routes.length > 0 || groups.length > 0 || effectiveAllowAllRoutes
+            ? groups
+            : (policy?.allowed_route_groups ?? []);
         onCreated(secret, {
           project_id: selectedProjectId,
           scopes: ['inference', 'models_read'],
@@ -210,25 +262,32 @@
 >
   {#snippet children(close)}
     <form class="personal-form stack" onsubmit={submit}>
-      {#if projects.length === 0}
-        <Callout tone="info">
-          You are not assigned to any projects yet. Ask a project manager to add you to a project with self-service API
-          keys enabled.
-        </Callout>
-      {:else}
+      <QueryView query={memberships} loading="Loading projects…" compact emptyWhen={projects.length === 0}>
+        {#snippet empty()}
+          <Callout tone="info">
+            You are not assigned to any projects yet. Ask a project manager to add you to a project with self-service
+            API keys enabled.
+          </Callout>
+        {/snippet}
+
         <SelectField
           label="Project"
           bind:value={selectedProjectId}
           options={projectOptions}
           disabled={mutation.busy}
-          onchange={() => mutation.reset()}
+          onchange={resetProjectScopedState}
           error={mutation.fieldErrors.project_id}
         />
 
         {#if guardrailQuery.isPending}
           <Skeleton label="Loading project self-service guardrails" />
         {:else if guardrailQuery.isError}
-          <Callout tone="danger">{errorMessage(guardrailQuery.error)}</Callout>
+          <QueryError query={guardrailQuery} />
+          <p class="muted">
+            {projects.length > 1
+              ? 'Switch to another project above or retry to load guardrails.'
+              : 'Retry to load guardrails.'}
+          </p>
         {:else if !enabled}
           <Callout tone="info">
             Personal self-service API keys are disabled for this project. Ask a project manager to enable self-service
@@ -293,7 +352,7 @@
               <CheckField bind:checked={allowAllRoutes} label="Allow all project routes" />
             {/if}
 
-            {#if !allowAllRoutes}
+            {#if !policy?.allow_all_routes || !allowAllRoutes}
               <InputField
                 label="Allowed routes (optional)"
                 bind:value={allowedRoutes}
@@ -332,7 +391,7 @@
             />
           </fieldset>
         {/if}
-      {/if}
+      </QueryView>
 
       <FormErrorSummary message={mutation.error} />
 
@@ -341,7 +400,13 @@
         <Button
           variant="primary"
           type="submit"
-          disabled={mutation.busy || !enabled || !selectedProjectId}
+          disabled={mutation.busy ||
+            !enabled ||
+            !selectedProjectId ||
+            memberships.isPending ||
+            memberships.isError ||
+            guardrailQuery.isPending ||
+            guardrailQuery.isError}
           busy={mutation.busy}
         >
           {mutation.busy ? 'Creating…' : 'Create personal key'}

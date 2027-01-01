@@ -2,6 +2,10 @@ package authority
 
 import (
 	"testing"
+
+	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/domain/attribution"
+	"github.com/tyk-swe/olp/internal/limits"
 )
 
 func TestThrottleModeValidation(t *testing.T) {
@@ -263,4 +267,125 @@ func TestTemplateModeAndResetCannotLeakAcrossOverrides(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestAggregateBoundaryPropagation(t *testing.T) {
+	t.Parallel()
+
+	instID := uuid.NewString()
+	orgID := uuid.NewString()
+	projID := uuid.NewString()
+	keyID := uuid.NewString()
+	pairDigest := "delegation-pair-digest"
+
+	instOwnerID := limits.AggregateBudgetID("installation", instID)
+	orgOwnerID := limits.AggregateBudgetID("organization", orgID)
+	projOwnerID := limits.AggregateBudgetID("project", projID)
+	pairOwnerID := limits.AttributionBudgetID(projID, attribution.DelegationPairKey, pairDigest)
+
+	auth := Authority{
+		ID:                   keyID,
+		LookupID:             "key_agg_prop",
+		InstallationID:       instID,
+		OrganizationID:       &orgID,
+		ProjectID:            &projID,
+		DelegationPairDigest: pairDigest,
+		InstallationBudget: &BudgetPolicy{
+			DailyCostLimit: new("10"),
+		},
+		OrganizationBudget: &BudgetPolicy{
+			MonthlyCostLimit: new("200"),
+			CostBasis:        "charge",
+			EnforcementMode:  "soft",
+		},
+		ProjectBudget: &BudgetPolicy{
+			WeeklyCostLimit:           new("50"),
+			EnforcementMode:           "throttle",
+			ThrottlePercent:           new(25),
+			ThrottleRequestsPerMinute: new(int64(5)),
+			ThrottleTokensPerMinute:   new(int64(500)),
+			RolloverOverspend:         true,
+			RolloverUnusedCap:         new("15.25"),
+		},
+		BudgetIncreases: map[string]string{
+			instOwnerID: "2.50",
+			projOwnerID: "7.00",
+		},
+	}
+
+	cb := auth.LimitsFor("").CostBoundaries()
+	if !cb.Resolved {
+		t.Fatalf("expected CostBoundaries to be resolved: %+v", cb)
+	}
+
+	byOwner := make(map[string]CostBoundary, len(cb.Boundaries))
+	for _, b := range cb.Boundaries {
+		byOwner[b.Owner.ID] = b
+	}
+
+	t.Run("default enforcement mode and budget increase", func(t *testing.T) {
+		b, ok := byOwner[instOwnerID]
+		if !ok {
+			t.Fatalf("missing installation boundary %s", instOwnerID)
+		}
+		if b.Aggregate == nil || b.Aggregate.Level != "installation" || b.Aggregate.Key != instID {
+			t.Fatalf("unexpected installation aggregate: %+v", b.Aggregate)
+		}
+		if b.Owner.Basis != limits.BasisCost || b.Soft || b.EnforcementMode != "hard" || b.ThrottlePercent != 0 {
+			t.Fatalf("unexpected installation boundary enforcement/basis: %+v", b)
+		}
+		if b.Budget == nil || b.Budget.Daily == nil || *b.Budget.Daily != "10" || b.Budget.Increases != "2.50" {
+			t.Fatalf("unexpected installation budget: %+v", b.Budget)
+		}
+		if b.Budget.Soft || b.Budget.EnforcementMode != "hard" || b.Budget.ThrottlePercent != 0 || b.Budget.RolloverOverspend || b.Budget.RolloverUnusedCap != nil {
+			t.Fatalf("unexpected installation budget hydration: %+v", b.Budget)
+		}
+	})
+
+	t.Run("soft enforcement mode and charge cost basis", func(t *testing.T) {
+		b, ok := byOwner[orgOwnerID]
+		if !ok {
+			t.Fatalf("missing organization boundary %s", orgOwnerID)
+		}
+		if b.Owner.Basis != limits.BasisCharge || !b.Soft || b.EnforcementMode != "soft" {
+			t.Fatalf("unexpected organization boundary: %+v", b)
+		}
+		if b.Budget == nil || !b.Budget.Soft || b.Budget.EnforcementMode != "soft" || b.Budget.Owner.Basis != limits.BasisCharge {
+			t.Fatalf("unexpected organization budget: %+v", b.Budget)
+		}
+	})
+
+	t.Run("throttle fields, rollover fields, and budget increase", func(t *testing.T) {
+		b, ok := byOwner[projOwnerID]
+		if !ok {
+			t.Fatalf("missing project boundary %s", projOwnerID)
+		}
+		if b.Soft || b.EnforcementMode != "throttle" || b.ThrottlePercent != 25 ||
+			b.ThrottleRequestsPerMinute == nil || *b.ThrottleRequestsPerMinute != 5 ||
+			b.ThrottleTokensPerMinute == nil || *b.ThrottleTokensPerMinute != 500 {
+			t.Fatalf("unexpected project boundary throttle fields: %+v", b)
+		}
+		if b.Budget == nil {
+			t.Fatalf("expected non-nil project budget")
+		}
+		if b.Budget.Increases != "7.00" || b.Budget.Soft || b.Budget.EnforcementMode != "throttle" || b.Budget.ThrottlePercent != 25 ||
+			b.Budget.ThrottleRequestsPerMinute == nil || *b.Budget.ThrottleRequestsPerMinute != 5 ||
+			b.Budget.ThrottleTokensPerMinute == nil || *b.Budget.ThrottleTokensPerMinute != 500 ||
+			!b.Budget.RolloverOverspend || b.Budget.RolloverUnusedCap == nil || *b.Budget.RolloverUnusedCap != "15.25" {
+			t.Fatalf("unexpected project budget hydration: %+v", b.Budget)
+		}
+	})
+
+	t.Run("uncapped delegation pair", func(t *testing.T) {
+		b, ok := byOwner[pairOwnerID]
+		if !ok {
+			t.Fatalf("missing uncapped delegation pair boundary %s", pairOwnerID)
+		}
+		if b.Aggregate == nil || b.Aggregate.Level != "attribution" || b.Aggregate.Key != attribution.DelegationPairKey || b.Aggregate.Value != pairDigest {
+			t.Fatalf("unexpected delegation pair aggregate: %+v", b.Aggregate)
+		}
+		if b.Budget != nil || b.Soft || b.EnforcementMode != "hard" || b.ThrottlePercent != 0 || b.Owner.Basis != limits.BasisCost {
+			t.Fatalf("unexpected uncapped delegation pair boundary: %+v", b)
+		}
+	})
 }

@@ -422,6 +422,10 @@ func (l *codeWSLoop) handleClient(ctx context.Context, message codeMessage, open
 			return nil, false
 		}
 	}
+	if err := l.f.paceCodex(genCtx, l.active); err != nil {
+		l.refuse(ctx, err)
+		return nil, false
+	}
 	if err := l.active.dispatch(genCtx); err != nil {
 		l.refuse(ctx, err)
 		return nil, false

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -140,6 +141,23 @@ func (c Config) WrapDocument(doc oif.Document, encodedWire wire.Format) (oif.Doc
 				Reason:  reason,
 			})
 		}
+		headerBeta, hasBetaHeader := c.SemanticHeader("Anthropic-Beta")
+		mergedBeta, writeBeta, err := bedrockAnthropicBeta(root, headerBeta, hasBetaHeader)
+		if err != nil {
+			return oif.Document{}, false, err
+		}
+		if writeBeta {
+			encoded, err := json.Marshal(mergedBeta)
+			if err != nil {
+				return oif.Document{}, false, err
+			}
+			changes = append(changes, oif.Change{
+				Pointer: "/anthropic_beta",
+				Value:   string(encoded),
+				Origin:  origin,
+				Reason:  reason,
+			})
+		}
 	}
 	if len(changes) == 0 {
 		return doc, false, nil
@@ -149,4 +167,53 @@ func (c Config) WrapDocument(doc oif.Document, encodedWire wire.Format) (oif.Doc
 		return oif.Document{}, false, err
 	}
 	return wrapped, true, nil
+}
+
+func bedrockAnthropicBeta(root oif.Value, header string, hasHeader bool) ([]string, bool, error) {
+	var existingRaw []string
+	var merged []string
+	seen := map[string]bool{}
+
+	existing, hasBeta := root.Lookup("anthropic_beta")
+	if hasBeta {
+		if existing.Kind() != oif.Array {
+			return nil, false, errors.New("anthropic_beta must be a JSON array of non-empty strings")
+		}
+		existingRaw = make([]string, 0, existing.Len())
+		for i := range existing.Len() {
+			elem := existing.Elem(i)
+			if elem.Kind() != oif.String {
+				return nil, false, errors.New("anthropic_beta must be a JSON array of non-empty strings")
+			}
+			raw, ok := elem.Text()
+			trimmed := strings.TrimSpace(raw)
+			if !ok || trimmed == "" {
+				return nil, false, errors.New("anthropic_beta must be a JSON array of non-empty strings")
+			}
+			existingRaw = append(existingRaw, raw)
+			if !seen[trimmed] {
+				seen[trimmed] = true
+				merged = append(merged, trimmed)
+			}
+		}
+	}
+
+	if hasHeader {
+		for token := range strings.SplitSeq(header, ",") {
+			token = strings.TrimSpace(token)
+			if token == "" || seen[token] {
+				continue
+			}
+			seen[token] = true
+			merged = append(merged, token)
+		}
+	}
+
+	if len(merged) == 0 {
+		return nil, false, nil
+	}
+	if hasBeta && slices.Equal(merged, existingRaw) {
+		return merged, false, nil
+	}
+	return merged, true, nil
 }

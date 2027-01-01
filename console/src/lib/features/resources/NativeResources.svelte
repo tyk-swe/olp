@@ -95,6 +95,8 @@
 
   function selectEndpoint() {
     savedRequest = emptyRequest;
+    id = '';
+    parents = ['', ''];
     files = [];
     filePickerKey += 1;
     upload = false;

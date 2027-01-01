@@ -83,3 +83,33 @@ func TestOpenCodeKimiZhipuAndBetaSuppression(t *testing.T) {
 		t.Fatalf("unexpected filtered betas: %v", filtered)
 	}
 }
+
+func TestSanitizeCrossClientHeadersAndFilterHeaderBetas(t *testing.T) {
+	t.Parallel()
+
+	src := http.Header{
+		"Anthropic-Version":        {"2023-06-01"},
+		"Anthropic-Beta":           {"keep-beta, drop-beta"},
+		"X-Opencode-Session":       {"ses_123"},
+		"X-Cursor-Checksum":        {"cursor"},
+		"X-Cline-Task-Id":          {"cline"},
+		"X-Litellm-Api-Key":        {"litellm"},
+		"X-Claude-Code-Session-Id": {"claude-sess"},
+	}
+	sanitized := SanitizeCrossClientHeaders(src, ProfileOpenCodeCLI)
+	if sanitized.Get("Anthropic-Version") != "2023-06-01" || sanitized.Get("Anthropic-Beta") != "keep-beta, drop-beta" || sanitized.Get("X-Opencode-Session") != "ses_123" {
+		t.Fatalf("expected OpenCode/Anthropic headers preserved: %v", sanitized)
+	}
+	for _, key := range []string{"X-Cursor-Checksum", "X-Cline-Task-Id", "X-Litellm-Api-Key", "X-Claude-Code-Session-Id"} {
+		if sanitized.Get(key) != "" {
+			t.Errorf("%s should have been stripped: %v", key, sanitized)
+		}
+	}
+
+	engine := NewEngine(nil)
+	engine.RecordBetaRefusal("opencode_go:test", http.StatusBadRequest, []byte(`unsupported beta header(s): drop-beta`))
+	engine.FilterHeaderBetas(sanitized, "opencode_go:test")
+	if got := sanitized.Get("Anthropic-Beta"); got != "keep-beta" {
+		t.Fatalf("Anthropic-Beta after FilterHeaderBetas = %q, want %q", got, "keep-beta")
+	}
+}
