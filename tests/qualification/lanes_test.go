@@ -26,6 +26,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/auth/antigravity"
 	"github.com/tyk-swe/olp/internal/code/auth/claude"
 	"github.com/tyk-swe/olp/internal/code/auth/codex"
 	"github.com/tyk-swe/olp/internal/code/plans"
@@ -83,7 +84,7 @@ func newLaneReport(writer *reportWriter, lanes []lane) *laneReport {
 
 func (r *laneReport) complete(t *testing.T, record runRecord) {
 	t.Helper()
-	delete(r.pending, laneName(record.Client, record.Adapter))
+	delete(r.pending, laneName(record.Client, record.Adapter, record.Transport))
 	r.writer.emit(t, record)
 }
 
@@ -101,28 +102,48 @@ type laneClient struct {
 }
 
 type laneSeed struct {
-	adapter   string
-	profile   string
-	manifest  func() abi.Manifest
-	token     string
-	principal string
-	facts     map[string]string
-	expiresAt *time.Time
+	adapter       string
+	profile       string
+	manifest      func() abi.Manifest
+	token         string
+	principal     string
+	facts         map[string]string
+	pluginOptions map[string]string
+	expiresAt     *time.Time
 }
 
 type lane struct {
 	client      laneClient
 	seed        laneSeed
 	protocol    string
+	transport   string
+	model       string
 	translation bool
 	toolLoop    bool
 }
 
-func (l lane) name() string {
-	return laneName(l.client.name, l.seed.adapter)
+func (l lane) transportName() string {
+	if l.transport != "" {
+		return l.transport
+	}
+	return "http"
 }
 
-func laneName(client, adapter string) string {
+func (l lane) modelName() string {
+	if l.model != "" {
+		return l.model
+	}
+	return vendorModel
+}
+
+func (l lane) name() string {
+	return laneName(l.client.name, l.seed.adapter, l.transportName())
+}
+
+func laneName(client, adapter, transport string) string {
+	if transport != "" && transport != "http" {
+		return client + "-" + adapter + "-" + transport
+	}
 	return client + "-" + adapter
 }
 
@@ -130,7 +151,7 @@ func (l lane) record(result, detail, version string, executed bool) runRecord {
 	return runRecord{
 		Client: l.client.name, ClientVersion: version, ClientExecuted: executed,
 		Platform: runtime.GOOS + "/" + runtime.GOARCH,
-		Adapter:  l.seed.adapter, Profile: l.seed.profile, Model: vendorModel, Protocol: l.protocol, Transport: "http",
+		Adapter:  l.seed.adapter, Profile: l.seed.profile, Model: l.modelName(), Protocol: l.protocol, Transport: l.transportName(),
 		Result: result, Evidence: "fixture", Driver: "client-fixture", Detail: detail,
 	}
 }
@@ -184,11 +205,30 @@ func lanes(t *testing.T) []lane {
 		t.Fatal(err)
 	}
 	claudeFacts := map[string]string{"account_uuid": uuid.NewString(), "organization_uuid": uuid.NewString()}
+	antigravityFacts := map[string]string{"subject": antigravitySubject, "project_id": antigravityProjectID}
 	return []lane{
 		{
 			client:   laneClient{name: "codex", binary: "codex"},
 			seed:     laneSeed{adapter: "codex", profile: codex.ProfileID, manifest: codex.Manifest, token: token, principal: identity.Principal(), facts: identity.Facts(), expiresAt: &expires},
 			protocol: "responses",
+		},
+		{
+			client:    laneClient{name: "codex", binary: "codex"},
+			seed:      laneSeed{adapter: "codex", profile: codex.ProfileID, manifest: codex.Manifest, token: token, principal: identity.Principal(), facts: identity.Facts(), expiresAt: &expires},
+			protocol:  "responses",
+			transport: "websocket",
+		},
+		{
+			client:   laneClient{name: "claude-code", binary: "claude"},
+			seed:     laneSeed{adapter: "claude", profile: claude.ProfileID, manifest: claude.Manifest, token: claudeToken, principal: claude.Principal(claudeFacts), facts: claudeFacts, expiresAt: &expires},
+			protocol: "messages",
+		},
+		{
+			client:      laneClient{name: "opencode", binary: "opencode"},
+			seed:        laneSeed{adapter: "antigravity", profile: antigravity.ProfileID, manifest: antigravity.Manifest, token: antigravityToken, principal: antigravity.Principal(antigravitySubject, antigravityProjectID), facts: antigravityFacts, pluginOptions: map[string]string{"client_id": "qualify-antigravity.apps.googleusercontent.com"}, expiresAt: &expires},
+			protocol:    "chat",
+			model:       antigravityModel,
+			translation: true,
 		},
 		{
 			client:   laneClient{name: "claude-code", binary: "claude"},
@@ -199,6 +239,26 @@ func lanes(t *testing.T) []lane {
 			client:   laneClient{name: "opencode", binary: "opencode"},
 			seed:     laneSeed{adapter: "opencode_go", profile: plans.OpenCodeGoProfile, manifest: plans.OpenCodeGoManifest, token: openCodeGoKey, principal: plans.Principal(plans.OpenCodeGoProfile, openCodeGoKey), facts: map[string]string{}},
 			protocol: "chat",
+		},
+		{
+			client:   laneClient{name: "opencode", binary: "opencode"},
+			seed:     laneSeed{adapter: "opendesign_go", profile: plans.OpenDesignGoProfile, manifest: plans.OpenDesignGoManifest, token: openDesignGoKey, principal: plans.Principal(plans.OpenDesignGoProfile, openDesignGoKey), facts: map[string]string{}},
+			protocol: "chat",
+		},
+		{
+			client:   laneClient{name: "claude-code", binary: "claude"},
+			seed:     laneSeed{adapter: "kimi_code", profile: plans.KimiProfile, manifest: plans.KimiManifest, token: kimiKey, principal: plans.Principal(plans.KimiProfile, kimiKey), facts: map[string]string{}},
+			protocol: "messages",
+		},
+		{
+			client:   laneClient{name: "claude-code", binary: "claude"},
+			seed:     laneSeed{adapter: "minimax_plan", profile: plans.MiniMaxProfile, manifest: plans.MiniMaxManifest, token: miniMaxKey, principal: plans.Principal(plans.MiniMaxProfile, miniMaxKey), facts: map[string]string{}},
+			protocol: "messages",
+		},
+		{
+			client:   laneClient{name: "claude-code", binary: "claude"},
+			seed:     laneSeed{adapter: "qwen_token_plan", profile: plans.QwenTokenPlanProfile, manifest: plans.QwenTokenPlanManifest, token: qwenKey, principal: plans.Principal(plans.QwenTokenPlanProfile, qwenKey), facts: map[string]string{}},
+			protocol: "messages",
 		},
 		{
 			client:   laneClient{name: "codex", binary: "codex"},
@@ -253,6 +313,7 @@ func (s *service) seedSubscription(project, ownerID string, spec laneSeed, proxy
 				Network:           &egress.ConnectionOptions{ProxyURL: proxy.url, TrustRootsPEM: proxy.roots},
 				CredentialHeaders: []string{},
 				Models:            map[string]json.RawMessage{},
+				PluginOptions:     spec.pluginOptions,
 			},
 		},
 		Identity: config.Identity[*string]{Kind: "plugin", AuthMode: "grant", ProfileID: spec.profile, ProfileRevision: digest, Endpoint: &address},
@@ -399,56 +460,64 @@ func fixtureBridge(t *testing.T, origin string) string {
 
 func runFixtureClient(t *testing.T, l lane, binary, bridge, slug, key string) (string, bool, error) {
 	base := "http://127.0.0.1:18765/code/" + slug
+	model := l.modelName()
 	prompt := map[bool]string{false: "Say hello.", true: toolLoopPrompt}[l.toolLoop]
 	tools := map[bool]string{false: "", true: "Read"}[l.toolLoop]
 	switch l.client.name {
 	case "codex":
-		return sandboxClient(t, binary, bridge, []string{"OLP_API_KEY=" + key}, "exec", "--skip-git-repo-check", "--ephemeral", "-m", vendorModel,
+		wsFlag := "false"
+		if l.transportName() == "websocket" {
+			wsFlag = "true"
+		}
+		return sandboxClient(t, binary, bridge, []string{"OLP_API_KEY=" + key}, "exec", "--skip-git-repo-check", "--ephemeral", "-m", model,
 			"-c", `model_provider="olp"`, "-c", `model_providers.olp.name="OLP"`, "-c", `model_providers.olp.base_url="`+base+`"`,
 			"-c", `model_providers.olp.env_key="OLP_API_KEY"`, "-c", `model_providers.olp.wire_api="responses"`,
-			"-c", `model_providers.olp.supports_websockets=false`, "-c", `check_for_update_on_startup=false`, prompt)
+			"-c", `model_providers.olp.supports_websockets=`+wsFlag, "-c", `check_for_update_on_startup=false`, prompt)
 	case "claude-code":
 		return sandboxClient(t, binary, bridge, []string{"ANTHROPIC_BASE_URL=" + base, "ANTHROPIC_AUTH_TOKEN=" + key, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"},
-			"--print", "--bare", "--no-session-persistence", "--tools", tools, "--model", vendorModel, prompt)
+			"--print", "--bare", "--no-session-persistence", "--tools", tools, "--model", model, prompt)
 	case "opencode":
 		config, err := json.Marshal(map[string]any{
-			"model": "olp/" + vendorModel, "small_model": "olp/" + vendorModel, "enabled_providers": []string{"olp"},
+			"model": "olp/" + model, "small_model": "olp/" + model, "enabled_providers": []string{"olp"},
 			"provider": map[string]any{"olp": map[string]any{"npm": "@ai-sdk/openai-compatible", "name": "OLP",
 				"options": map[string]string{"baseURL": base + "/v1", "apiKey": "{env:OLP_API_KEY}"},
-				"models":  map[string]any{vendorModel: map[string]string{"name": "Fixture"}}}},
+				"models":  map[string]any{model: map[string]string{"name": "Fixture"}}}},
 		})
 		if err != nil {
 			return "", false, err
 		}
 		return sandboxClient(t, binary, bridge, []string{"OLP_API_KEY=" + key, "OPENCODE_CONFIG_CONTENT=" + string(config), "OPENCODE_DISABLE_MODELS_FETCH=true", "OPENCODE_DISABLE_AUTOUPDATE=true"},
-			"run", "--pure", "--model", "olp/"+vendorModel, prompt)
+			"run", "--pure", "--model", "olp/"+model, prompt)
 	default:
 		return "", false, fmt.Errorf("unknown client %s", l.client.name)
 	}
 }
 
-func waitForFixtureRoute(s *service, consumer *harness.Caller, slug, protocol string) error {
-	path, body, err := fixtureRouteRequest(protocol)
+func waitForFixtureRoute(s *service, consumer *harness.Caller, slug, protocol, model string) error {
+	path, body, err := fixtureRouteRequest(protocol, model)
 	if err != nil {
 		return err
 	}
+	var lastStatus int
+	var lastBody string
 	if pollUntil(20*time.Second, 250*time.Millisecond, func() bool {
 		status, raw := s.Do(consumer, "POST", "/code/"+slug+"/"+path, body, nil)
-		return status == http.StatusOK && strings.Contains(string(raw), vendorAnswer)
+		lastStatus, lastBody = status, string(raw)
+		return status == http.StatusOK && strings.Contains(lastBody, vendorAnswer)
 	}) {
 		return nil
 	}
-	return fmt.Errorf("published route did not become ready")
+	return fmt.Errorf("published route did not become ready (last status=%d body=%s)", lastStatus, lastBody)
 }
 
-func fixtureRouteRequest(protocol string) (string, map[string]any, error) {
+func fixtureRouteRequest(protocol, model string) (string, map[string]any, error) {
 	switch protocol {
 	case "responses":
-		return "responses", map[string]any{"model": vendorModel, "input": "Say hello."}, nil
+		return "responses", map[string]any{"model": model, "input": "Say hello."}, nil
 	case "messages":
-		return "v1/messages", map[string]any{"model": vendorModel, "messages": []any{map[string]any{"role": "user", "content": "Say hello."}}, "max_tokens": 64}, nil
+		return "v1/messages", map[string]any{"model": model, "messages": []any{map[string]any{"role": "user", "content": "Say hello."}}, "max_tokens": 64}, nil
 	case "chat":
-		return "v1/chat/completions", map[string]any{"model": vendorModel, "messages": []any{map[string]any{"role": "user", "content": "Say hello."}}}, nil
+		return "v1/chat/completions", map[string]any{"model": model, "messages": []any{map[string]any{"role": "user", "content": "Say hello."}}}, nil
 	default:
 		return "", nil, fmt.Errorf("unknown protocol %s", protocol)
 	}
@@ -484,16 +553,18 @@ func TestCodeModeQualificationLanes(t *testing.T) {
 		t.Fatal(err)
 	}
 	project := s.Want(owner, "POST", "/api/v1/projects", map[string]any{"name": "qualification"}, harness.Idempotent(), http.StatusCreated)["id"].(string)
-	proxy := newVendorProxy(t, newVendorMux(specs[0].seed.token))
+	vendor := newVendorMux(specs[0].seed.token)
+	proxy := newVendorProxy(t, vendor)
 	key := s.Want(owner, "POST", "/api/v1/api-keys", map[string]any{"allow_all_routes": true, "name": "qualification", "scopes": []string{"inference"}, "project_id": project}, harness.Idempotent(), http.StatusCreated)
 	consumer := &harness.Caller{Name: "qualification key", Token: key["secret"].(string)}
 	bridge := fixtureBridge(t, s.Origin)
 
 	for _, spec := range specs {
+		model := spec.modelName()
 		providerID, credentialID := s.seedSubscription(project, ownerID, spec.seed, proxy)
 		account := s.Want(owner, "POST", "/api/v1/code/accounts", map[string]any{
 			"project_id": project, "provider_id": providerID, "credential_id": credentialID,
-			"name": "qualify-" + spec.name(), "enabled": true, "models": []string{vendorModel},
+			"name": "qualify-" + spec.name(), "enabled": true, "models": []string{model},
 		}, harness.Idempotent(), http.StatusCreated)
 		if account["adapter"] != spec.seed.adapter {
 			t.Errorf("lane %s: account adapter %v, want %s", spec.name(), account["adapter"], spec.seed.adapter)
@@ -504,12 +575,13 @@ func TestCodeModeQualificationLanes(t *testing.T) {
 		}, harness.Idempotent(), http.StatusCreated)
 		slug := uniqueName("qualify-" + spec.name())
 		route := s.Want(owner, "POST", "/api/v1/code/routes", map[string]any{
-			"project_id": project, "slug": slug, "pool_id": pool["id"], "models": []string{vendorModel}, "enabled": true, "translation": spec.translation,
+			"project_id": project, "slug": slug, "pool_id": pool["id"], "models": []string{model}, "enabled": true, "translation": spec.translation,
 		}, harness.Idempotent(), http.StatusCreated)
 		s.Want(owner, "POST", "/api/v1/code/routes/"+route["id"].(string)+"/publish", nil, harness.Idempotent(harness.ETag(route)), http.StatusOK)
 
+		wsBefore := vendor.wsTurns.Load()
 		record := runLane(t, spec, bridge, func(binary string) (string, bool, error) {
-			if err := waitForFixtureRoute(s, consumer, slug, spec.protocol); err != nil {
+			if err := waitForFixtureRoute(s, consumer, slug, spec.protocol, model); err != nil {
 				return "", false, err
 			}
 			rawOutput, executed, err := runFixtureClient(t, spec, binary, bridge, slug, key["secret"].(string))
@@ -519,6 +591,9 @@ func TestCodeModeQualificationLanes(t *testing.T) {
 			}
 			if !strings.Contains(output, map[bool]string{false: vendorAnswer, true: toolLoopAnswer}[spec.toolLoop]) {
 				return output, executed, fmt.Errorf("journey did not return the fixture answer")
+			}
+			if spec.transportName() == "websocket" && vendor.wsTurns.Load() == wsBefore {
+				return output, executed, fmt.Errorf("websocket lane completed without using WebSocket transport")
 			}
 			return output, executed, nil
 		})
