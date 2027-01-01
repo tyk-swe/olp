@@ -255,6 +255,9 @@ func (f *Forwarder) dispatchCodeHTTP(ctx context.Context, r *http.Request, clien
 		if err := f.sleep(ctx, delay); err != nil {
 			return nil, code.Refuse(502, "code_upstream_unavailable")
 		}
+		if err := f.paceCodex(ctx, attempt); err != nil {
+			return nil, err
+		}
 	}
 }
 
@@ -326,7 +329,9 @@ func (f *Forwarder) inspectUpstreamStatus(ctx context.Context, attempt *codeAtte
 		attempt.evictEdgeHost()
 	}
 	if classification.RetryInPlace && inPlace < maxInPlaceRetries {
-		return true, clampInPlaceDelay(classification.RetryAt, now)
+		delay := clampInPlaceDelay(classification.RetryAt, now)
+		f.recordCodexThrottle(attempt, now, now.Add(delay))
+		return true, delay
 	}
 	return false, 0
 }
