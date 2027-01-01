@@ -242,6 +242,25 @@ func TestRefreshGrantStillRejectsIdentityMismatchAndUnauthorized(t *testing.T) {
 		Facts:        map[string]string{"subject": "google-sub-123", "project_id": "project-xyz"},
 	}
 
+	t.Run("subject mismatch cannot fall back during project outage", func(t *testing.T) {
+		t.Parallel()
+		adapter := Adapter{Fetch: func(_ context.Context, req abi.HTTPRequest) (abi.HTTPResponse, error) {
+			switch req.URL {
+			case TokenEndpoint:
+				return abi.HTTPResponse{Status: http.StatusOK, Body: []byte(`{"access_token":"ya29.new","token_type":"Bearer","expires_in":3600}`)}, nil
+			case UserInfoEndpoint:
+				return abi.HTTPResponse{Status: http.StatusOK, Body: []byte(`{"sub":"different-subject"}`)}, nil
+			default:
+				t.Errorf("unexpected request after subject mismatch: %s", req.URL)
+				return abi.HTTPResponse{Status: http.StatusServiceUnavailable}, nil
+			}
+		}}
+		_, err := adapter.RefreshGrant(t.Context(), refresh)
+		if reported, ok := errors.AsType[*abi.Error](err); !ok || reported.Code != abi.CodeInvalidGrant {
+			t.Fatalf("expected invalid_grant on subject mismatch, got %v", err)
+		}
+	})
+
 	t.Run("project mismatch returns invalid_grant", func(t *testing.T) {
 		t.Parallel()
 		adapter := Adapter{

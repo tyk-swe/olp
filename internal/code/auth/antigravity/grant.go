@@ -113,7 +113,7 @@ func (a Adapter) grant(ctx context.Context, token *oauth2.Token, authorization r
 	if err != nil || len(encoded) > 16<<10 {
 		return abi.Grant{}, invalid()
 	}
-	identity, err := a.identity(ctx, token.AccessToken)
+	identity, err := a.identityForSubject(ctx, token.AccessToken, existingFacts["subject"])
 	if err != nil {
 		if existingPrincipal := Principal(existingFacts["subject"], existingFacts["project_id"]); existingPrincipal != "" && isTransientError(err) {
 			return abi.Grant{AccessToken: token.AccessToken, RefreshToken: string(encoded), ExpiresIn: int64(time.Until(token.Expiry).Seconds()), Principal: existingPrincipal, Facts: maps.Clone(existingFacts)}, nil
@@ -134,6 +134,10 @@ const (
 )
 
 func (a Adapter) identity(ctx context.Context, accessToken string) (verifiedIdentity, error) {
+	return a.identityForSubject(ctx, accessToken, "")
+}
+
+func (a Adapter) identityForSubject(ctx context.Context, accessToken, expectedSubject string) (verifiedIdentity, error) {
 	profile, err := a.fetchJSON(ctx, abi.HTTPRequest{
 		Method: http.MethodGet,
 		URL:    UserInfoEndpoint,
@@ -147,6 +151,12 @@ func (a Adapter) identity(ctx context.Context, accessToken string) (verifiedIden
 	}
 	subjectValue, _ := profile.Root().Lookup("sub")
 	subject, _ := subjectValue.Text()
+	if subjectValue.Kind() != oif.String || !identifier(subject) {
+		return verifiedIdentity{}, invalid()
+	}
+	if expectedSubject != "" && subject != expectedSubject {
+		return verifiedIdentity{}, &abi.Error{Code: abi.CodeInvalidGrant, Message: "The refreshed authorization names a different subject. Enroll again."}
+	}
 	project, err := a.fetchJSON(ctx, abi.HTTPRequest{
 		Method: http.MethodPost,
 		URL:    ProjectEndpoint,
