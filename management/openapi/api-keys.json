@@ -1465,7 +1465,7 @@
             },
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true
           },
           "tokens_per_minute": {
@@ -2087,7 +2087,7 @@
             },
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true
           },
           "tokens_per_minute": {
@@ -2633,7 +2633,7 @@
             },
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true
           },
           "tokens_per_minute": {

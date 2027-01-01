@@ -583,7 +583,7 @@ func ReadRequestExport(ctx context.Context, q database.Queryer, filters RequestF
 	return items, rows.Err()
 }
 
-const attemptColumns = `SELECT a.routing, a.id::text, a.ordinal::int, a.provider_id::text, p.name, a.provider_request_id,
+const attemptColumns = `SELECT a.routing, a.id::text, a.ordinal::int, COALESCE(a.provider_id::text, ''), COALESCE(p.name, ''), a.provider_request_id,
         a.upstream_model, a.started_at, a.completed_at, a.status_code::int, a.error_class,
         a.committed, a.latency_ms::bigint, a.first_byte_ms::bigint, f.charge_status,
         f.usage_observed, f.usage_complete, f.input_tokens, f.output_tokens, f.cached_input_tokens,
@@ -595,7 +595,7 @@ const attemptColumns = `SELECT a.routing, a.id::text, a.ordinal::int, a.provider
         f.pricing_revision_id::text, f.commitment_weight::text,
         f.commitment_amount::text, f.commitment_period,
         f.discount_id::text, f.charge::text, f.rate_card_revision_id::text,a.guardrail_decisions,f.training_tokens,f.storage_byte_seconds::text,f.cache_token_seconds::text,f.container_sessions,f.invocation_count
-    FROM olp.attempts a JOIN olp.providers p ON p.id = a.provider_id
+    FROM olp.attempts a LEFT JOIN olp.providers p ON p.id = a.provider_id
     LEFT JOIN olp.attempt_usage_facts f ON f.request_id = a.request_id
         AND f.request_started_at = a.request_started_at AND f.attempt_ordinal = a.ordinal
     WHERE a.request_id = $1 AND a.request_started_at = $2 ORDER BY a.ordinal`

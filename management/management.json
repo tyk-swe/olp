@@ -39922,7 +39922,7 @@
             },
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true
           },
           "tokens_per_minute": {
@@ -50230,7 +50230,7 @@
           "scopes": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -50241,6 +50241,7 @@
                 "tools",
                 "agents",
                 "traces_write",
+                "logs_write",
                 "delegate"
               ]
             }
@@ -50646,7 +50647,7 @@
             },
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true
           },
           "tokens_per_minute": {
@@ -70340,7 +70341,7 @@
         "type": "object"
       },
       "RequestOrigin": {
-        "description": "caller: an API key's request. shadow: a mirrored request. classifier: a selector's classification call. cache_embedding: a semantic-cache embedding call charged to the requesting key. probe: an active health probe. playground: a console member's Playground call. batch_settlement: one settled batch result, linked to the batch creation request and charged to its key. Shadow, probe and Playground requests belong to the installation and carry no key. retained_settlement: verified retained billing coverage linked to its original submission.",
+        "description": "caller: an API key's request. shadow: a mirrored request. classifier: a selector's classification call. cache_embedding: a semantic-cache embedding call charged to the requesting key. probe: an active health probe. playground: a console member's Playground call. batch_settlement: one settled batch result, linked to the batch creation request and charged to its key. Shadow, probe and Playground requests belong to the installation and carry no key. retained_settlement: verified retained billing coverage linked to its original submission. external_log: an externally executed LLM call ingested via POST /v1/logs.",
         "enum": [
           "caller",
           "shadow",
@@ -70349,7 +70350,8 @@
           "probe",
           "playground",
           "batch_settlement",
-          "retained_settlement"
+          "retained_settlement",
+          "external_log"
         ],
         "type": "string"
       },
@@ -76597,7 +76599,7 @@
             },
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true
           },
           "tokens_per_minute": {
@@ -79115,7 +79117,7 @@
           "scopes": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -79126,6 +79128,7 @@
                 "tools",
                 "agents",
                 "traces_write",
+                "logs_write",
                 "delegate"
               ]
             }
