@@ -165,6 +165,8 @@ func OwnerSnapshots(ctx context.Context, db querier, kind limits.OwnerKind, owne
 		scan  func(pgx.Row) ([]limits.Snapshot, error)
 	)
 	switch kind {
+	case limits.OwnerGroup:
+		query, scan = reconciliationGroupSnapshotSQL, scanReconciledPairWithTotal
 	case limits.OwnerEndUser:
 		query, scan = endUserSnapshotsSQL, scanReconciledPairWithTotal
 	case limits.OwnerAggregate:

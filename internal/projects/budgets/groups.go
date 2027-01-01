@@ -91,7 +91,7 @@ func validateAndNormalizeBudgetGroup(input *budgetGroupInput) error {
 	return nil
 }
 
-const budgetGroupFields = `'limit_template',g.limit_template,'requests_per_minute',g.requests_per_minute,'tokens_per_minute',g.tokens_per_minute,'max_concurrency',g.max_concurrency,'effective_limits',g.effective_limits,'id',g.id,'name',g.name,'project_id',g.project_id,'project_name',pr.name,'daily_cost_limit',g.daily_cost_limit::text,'monthly_cost_limit',g.monthly_cost_limit::text,'weekly_cost_limit',g.weekly_cost_limit::text,'total_cost_limit',g.total_cost_limit::text,'budget_duration',g.budget_duration,'cost_basis',g.cost_basis,'enforcement_mode',g.enforcement_mode,'throttle_percent',g.throttle_percent,'throttle_requests_per_minute',g.throttle_requests_per_minute,'throttle_tokens_per_minute',g.throttle_tokens_per_minute,'rollover_overspend',g.rollover_overspend,'rollover_unused_cap',g.rollover_unused_cap::text,'created_by',g.created_by,'created_by_email',u.email,'etag',g.etag,'created_at',g.created_at,'updated_at',g.updated_at`
+const budgetGroupFields = `'limit_template',g.limit_template,'requests_per_minute',g.requests_per_minute,'tokens_per_minute',g.tokens_per_minute,'max_concurrency',g.max_concurrency,'effective_limits',g.effective_limits,'id',g.id,'name',g.name,'project_id',g.project_id,'project_name',pr.name,'daily_cost_limit',g.daily_cost_limit::text,'monthly_cost_limit',g.monthly_cost_limit::text,'weekly_cost_limit',g.weekly_cost_limit::text,'total_cost_limit',g.total_cost_limit::text,'budget_duration',g.budget_duration,'cost_basis',g.cost_basis,'enforcement_mode',g.enforcement_mode,'throttle_percent',g.throttle_percent,'throttle_requests_per_minute',g.throttle_requests_per_minute,'throttle_tokens_per_minute',g.throttle_tokens_per_minute,'rollover_overspend',g.rollover_overspend,'rollover_unused_cap',g.rollover_unused_cap::text,'spend_reset_at',g.spend_reset_at,'created_by',g.created_by,'created_by_email',u.email,'etag',g.etag,'created_at',g.created_at,'updated_at',g.updated_at`
 const budgetGroupFrom = " FROM olp.budget_groups_with_limits g JOIN olp.users u ON u.id=g.created_by LEFT JOIN olp.projects pr ON pr.id=g.project_id"
 
 func (a *API) groupJSON() string {
@@ -128,6 +128,7 @@ type budgetGroupListItem struct {
 	RequestsPerMinute         *int64          `json:"requests_per_minute"`
 	RolloverOverspend         bool            `json:"rollover_overspend"`
 	RolloverUnusedCap         *string         `json:"rollover_unused_cap"`
+	SpendResetAt              *string         `json:"spend_reset_at"`
 	ThrottlePercent           *int            `json:"throttle_percent"`
 	ThrottleRequestsPerMinute *int64          `json:"throttle_requests_per_minute"`
 	ThrottleTokensPerMinute   *int64          `json:"throttle_tokens_per_minute"`
@@ -147,7 +148,7 @@ func (a *API) groups(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 	g.effective_limits,g.enforcement_mode,g.etag::text,g.id::text,
 	g.limit_template,g.max_concurrency,g.monthly_cost_limit::text,
 	g.name,g.project_id::text,pr.name,
-	g.requests_per_minute,g.rollover_overspend,g.rollover_unused_cap::text,g.throttle_percent,g.throttle_requests_per_minute,g.throttle_tokens_per_minute,g.tokens_per_minute,g.total_cost_limit::text,to_json(g.updated_at)#>>'{}',
+	g.requests_per_minute,g.rollover_overspend,g.rollover_unused_cap::text,to_json(g.spend_reset_at)#>>'{}',g.throttle_percent,g.throttle_requests_per_minute,g.throttle_tokens_per_minute,g.tokens_per_minute,g.total_cost_limit::text,to_json(g.updated_at)#>>'{}',
 	g.weekly_cost_limit::text`+budgetGroupFrom+" WHERE g.id<$1 AND ($2 OR g.project_id=ANY($3::uuid[])) ORDER BY g.id DESC LIMIT $4", page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err

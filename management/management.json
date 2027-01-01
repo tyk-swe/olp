@@ -3130,6 +3130,75 @@
         ]
       }
     },
+    "/api/v1/budget-groups/{budget_group_id}/reset-spend": {
+      "post": {
+        "operationId": "reset_budget_group_spend",
+        "summary": "Reset budget group accrued spend",
+        "description": "Advances the spend-reset watermark for the budget group, clears materialized cost windows and rollover state, refreshes live Valkey counters immediately, and emits an audit event without deleting historical usage facts.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BudgetGroupIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Spend reset recorded",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetBudgetSpendResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "keys"
+            ]
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          }
+        ],
+        "tags": [
+          "budget-groups"
+        ]
+      }
+    },
     "/api/v1/budget-increase-requests": {
       "get": {
         "operationId": "list_budget_increase_requests",
@@ -3797,6 +3866,74 @@
           }
         },
         "description": "Aggregate caller, classifier, shadow and probe inference cost. Subscription allowances remain separate. Costs are exact decimals; unknown admission balances fail closed. Changes take effect at authority refresh. Clearing a policy never resets spend."
+      }
+    },
+    "/api/v1/budgets/installation/reset-spend": {
+      "post": {
+        "operationId": "reset_installation_budget_spend",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Reset installation budget accrued spend",
+        "description": "Advances the spend-reset watermark for the installation budget, clears materialized cost windows and rollover state, refreshes live Valkey counters immediately, and emits an audit event without deleting historical usage facts.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "settings",
+              "installation"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "settings",
+              "installation"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Spend reset recorded",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetBudgetSpendResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
       }
     },
     "/api/v1/cache/purge": {
@@ -16346,6 +16483,75 @@
         "description": "Aggregate calendar spending across all projects in this organization, including system work. Membership is immutable once assigned; disabling caps does not reset spend. Unknown balances fail closed."
       }
     },
+    "/api/v1/organizations/{organization_id}/budget/reset-spend": {
+      "post": {
+        "operationId": "reset_organization_budget_spend",
+        "tags": [
+          "organizations"
+        ],
+        "summary": "Reset organization budget accrued spend",
+        "description": "Advances the spend-reset watermark for the organization budget, clears materialized cost windows and rollover state, refreshes live Valkey counters immediately, and emits an audit event without deleting historical usage facts.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "manage_organization"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "manage_organization"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Spend reset recorded",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetBudgetSpendResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{organization_id}/members": {
       "get": {
         "operationId": "list_organization_members",
@@ -20060,6 +20266,75 @@
           }
         },
         "description": "Aggregate caller, classifier, shadow and probe inference cost. Subscription allowances remain separate. Costs are exact decimals; unknown admission balances fail closed. Changes take effect at authority refresh. Clearing a policy never resets spend."
+      }
+    },
+    "/api/v1/projects/{project_id}/budget/reset-spend": {
+      "post": {
+        "operationId": "reset_project_budget_spend",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Reset project budget accrued spend",
+        "description": "Advances the spend-reset watermark for the project budget, clears materialized cost windows and rollover state, refreshes live Valkey counters immediately, and emits an audit event without deleting historical usage facts.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProjectIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "keys"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Spend reset recorded",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetBudgetSpendResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
       }
     },
     "/api/v1/projects/{project_id}/catalog": {
@@ -38353,6 +38628,14 @@
             "type": "string",
             "format": "uuid",
             "description": "The identifier of the installation, organization, or project this budget belongs to."
+          },
+          "spend_reset_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Timestamp of the most recent explicit spend reset, or null if never reset."
           }
         }
       },
@@ -41334,6 +41617,14 @@
           },
           "rollover_unused_cap": {
             "$ref": "#/components/schemas/BudgetRolloverUnusedCap"
+          },
+          "spend_reset_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Timestamp of the most recent explicit spend reset, or null if never reset."
           }
         },
         "required": [
@@ -68840,6 +69131,32 @@
           },
           "model": {
             "type": "string"
+          },
+          "runtime_generation": {
+            "$ref": "#/components/schemas/RuntimeGenerationResponse"
+          }
+        },
+        "required": [
+          "id",
+          "etag",
+          "spend_reset_at",
+          "runtime_generation"
+        ]
+      },
+      "ResetBudgetSpendResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "etag": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "spend_reset_at": {
+            "type": "string",
+            "format": "date-time"
           },
           "runtime_generation": {
             "$ref": "#/components/schemas/RuntimeGenerationResponse"

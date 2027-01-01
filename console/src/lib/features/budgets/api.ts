@@ -4,6 +4,7 @@ import { unwrap, ifMatch } from '#lib/management/http.js';
 import type { components } from '#lib/management/schema.js';
 export type AggregateBudget = components['schemas']['AggregateBudget'];
 export type BudgetPolicy = components['schemas']['BudgetPolicy'];
+export type ResetBudgetSpendResponse = components['schemas']['ResetBudgetSpendResponse'];
 export async function getBudget(
   projectId?: string,
   signal?: AbortSignal,
@@ -47,6 +48,26 @@ export async function putBudget(
         })
       )
     : unwrap(await apiClient.PUT('/api/v1/budgets/installation', { params: { header: headers }, body: { policy } }));
+}
+export async function resetBudget(
+  projectId: string | undefined,
+  etag: string,
+  organizationId?: string
+): Promise<ResetBudgetSpendResponse> {
+  const headers = ifMatch(etag);
+  if (organizationId)
+    return unwrap(
+      await apiClient.POST('/api/v1/organizations/{organization_id}/budget/reset-spend', {
+        params: { path: { organization_id: organizationId }, header: headers }
+      })
+    );
+  return projectId
+    ? unwrap(
+        await apiClient.POST('/api/v1/projects/{project_id}/budget/reset-spend', {
+          params: { path: { project_id: projectId }, header: headers }
+        })
+      )
+    : unwrap(await apiClient.POST('/api/v1/budgets/installation/reset-spend', { params: { header: headers } }));
 }
 
 const root = [...projectKeys.root, 'aggregate-budget'] as const;

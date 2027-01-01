@@ -4,6 +4,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import BudgetStatus from '#lib/features/budgets/BudgetStatus.svelte';
   import { currentBudgetLimit, rolloverText } from '../budgetLimit.js';
   import { limitFields } from '../limitForm.js';
@@ -13,6 +14,7 @@
   import {
     retireBudgetGroup,
     createBudgetGroup,
+    resetBudgetGroupSpend,
     updateBudgetGroup,
     type CreateBudgetGroupInput,
     type UpdateBudgetGroupInput
@@ -41,12 +43,17 @@
   const queryClient = useQueryClient();
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/budget-groups'));
+  const canResetSpend = $derived(access.allows('POST /api/v1/budget-groups/{budget_group_id}/reset-spend'));
+  const showActions = $derived(canManage || canResetSpend);
 
   const groups = createQuery(budgetGroupQueries.all);
   const items = $derived(groups.data ?? []);
 
   let drawerOpen = $state(false);
   let editingGroup = $state.raw<BudgetGroup | null>(null);
+  let confirmingResetGroup = $state.raw<BudgetGroup | null>(null);
+  let resettingGroupId = $state<string | null>(null);
+  let resetError = $state('');
 
   const rateFields = limitFields.filter((field) => field.kind === 'numeric');
 
@@ -94,6 +101,7 @@
       budget_duration: input.budget_duration ?? null,
       cost_basis: input.cost_basis ?? 'cost',
       enforcement_mode: input.enforcement_mode ?? 'hard',
+      spend_reset_at: null,
       budget: {
         cost_basis: input.cost_basis ?? 'cost',
         enforcement_active: services.limitsEnforced,
@@ -233,6 +241,23 @@
       }
     );
   }
+  async function resetSpend(group: BudgetGroup) {
+    if (resettingGroupId) return;
+    resetError = '';
+    resettingGroupId = group.id;
+    try {
+      const res = await resetBudgetGroupSpend(group);
+      if (editingGroup?.id === group.id) {
+        editingGroup = { ...editingGroup, etag: res.etag, spend_reset_at: res.spend_reset_at };
+      }
+      notify(`Spend reset for ${group.name}.`);
+      await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root }, { throwOnError: true });
+    } catch (cause) {
+      resetError = errorMessage(cause, 'Budget group spend could not be reset.');
+    } finally {
+      resettingGroupId = null;
+    }
+  }
 </script>
 
 {#snippet period(window: BudgetGroup['budget']['daily'] | NonNullable<BudgetGroup['budget']['total']>, total = false)}
@@ -263,7 +288,7 @@
       </div>{/if}
   </div>
 
-  {#if !drawerOpen}<FormErrorSummary message={drawerAction.error} />{/if}
+  {#if !drawerOpen}<FormErrorSummary message={drawerAction.error || resetError} />{/if}
 
   {#if drawerOpen}
     <BudgetGroupCreateDialog
@@ -271,6 +296,21 @@
       action={drawerAction}
       onClose={closeDrawer}
       onSubmit={submitDrawer}
+    />
+  {/if}
+
+  {#if confirmingResetGroup}
+    <ConfirmDialog
+      title={`Reset spend for ${confirmingResetGroup.name}?`}
+      body="This zeroes accrued spend across all budget windows for this budget group from now forward. Historical usage records are preserved for billing and auditing."
+      confirmLabel="Reset spend"
+      danger
+      disabled={resettingGroupId !== null}
+      onSettle={(confirmed) => {
+        const group = confirmingResetGroup;
+        confirmingResetGroup = null;
+        if (confirmed && group) void resetSpend(group);
+      }}
     />
   {/if}
 
@@ -294,7 +334,7 @@
       'Basis',
       'Enforcement',
       'Unpriced',
-      ...(canManage ? [{ label: 'Actions', hidden: true }] : [])
+      ...(showActions ? [{ label: 'Actions', hidden: true }] : [])
     ]}
   >
     {#snippet emptyAction()}
@@ -309,7 +349,9 @@
           </small>{/if}{#each rateFields as { key, label } (key)}{#if group.effective_limits?.[key] != null}<br
             /><small>
               {label}: {group.effective_limits?.[key]}
-            </small>{/if}{/each}
+            </small>{/if}{/each}{#if group.spend_reset_at}<br /><small>
+            Last reset {formatDate(group.spend_reset_at)}
+          </small>{/if}
       </td><td>{group.project_name ?? 'Installation-wide'}</td><td>
         {@render period(group.budget.daily)}
       </td><td>
@@ -331,18 +373,35 @@
         {/if}
       </td><td>
         {formatInteger(group.budget.unpriced_attempts)}
-      </td>{#if canManage}<td>
+      </td>{#if showActions}<td>
           <div class="page-actions">
-            <Button
-              busy={false}
-              small
-              variant="secondary"
-              disabled={drawerAction.busy}
-              srContext={group.name}
-              onclick={() => openEdit(group)}
-            >
-              Edit
-            </Button>
+            {#if canManage}
+              <Button
+                busy={false}
+                small
+                variant="secondary"
+                disabled={drawerAction.busy}
+                srContext={group.name}
+                onclick={() => openEdit(group)}
+              >
+                Edit
+              </Button>
+            {/if}
+            {#if canResetSpend}
+              <Button
+                small
+                variant="secondary"
+                busy={resettingGroupId === group.id}
+                disabled={drawerAction.busy || resettingGroupId !== null}
+                srContext={group.name}
+                onclick={() => {
+                  resetError = '';
+                  confirmingResetGroup = group;
+                }}
+              >
+                {resettingGroupId === group.id ? 'Resetting…' : 'Reset spend'}
+              </Button>
+            {/if}
             {#if access.allows('DELETE /api/v1/budget-groups/{budget_group_id}')}<ConfirmAction
                 small
                 danger

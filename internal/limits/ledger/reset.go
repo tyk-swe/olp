@@ -83,6 +83,61 @@ func ResetKeySpend(ctx context.Context, tx pgx.Tx, keyID, model string, resetAt 
 	return snapshots, nil
 }
 
+// ResetBudgetGroupSpend advances the spend-reset watermark for a budget group,
+// clears materialized cost-window and rollover rows without touching
+// olp.attempt_usage_facts, and returns fresh zeroed snapshots with ForceReset
+// set so the caller can immediately overwrite Valkey counters.
+func ResetBudgetGroupSpend(ctx context.Context, tx pgx.Tx, groupID string, resetAt time.Time) ([]limits.Snapshot, error) {
+	if _, err := uuid.Parse(groupID); err != nil {
+		return nil, fmt.Errorf("budget group ID is not a UUID")
+	}
+	resetAt = resetAt.UTC()
+	if _, err := tx.Exec(ctx, `UPDATE olp.budget_groups SET spend_reset_at=$2 WHERE id=$1`, groupID, resetAt); err != nil {
+		return nil, fmt.Errorf("advance budget group spend reset watermark: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM olp.budget_group_cost_windows WHERE budget_group_id=$1`, groupID); err != nil {
+		return nil, fmt.Errorf("clear budget group cost windows: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM olp.budget_window_rollovers WHERE owner_id=$1`, groupID); err != nil {
+		return nil, fmt.Errorf("clear budget group rollover state: %w", err)
+	}
+	snapshots, err := scanReconciledPairWithTotal(tx.QueryRow(ctx, reconciliationGroupSnapshotSQL, resetAt, groupID))
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("reconcile reset budget group windows: %w", err)
+	}
+	return markForceReset(snapshots), nil
+}
+
+// ResetAggregateBudgetSpend advances the spend-reset watermark for a project,
+// organization, or installation aggregate budget account, clears materialized
+// cost-window and rollover rows without touching olp.attempt_usage_facts, and
+// returns fresh zeroed snapshots with ForceReset set so the caller can
+// immediately overwrite Valkey counters.
+func ResetAggregateBudgetSpend(ctx context.Context, tx pgx.Tx, level, subjectID string, resetAt time.Time) ([]limits.Snapshot, error) {
+	if _, err := uuid.Parse(subjectID); err != nil {
+		return nil, fmt.Errorf("%s ID is not a UUID", level)
+	}
+	resetAt = resetAt.UTC()
+	if err := EnsureAggregateBudget(ctx, tx, level, subjectID); err != nil {
+		return nil, fmt.Errorf("ensure %s aggregate budget: %w", level, err)
+	}
+	accountID := limits.AggregateBudgetID(level, subjectID)
+	if _, err := tx.Exec(ctx, `UPDATE olp.aggregate_budget_accounts SET spend_reset_at=$2, initialized=true WHERE id=$1`, accountID, resetAt); err != nil {
+		return nil, fmt.Errorf("advance %s spend reset watermark: %w", level, err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM olp.aggregate_cost_windows WHERE account_id=$1`, accountID); err != nil {
+		return nil, fmt.Errorf("clear %s cost windows: %w", level, err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM olp.budget_window_rollovers WHERE owner_id=$1`, accountID); err != nil {
+		return nil, fmt.Errorf("clear %s rollover state: %w", level, err)
+	}
+	snapshots, err := scanReconciledPairWithTotal(tx.QueryRow(ctx, aggregateSnapshotsSQL, resetAt, accountID))
+	if err != nil {
+		return nil, fmt.Errorf("reconcile reset %s windows: %w", level, err)
+	}
+	return markForceReset(snapshots), nil
+}
+
 func markForceReset(snapshots []limits.Snapshot) []limits.Snapshot {
 	for i := range snapshots {
 		snapshots[i].ForceReset = true

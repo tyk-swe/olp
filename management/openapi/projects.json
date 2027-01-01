@@ -1627,6 +1627,75 @@
         "description": "Aggregate caller, classifier, shadow and probe inference cost. Subscription allowances remain separate. Costs are exact decimals; unknown admission balances fail closed. Changes take effect at authority refresh. Clearing a policy never resets spend."
       }
     },
+    "/api/v1/projects/{project_id}/budget/reset-spend": {
+      "post": {
+        "operationId": "reset_project_budget_spend",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Reset project budget accrued spend",
+        "description": "Advances the spend-reset watermark for the project budget, clears materialized cost windows and rollover state, refreshes live Valkey counters immediately, and emits an audit event without deleting historical usage facts.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "keys"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Spend reset recorded",
+            "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./shared.json#/components/schemas/ResetBudgetSpendResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/api/v1/budgets/installation": {
       "get": {
         "operationId": "get_installation_budget",
@@ -1763,6 +1832,74 @@
           }
         },
         "description": "Aggregate caller, classifier, shadow and probe inference cost. Subscription allowances remain separate. Costs are exact decimals; unknown admission balances fail closed. Changes take effect at authority refresh. Clearing a policy never resets spend."
+      }
+    },
+    "/api/v1/budgets/installation/reset-spend": {
+      "post": {
+        "operationId": "reset_installation_budget_spend",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Reset installation budget accrued spend",
+        "description": "Advances the spend-reset watermark for the installation budget, clears materialized cost windows and rollover state, refreshes live Valkey counters immediately, and emits an audit event without deleting historical usage facts.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "settings",
+              "installation"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "settings",
+              "installation"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Spend reset recorded",
+            "headers": {
+              "ETag": {
+                "$ref": "./shared.json#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./shared.json#/components/schemas/ResetBudgetSpendResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        }
       }
     },
     "/api/v1/projects/{project_id}/limit-templates": {
