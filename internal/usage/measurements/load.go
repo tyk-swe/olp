@@ -176,28 +176,16 @@ func loadRoutingDiscounts(ctx context.Context, q database.Queryer, now time.Time
 }
 
 func loadRoutingRateCards(ctx context.Context, q database.Queryer, now time.Time, in *signals.Data) error {
-	in.ProjectOrganizations = map[string]string{}
-	rows, err := q.Query(ctx, `SELECT id::text,organization_id::text FROM olp.projects
+	projectOrganizations, err := database.QueryStringMap(ctx, q, `SELECT id::text,organization_id::text FROM olp.projects
  WHERE organization_id IS NOT NULL`)
 	if err != nil {
 		return err
 	}
-	for rows.Next() {
-		var project, organization string
-		if err = rows.Scan(&project, &organization); err != nil {
-			rows.Close()
-			return err
-		}
-		in.ProjectOrganizations[project] = organization
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return err
-	}
+	in.ProjectOrganizations = projectOrganizations
 
 	cards := map[string]*signals.RoutingRateCard{}
 	order := []string{}
-	rows, err = q.Query(ctx, `SELECT id::text,organization_id::text,project_id::text FROM olp.rate_cards`)
+	rows, err := q.Query(ctx, `SELECT id::text,organization_id::text,project_id::text FROM olp.rate_cards`)
 	if err != nil {
 		return err
 	}

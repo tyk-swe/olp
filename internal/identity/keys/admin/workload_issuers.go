@@ -247,21 +247,8 @@ func StoreWorkloadIssuer(ctx context.Context, server *access.Server, tx pgx.Tx, 
 }
 
 func ValidateWorkloadBindings(ctx context.Context, q database.Queryer, id string, input workload.Config) error {
-	rows, err := q.Query(ctx, "SELECT DISTINCT workload_mapping,project_id::text FROM olp.api_keys WHERE workload_issuer_id=$1", id)
+	bindings, err := database.QueryStringMap(ctx, q, "SELECT DISTINCT workload_mapping,project_id::text FROM olp.api_keys WHERE workload_issuer_id=$1", id)
 	if err != nil {
-		return err
-	}
-	bindings := map[string]string{}
-	for rows.Next() {
-		var name, project string
-		if err = rows.Scan(&name, &project); err != nil {
-			rows.Close()
-			return err
-		}
-		bindings[name] = project
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
 		return err
 	}
 	for name, project := range bindings {
