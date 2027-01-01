@@ -524,3 +524,99 @@ it('remounts batch detail route on jobId change, clearing action errors, cancell
   expect(client.getQueryData<BatchJob>(batchJobKeys.detail(retryJob.id))?.route).toBe('retry-batch-route');
   expect(value.sharedListState.route).toBe('preserved-filter');
 });
+
+it('clears action errors, ignores late failures, and resets detail tab and settlement drafts on jobId change', async () => {
+  const jobA: BatchJob = {
+    ...sampleJob,
+    id: 'aaaaaaaa-1111-1111-1111-aaaaaaaaaaaa',
+    resource_id: 'batch_res_a',
+    route: 'batch-route-a',
+    state: 'in_progress'
+  };
+  const jobB: BatchJob = {
+    ...sampleJob,
+    id: 'bbbbbbbb-2222-2222-2222-bbbbbbbbbbbb',
+    resource_id: 'batch_res_b',
+    route: 'batch-route-b',
+    state: 'completed'
+  };
+
+  let resolveLateFailure!: (response: Response) => void;
+  let refreshCount = 0;
+
+  serve(
+    (request) => {
+      const url = new URL(request.url);
+      if (request.method === 'GET' && url.pathname === `/api/v1/batch-jobs/${jobA.id}`) return json(jobA);
+      if (request.method === 'GET' && url.pathname === `/api/v1/batch-jobs/${jobB.id}`) return json(jobB);
+      if (request.method === 'GET' && url.pathname.endsWith('/preview')) {
+        return json({ stream: 'output', truncated: false, lines: [] });
+      }
+      if (request.method === 'POST' && url.pathname === `/api/v1/batch-jobs/${jobA.id}/refresh`) {
+        refreshCount += 1;
+        if (refreshCount === 1) return problem(502, 'Job A refresh failed');
+        return new Promise<Response>((resolve) => {
+          resolveLateFailure = resolve;
+        });
+      }
+      return json({ title: 'not found' }, 404);
+    },
+    ['read', 'configure', 'settings']
+  );
+
+  const props = $state({ jobId: jobA.id, listState: batchJobUrl.state(new URLSearchParams()) });
+  const { target, client } = mountWithState(BatchJobsPage, props, { attach: true });
+
+  await eventually(() => expect(target.textContent).toContain('batch-route-a'));
+
+  // Trigger a failing refresh on jobA so actionError is displayed.
+  clickButton(target, 'Refresh status');
+  await eventually(() => expect(target.textContent).toContain('Job A refresh failed'));
+
+  // Switch to Billing settlement tab and enter draft hint and evidence.
+  const settlementTabA = Array.from(target.querySelectorAll<HTMLButtonElement>('button[role="tab"]')).find((btn) =>
+    btn.textContent?.includes('Billing settlement')
+  );
+  settlementTabA?.click();
+  flushSync();
+
+  const hintInputA = findControl(target, 'Upstream resource hint (optional)', HTMLInputElement);
+  const evidenceInputA = findControl(target, 'Verified usage evidence', HTMLTextAreaElement);
+  setFieldValue(hintInputA, 'upstream-hint-a');
+  setFieldValue(evidenceInputA, '{"draft":"a"}');
+  expect(hintInputA.value).toBe('upstream-hint-a');
+  expect(evidenceInputA.value).toBe('{"draft":"a"}');
+
+  // Polling refetch of the same job must preserve active settlement drafts.
+  client.setQueryData(batchJobKeys.detail(jobA.id), { ...jobA, updated_at: '2026-12-25T23:05:00Z' });
+  flushSync();
+  expect(findControl(target, 'Upstream resource hint (optional)', HTMLInputElement).value).toBe('upstream-hint-a');
+  expect(findControl(target, 'Verified usage evidence', HTMLTextAreaElement).value).toBe('{"draft":"a"}');
+
+  // Start a second refresh on jobA that will fail after switching to jobB.
+  clickButton(target, 'Refresh status');
+  await eventually(() => expect(refreshCount).toBe(2));
+
+  // Switch jobId to jobB without remounting BatchJobsPage.
+  props.jobId = jobB.id;
+  flushSync();
+  await eventually(() => expect(target.textContent).toContain('batch-route-b'));
+
+  // Previous action error is cleared and detail tab resets to Output & error preview.
+  expect(target.textContent).not.toContain('Job A refresh failed');
+  const tabsB = Array.from(target.querySelectorAll<HTMLButtonElement>('button[role="tab"]'));
+  expect(tabsB[0]?.getAttribute('aria-selected')).toBe('true');
+
+  // Late failure from jobA must stay hidden on jobB.
+  resolveLateFailure(problem(502, 'Late job A failure'));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(target.textContent).not.toContain('Late job A failure');
+
+  // Switching to Billing settlement on jobB shows fresh empty settlement controls for jobB.
+  const settlementTabB = tabsB.find((btn) => btn.textContent?.includes('Billing settlement'));
+  settlementTabB?.click();
+  flushSync();
+  expect(target.textContent).toContain('batch_res_b');
+  expect(findControl(target, 'Upstream resource hint (optional)', HTMLInputElement).value).toBe('');
+  expect(findControl(target, 'Verified usage evidence', HTMLTextAreaElement).value).toBe('');
+});
