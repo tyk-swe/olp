@@ -146,6 +146,7 @@ func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, c
 		UpstreamKey:      a.upstreamKey(),
 		Model:            a.model,
 		ProjectID:        a.auth.ProjectID,
+		WorkingDir:       strings.TrimSpace(r.Header.Get("X-Opencode-Directory")),
 		IsOAuth:          !vendor.KeyGrant,
 		IsTranslated:     payload.translated,
 		IsWebSocket:      isWS,
