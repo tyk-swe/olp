@@ -396,6 +396,9 @@ func buildCodeHTTPRequest(ctx context.Context, r *http.Request, attempt *codeAtt
 	frameCodeHTTPRequest(request, pooled)
 	normalizeCodeUserAgent(request.Header)
 	cloaked.ApplyWireHeaderCasing(request.Header)
+	if attempt.adapter == code.AdapterClaude {
+		cloak.ApplyClaudeWireHeaderCasing(request.Header)
+	}
 	return request, nil
 }
 

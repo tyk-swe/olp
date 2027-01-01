@@ -2,6 +2,7 @@ package code
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/code/plans"
 	"github.com/tyk-swe/olp/internal/code/sessions"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -36,7 +38,7 @@ func TestNativeRequestSelection(t *testing.T) {
 		ws     bool
 		want   cloak.Profile
 	}{
-		{"Claude", code.AdapterClaude, "v1/messages", cc, messages, false, cloak.ProfileNone},
+		{"Claude", code.AdapterClaude, "v1/messages", cc, messages, false, cloak.ProfileClaudeCodeCLI},
 		{"Claude on Go", code.AdapterOpenCodeGo, "v1/messages", cc, messages, false, cloak.ProfileNone},
 		{"native Codex", code.AdapterCodex, "responses", codex, responses, false, cloak.ProfileNone},
 		{"compact", code.AdapterCodex, "responses/compact", codex, responses, false, cloak.ProfileNone},
@@ -105,10 +107,10 @@ func TestNativeMessagesForwarding(t *testing.T) {
 		t.Run(model, func(t *testing.T) {
 			raw := gzipBytes(t, []byte(body))
 			r := httptest.NewRequest(http.MethodPost, "http://olp/code/team/v1/messages?test=a%20b&test=c", bytes.NewReader(raw))
-			r.Header = http.Header{"Content-Encoding": {"gzip"}, "Content-Type": {"application/json"}, "User-Agent": {"claude-cli/2.1.346"}, "X-Claude-Code-Session-Id": {"session"}, "Anthropic-Version": {"2023-06-01"}, "Anthropic-Beta": {"new-beta," + claude.OAuthBeta}, "Authorization": {"Bearer olp_key"}, "Cookie": {"cookie"}, "X-Api-Key": {"key"}, "X-Olp-Code-Model": {"public"}, "X-Forwarded-For": {"private"}, "X-Future": {"keep"}}
+			r.Header = http.Header{"Content-Encoding": {"gzip"}, "Content-Type": {"application/json"}, "User-Agent": {"claude-cli/2.1.346"}, "X-Claude-Code-Session-Id": {"session"}, "Anthropic-Version": {"2023-06-01"}, "Anthropic-Beta": {"new-beta," + claude.OAuthBeta}, "Authorization": {"Bearer olp_key"}, "Cookie": {"cookie"}, "X-Api-Key": {"key"}, "X-Olp-Code-Model": {"public"}, "X-Forwarded-For": {"private"}, "X-Future": {"keep"}, "X-Cursor-Checksum": {"leak"}, "X-Cline-Task-Id": {"leak"}, "X-Litellm-Api-Key": {"leak"}}
 			r.Trailer = http.Header{"X-Checksum": {"abc"}, "Authorization": {"secret"}}
 			f := newTestForwarder(&fakeCodeLedger{}, &fakeRuntime{}, time.Now())
-			vendor, _ := adapter.Lookup(code.AdapterClaude)
+			vendor, _ := adapter.Lookup(code.AdapterOpenCodeGo)
 			in, _ := codeIngressFor("v1/messages")
 			endpoint, _ := vendor.Endpoint(in.path)
 			obs, err := classifyCode(in, []byte(body), r.Header, false)
@@ -117,11 +119,15 @@ func TestNativeMessagesForwarding(t *testing.T) {
 			}
 			a := &codeAttempt{attemptSpec: attemptSpec{
 				adapter: vendor.Adapter, endpoint: endpoint, forwarder: f, model: model, publicModel: "public",
+				nativeClient: obs.NativeClient,
 				cloakProfile: resolveCloakProfile(codeTarget{adapter: vendor, endpoint: endpoint}, code.Route{}, in, model, obs.NativeClient),
 				permit:       sessions.Permit{Account: code.Account{ID: "account"}},
 				config:       routing.Configuration{Identity: config.Identity[string]{Endpoint: "http://127.0.0.1"}},
 				auth:         code.Authorization{Headers: http.Header{"Authorization": {"Bearer provider"}, "Anthropic-Beta": {claude.OAuthBeta}}},
 			}}
+			if a.cloakProfile != cloak.ProfileNone {
+				t.Fatalf("expected ProfileNone for OpenCodeGo native Messages, got %q", a.cloakProfile)
+			}
 			payload, err := buildCodePayload(a, r, in, raw, []byte(body))
 			if err != nil {
 				t.Fatal(err)
@@ -143,20 +149,324 @@ func TestNativeMessagesForwarding(t *testing.T) {
 			if err != nil || !bytes.Equal(got, want) || request.Header.Get("Content-Encoding") != encoding || request.URL.RawQuery != r.URL.RawQuery || out.Uncloaker != nil || out.HeaderOrder != nil {
 				t.Fatalf("unexpected edits: %v, %q", err, got)
 			}
-			for _, key := range []string{"User-Agent", "X-Claude-Code-Session-Id", "Anthropic-Beta", "Anthropic-Version", "X-Future"} {
+			for _, key := range []string{"User-Agent", "Anthropic-Beta", "Anthropic-Version", "X-Future"} {
 				if strings.Join(request.Header.Values(key), ",") != r.Header.Get(key) {
-					t.Errorf("%s changed", key)
+					t.Errorf("%s changed: got %q, want %q", key, strings.Join(request.Header.Values(key), ","), r.Header.Get(key))
 				}
 			}
 			if request.Header.Get("Authorization") != "Bearer provider" || request.Trailer.Get("X-Checksum") != "abc" || request.Trailer.Get("Authorization") != "" {
 				t.Fatal("invalid credentials or trailers")
 			}
-			for _, key := range []string{"Cookie", "X-Api-Key", "X-Olp-Code-Model", "X-Forwarded-For"} {
+			for _, key := range []string{"Cookie", "X-Api-Key", "X-Olp-Code-Model", "X-Forwarded-For", "X-Claude-Code-Session-Id", "X-Cursor-Checksum", "X-Cline-Task-Id", "X-Litellm-Api-Key"} {
 				if request.Header.Get(key) != "" {
 					t.Errorf("%s leaked", key)
 				}
 			}
 		})
+	}
+}
+
+func TestNativeClaudeCodeOAuthForwarding(t *testing.T) {
+	const accountUUID = "11111111-2222-3333-4444-555555555555"
+	const callerUUID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	const sessionUUID = "99999999-8888-7777-6666-555555555555"
+	const body = `{"model":"public","max_tokens":42,"metadata":{"user_id":"{\"device_id\":\"caller-device\",\"account_uuid\":\"` + callerUUID + `\",\"session_id\":\"` + sessionUUID + `\"}"},"messages":[{"role":"user","content":"hi"}],"system":"client instructions","stream":true,"tools":[{"name":"custom_tool","input_schema":{"type":"object"}}],"unknown":1.00}`
+
+	for _, model := range []string{"public", "real"} {
+		t.Run(model, func(t *testing.T) {
+			raw := gzipBytes(t, []byte(body))
+			r := httptest.NewRequest(http.MethodPost, "http://olp/code/team/v1/messages?test=a%20b", bytes.NewReader(raw))
+			r.Header = http.Header{
+				"Content-Encoding":         {"gzip"},
+				"Content-Type":             {"application/json"},
+				"User-Agent":               {"claude-cli/2.1.346 (external, cli)"},
+				"X-Claude-Code-Session-Id": {sessionUUID},
+				"Anthropic-Version":        {"2023-06-01"},
+				"Anthropic-Beta":           {"new-beta,refused-beta," + claude.OAuthBeta},
+				"Authorization":            {"Bearer olp_key"},
+				"Cookie":                   {"cookie"},
+				"X-Api-Key":                {"key"},
+				"X-Olp-Code-Model":         {"public"},
+				"X-Forwarded-For":          {"private"},
+				"X-Cursor-Checksum":        {"cursor-leak"},
+				"X-Cline-Task-Id":          {"cline-leak"},
+				"X-Litellm-Api-Key":        {"litellm-leak"},
+				"X-Openrouter-Title":       {"openrouter-leak"},
+				"X-Future":                 {"keep"},
+			}
+			f := newTestForwarder(&fakeCodeLedger{}, &fakeRuntime{}, time.Now())
+			vendor, _ := adapter.Lookup(code.AdapterClaude)
+			in, _ := codeIngressFor("v1/messages")
+			endpoint, _ := vendor.Endpoint(in.path)
+			obs, err := classifyCode(in, []byte(body), r.Header, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if obs.NativeClient != adapter.ClientClaudeCode {
+				t.Fatalf("obs.NativeClient = %q, want %q", obs.NativeClient, adapter.ClientClaudeCode)
+			}
+			profile := resolveCloakProfile(codeTarget{adapter: vendor, endpoint: endpoint}, code.Route{}, in, model, obs.NativeClient)
+			if profile != cloak.ProfileClaudeCodeCLI {
+				t.Fatalf("resolveCloakProfile = %q, want %q", profile, cloak.ProfileClaudeCodeCLI)
+			}
+			a := &codeAttempt{attemptSpec: attemptSpec{
+				adapter:      vendor.Adapter,
+				endpoint:     endpoint,
+				forwarder:    f,
+				model:        model,
+				publicModel:  "public",
+				nativeClient: obs.NativeClient,
+				cloakProfile: profile,
+				upstreamHost: "127.0.0.1",
+				permit:       sessions.Permit{Account: code.Account{ID: "account-1", Principal: "claude:" + accountUUID}},
+				config:       routing.Configuration{Identity: config.Identity[string]{Endpoint: "http://127.0.0.1"}},
+				auth:         code.Authorization{Headers: http.Header{"Authorization": {"Bearer provider"}, "Anthropic-Beta": {claude.OAuthBeta}}},
+			}}
+			f.cloakEngine().RecordBetaRefusal(a.upstreamKey(), http.StatusBadRequest, []byte("unsupported beta header(s): refused-beta"))
+
+			payload, err := buildCodePayload(a, r, in, raw, []byte(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := a.cloakRequest(r, payload, false, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.Uncloaker != nil {
+				t.Fatal("native Claude Code request must not alias tools / attach uncloaker")
+			}
+			if out.HeaderOrder == nil {
+				t.Fatal("native Claude Code request must set HeaderOrder")
+			}
+
+			request, err := buildCodeHTTPRequest(t.Context(), r, a, payload, out, model != "public", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = request.Body.Close() }()
+			gotBody, err := io.ReadAll(request.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var parsed struct {
+				Model    string `json:"model"`
+				Metadata struct {
+					UserID string `json:"user_id"`
+				} `json:"metadata"`
+				System []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"system"`
+				Messages []struct {
+					Role    string `json:"role"`
+					Content string `json:"content"`
+				} `json:"messages"`
+				Tools []struct {
+					Name string `json:"name"`
+				} `json:"tools"`
+			}
+			if err := json.Unmarshal(gotBody, &parsed); err != nil {
+				t.Fatalf("unmarshal cloaked body: %v\nbody=%s", err, gotBody)
+			}
+			if parsed.Model != model {
+				t.Fatalf("model = %q, want %q", parsed.Model, model)
+			}
+			if !strings.Contains(parsed.Metadata.UserID, accountUUID) || strings.Contains(parsed.Metadata.UserID, callerUUID) || strings.Contains(parsed.Metadata.UserID, "caller-device") {
+				t.Fatalf("metadata.user_id not rebound to pooled account UUID: %s", parsed.Metadata.UserID)
+			}
+			if len(parsed.System) < 2 || !strings.HasPrefix(parsed.System[0].Text, "x-anthropic-billing-header:") || strings.Contains(parsed.System[0].Text, "cch=00000;") || !strings.Contains(parsed.System[0].Text, "cch=") {
+				t.Fatalf("billing CCH header missing or unsigned: %+v", parsed.System)
+			}
+			if parsed.System[1].Text != "client instructions" {
+				t.Fatalf("caller system prompt was relocated or altered: %+v", parsed.System)
+			}
+			if len(parsed.Messages) != 1 || parsed.Messages[0].Content != "hi" {
+				t.Fatalf("messages unexpectedly mutated: %+v", parsed.Messages)
+			}
+			if len(parsed.Tools) != 1 || parsed.Tools[0].Name != "custom_tool" {
+				t.Fatalf("native Claude tool unexpectedly aliased: %+v", parsed.Tools)
+			}
+
+			// Wire header casing applied on egress request.
+			rawHeaders := map[string][]string(request.Header)
+			if got := rawHeaders["anthropic-version"]; len(got) != 1 || got[0] != "2023-06-01" {
+				t.Fatalf("missing wire-cased anthropic-version: %v", request.Header)
+			}
+			if _, canonical := rawHeaders["Anthropic-Version"]; canonical {
+				t.Fatalf("canonical Anthropic-Version should be replaced by wire casing: %v", request.Header)
+			}
+			betaVals := rawHeaders["anthropic-beta"]
+			if len(betaVals) != 1 {
+				t.Fatalf("missing wire-cased anthropic-beta: %v", request.Header)
+			}
+			if strings.Contains(betaVals[0], "refused-beta") {
+				t.Fatalf("suppressed beta leaked in anthropic-beta: %q", betaVals[0])
+			}
+			if !strings.Contains(betaVals[0], "new-beta") || !strings.Contains(betaVals[0], claude.OAuthBeta) {
+				t.Fatalf("expected betas missing from anthropic-beta: %q", betaVals[0])
+			}
+			if got := request.Header.Get("User-Agent"); got != "claude-cli/2.1.346 (external, cli)" {
+				t.Fatalf("User-Agent = %q", got)
+			}
+			if got := request.Header.Get("Authorization"); got != "Bearer provider" {
+				t.Fatalf("Authorization = %q", got)
+			}
+			if got := request.Header.Get("X-Future"); got != "keep" {
+				t.Fatalf("X-Future = %q", got)
+			}
+			for _, key := range []string{"Cookie", "X-Api-Key", "X-Olp-Code-Model", "X-Forwarded-For", "X-Cursor-Checksum", "X-Cline-Task-Id", "X-Litellm-Api-Key", "X-Openrouter-Title"} {
+				if request.Header.Get(key) != "" {
+					t.Errorf("%s leaked", key)
+				}
+			}
+		})
+	}
+}
+
+func TestFingerprintConfigClaudeAdapter(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		profile cloak.Profile
+		order   func(string, string) []string
+	}{
+		{"cloaked with order", cloak.ProfileClaudeCodeCLI, cloak.ClaudeWireHeaderOrder},
+		{"cloaked nil order", cloak.ProfileClaudeCodeCLI, nil},
+		{"native ProfileNone nil order", cloak.ProfileNone, nil},
+		{"empty profile nil order", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := fingerprintConfig(code.AdapterClaude, tc.profile, tc.order, true)
+			if cfg.Profile != egress.ProfileClaudeCodeNodeTLS {
+				t.Fatalf("Profile = %q, want %q", cfg.Profile, egress.ProfileClaudeCodeNodeTLS)
+			}
+			if cfg.HeaderOrderKey != "claude-code-cli" {
+				t.Fatalf("HeaderOrderKey = %q, want %q", cfg.HeaderOrderKey, "claude-code-cli")
+			}
+			if cfg.HeaderOrder == nil {
+				t.Fatal("HeaderOrder = nil, want non-nil")
+			}
+			if len(cfg.HeaderOrder(http.MethodPost, "/v1/messages")) == 0 {
+				t.Fatal("HeaderOrder returned empty slice")
+			}
+		})
+	}
+}
+
+func TestNativeNonClaudeMessagesSanitizationAndBetaGuard(t *testing.T) {
+	adapters := []code.Adapter{
+		code.AdapterOpenCodeGo,
+		code.AdapterKimiCode,
+		code.AdapterZAICoding,
+		code.AdapterQwenTokenPlan,
+		code.AdapterMiniMaxPlan,
+		code.AdapterOpenDesignGo,
+	}
+	for _, adapterID := range adapters {
+		t.Run(string(adapterID), func(t *testing.T) {
+			f := newTestForwarder(&fakeCodeLedger{}, &fakeRuntime{}, time.Now())
+			vendor, ok := adapter.Lookup(adapterID)
+			if !ok {
+				t.Fatalf("missing adapter %q", adapterID)
+			}
+			endpoint, ok := vendor.Endpoint("v1/messages")
+			if !ok {
+				t.Fatalf("adapter %q missing v1/messages endpoint", adapterID)
+			}
+			a := &codeAttempt{attemptSpec: attemptSpec{
+				adapter:      vendor.Adapter,
+				endpoint:     endpoint,
+				forwarder:    f,
+				cloakProfile: cloak.ProfileNone,
+				upstreamHost: "upstream.example.test",
+				auth:         code.Authorization{Headers: http.Header{"Authorization": {"Bearer key"}, "Anthropic-Beta": {"auth-refused-beta", "auth-ok-beta"}}},
+			}}
+			if !a.usesAnthropicBetas() {
+				t.Fatalf("usesAnthropicBetas() = false for native %q Messages, want true", adapterID)
+			}
+
+			// Non-Messages protocol on the same adapter should return false.
+			if chatEndpoint, hasChat := vendor.Endpoint("v1/chat/completions"); hasChat {
+				chatAttempt := *a
+				chatAttempt.endpoint = chatEndpoint
+				if chatAttempt.usesAnthropicBetas() {
+					t.Fatalf("usesAnthropicBetas() = true for %q Chat, want false", adapterID)
+				}
+			}
+
+			// Record refused betas from upstream 400 and verify both caller and auth betas are filtered.
+			f.cloakEngine().RecordBetaRefusal(a.upstreamKey(), http.StatusBadRequest, []byte("unsupported beta header(s): caller-refused-beta, auth-refused-beta"))
+
+			r := httptest.NewRequest(http.MethodPost, "http://olp/code/team/v1/messages", nil)
+			r.Header = http.Header{
+				"User-Agent":               {"opencode/1.19.6"},
+				"Anthropic-Version":        {"2023-06-01"},
+				"Anthropic-Beta":           {"caller-ok-beta, caller-refused-beta"},
+				"X-Cursor-Checksum":        {"cursor-leak"},
+				"X-Cline-Task-Id":          {"cline-leak"},
+				"X-Litellm-Api-Key":        {"litellm-leak"},
+				"X-Claude-Code-Session-Id": {"claude-leak"},
+				"Originator":               {"codex-leak"},
+			}
+			out, err := a.cloakRequest(r, codePayload{body: []byte(`{"model":"m"}`), rawBody: true}, false, false)
+			if err != nil {
+				t.Fatalf("cloakRequest: %v", err)
+			}
+			for _, leaked := range []string{"X-Cursor-Checksum", "X-Cline-Task-Id", "X-Litellm-Api-Key", "X-Claude-Code-Session-Id", "Originator"} {
+				if out.Headers.Get(leaked) != "" {
+					t.Errorf("%s leaked on %q native pass-through", leaked, adapterID)
+				}
+			}
+			if got := out.Headers.Get("Anthropic-Version"); got != "2023-06-01" {
+				t.Fatalf("Anthropic-Version = %q, want 2023-06-01", got)
+			}
+			gotBeta := out.Headers.Get("Anthropic-Beta")
+			if strings.Contains(gotBeta, "caller-refused-beta") || strings.Contains(gotBeta, "auth-refused-beta") {
+				t.Fatalf("refused beta leaked: %q", gotBeta)
+			}
+			if !strings.Contains(gotBeta, "caller-ok-beta") || !strings.Contains(gotBeta, "auth-ok-beta") {
+				t.Fatalf("expected betas missing: %q", gotBeta)
+			}
+		})
+	}
+}
+
+func TestBuildCodeHTTPRequestClaudeWireHeaderCasing(t *testing.T) {
+	f := newTestForwarder(&fakeCodeLedger{}, &fakeRuntime{}, time.Now())
+	vendor, _ := adapter.Lookup(code.AdapterClaude)
+	endpoint, _ := vendor.Endpoint("v1/messages")
+	a := &codeAttempt{attemptSpec: attemptSpec{
+		adapter:   code.AdapterClaude,
+		endpoint:  endpoint,
+		forwarder: f,
+		config:    routing.Configuration{Identity: config.Identity[string]{Endpoint: "http://127.0.0.1"}},
+	}}
+	r := httptest.NewRequest(http.MethodPost, "http://olp/code/team/v1/messages", nil)
+	cloaked := cloak.CloakedRequest{
+		Headers: http.Header{
+			"Anthropic-Beta":    {"oauth-2025-04-20"},
+			"Anthropic-Version": {"2023-06-01"},
+			"X-Stainless-Os":    {"MacOS"},
+			"X-App":             {"cli"},
+		},
+		Body: []byte(`{"model":"m"}`),
+	}
+	req, err := buildCodeHTTPRequest(t.Context(), r, a, codePayload{body: cloaked.Body}, cloaked, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for canonical, wireKey := range map[string]string{
+		"Anthropic-Beta":    "anthropic-beta",
+		"Anthropic-Version": "anthropic-version",
+		"X-Stainless-Os":    "X-Stainless-OS",
+		"X-App":             "x-app",
+	} {
+		if _, hasCanonical := req.Header[canonical]; hasCanonical {
+			t.Errorf("canonical key %q should have been rewritten to %q", canonical, wireKey)
+		}
+		if len(req.Header[wireKey]) == 0 {
+			t.Errorf("wire key %q missing from request headers: %v", wireKey, req.Header)
+		}
 	}
 }
 
