@@ -473,7 +473,7 @@ func decodeRPCError(raw json.RawMessage) error {
 		Message *string         `json:"message"`
 		Data    json.RawMessage `json:"data,omitempty"`
 	}
-	if oif.DecodeStrict(trimmed, &payload) != nil || payload.Code == nil || payload.Message == nil {
+	if json.Unmarshal(trimmed, &payload) != nil || payload.Code == nil || payload.Message == nil {
 		return ErrTransport
 	}
 	var data json.RawMessage
@@ -607,10 +607,11 @@ func decodeToolResult(raw json.RawMessage) (ToolResult, error) {
 		IsError           bool            `json:"isError,omitempty"`
 		Meta              json.RawMessage `json:"_meta,omitempty"`
 	}
-	if oif.DecodeStrict(raw, &result) != nil || result.Content == nil {
+	if json.Unmarshal(raw, &result) != nil || result.Content == nil {
 		return ToolResult{}, ErrTransport
 	}
-	if _, ok := optionalJSONObject(result.StructuredContent); !ok {
+	structuredContent, ok := optionalJSONObject(result.StructuredContent)
+	if !ok {
 		return ToolResult{}, ErrTransport
 	}
 	resultMeta, ok := optionalJSONObject(result.Meta)
@@ -678,7 +679,7 @@ func decodeToolResult(raw json.RawMessage) (ToolResult, error) {
 			return ToolResult{}, ErrTransport
 		}
 	}
-	return ToolResult{Content: content, StructuredContent: result.StructuredContent, IsError: result.IsError, Meta: resultMeta}, nil
+	return ToolResult{Content: content, StructuredContent: structuredContent, IsError: result.IsError, Meta: resultMeta}, nil
 }
 
 func decodeResourceList(raw json.RawMessage) (ResourceList, error) {
@@ -789,7 +790,7 @@ func decodeReadResourceResult(raw json.RawMessage) (ReadResourceResult, error) {
 		Contents []*rawResourceContents `json:"contents"`
 		Meta     json.RawMessage        `json:"_meta,omitempty"`
 	}
-	if oif.DecodeStrict(raw, &result) != nil || result.Contents == nil {
+	if json.Unmarshal(raw, &result) != nil || result.Contents == nil {
 		return ReadResourceResult{}, ErrTransport
 	}
 	meta, ok := optionalJSONObject(result.Meta)
@@ -877,7 +878,7 @@ func decodeGetPromptResult(raw json.RawMessage) (GetPromptResult, error) {
 		} `json:"messages"`
 		Meta json.RawMessage `json:"_meta,omitempty"`
 	}
-	if oif.DecodeStrict(raw, &result) != nil || result.Messages == nil {
+	if json.Unmarshal(raw, &result) != nil || result.Messages == nil {
 		return GetPromptResult{}, ErrTransport
 	}
 	meta, ok := optionalJSONObject(result.Meta)
