@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { requestFilters, requestProblem, requestSearch, requestUrl, type RequestForm } from './requestListState';
+import {
+  apiRequestFilters,
+  parseRequestsReturnLink,
+  requestFilters,
+  requestProblem,
+  requestSearch,
+  requestUrl,
+  sessionDrilldownSearch,
+  sessionsReturnSearch,
+  traceWaterfallSearch,
+  type RequestForm
+} from './requestListState';
 
 const id = '123e4567-e89b-12d3-a456-426614174000';
 const blank = requestUrl.state(new URLSearchParams());
@@ -230,5 +241,94 @@ describe('request history filters', () => {
     expect(requestProblem(defaultState, true)).toBeNull();
 
     expect(requestProblem({ ...blank, view: 'invalid' })).toBe('Unknown view: invalid');
+  });
+
+  it('preserves active query filters in sessionDrilldownSearch and restores Sessions view in sessionsReturnSearch', () => {
+    const source = new URLSearchParams();
+    source.set('view', 'sessions');
+    source.set('project_id', id);
+    source.set('route', 'support-chat');
+    source.set('model', 'gpt-4.1');
+    source.set('status_class', 'errors');
+    source.set('started_after', '2026-05-01T00:00:00Z');
+    source.set('started_before', '2026-05-02T00:00:00Z');
+    source.append('attribution', 'team=core');
+    source.append('attribution', 'session=other-sess');
+
+    const state = requestUrl.state(source);
+    const drilldown = sessionDrilldownSearch(state.applied, 'sess-42', { fromSessions: true });
+    const drilldownParams = new URLSearchParams(drilldown);
+
+    expect(drilldownParams.get('view')).toBeNull();
+    expect(drilldownParams.get('session_id')).toBe('sess-42');
+    expect(drilldownParams.get('from')).toBe('sessions');
+    expect(drilldownParams.get('project_id')).toBe(id);
+    expect(drilldownParams.get('route')).toBe('support-chat');
+    expect(drilldownParams.get('model')).toBe('gpt-4.1');
+    expect(drilldownParams.get('status_class')).toBe('errors');
+    expect(drilldownParams.get('started_after')).toBe('2026-05-01T00:00:00Z');
+    expect(drilldownParams.get('started_before')).toBe('2026-05-02T00:00:00Z');
+    expect(drilldownParams.getAll('attribution')).toEqual(['team=core']);
+
+    const drilledState = requestUrl.state(drilldownParams);
+    expect(requestProblem(drilledState, false, drilledState.applied)).toBeNull();
+    expect(requestUrl.search(drilldownParams)).toBe(drilldown);
+    expect(drilledState.applied.from).toBe('sessions');
+    expect(apiRequestFilters(drilledState.applied)).not.toHaveProperty('from');
+    expect(apiRequestFilters(drilledState.applied)).not.toHaveProperty('view');
+
+    const backSearch = sessionsReturnSearch(drilledState.applied);
+    const backParams = new URLSearchParams(backSearch);
+    expect(backParams.get('view')).toBe('sessions');
+    expect(backParams.get('session_id')).toBeNull();
+    expect(backParams.get('from')).toBeNull();
+    expect(backParams.get('project_id')).toBe(id);
+    expect(backParams.get('route')).toBe('support-chat');
+    expect(backParams.get('model')).toBe('gpt-4.1');
+    expect(backParams.get('status_class')).toBe('errors');
+    expect(backParams.getAll('attribution')).toEqual(['team=core']);
+  });
+
+  it('drops from=sessions when session_id is absent or view is not requests', () => {
+    expect(requestUrl.state(new URLSearchParams('from=sessions')).applied.from).toBeUndefined();
+    expect(
+      requestUrl.state(new URLSearchParams('view=sessions&session_id=s1&from=sessions')).applied.from
+    ).toBeUndefined();
+    expect(requestUrl.state(new URLSearchParams('session_id=s1&from=other')).applied.from).toBeUndefined();
+  });
+
+  it('builds traceWaterfallSearch and validates local requests return links while rejecting external redirects', () => {
+    expect(traceWaterfallSearch({ projectId: 'proj-1', returnSearch: 'view=traces&project_id=proj-1' })).toBe(
+      'project_id=proj-1&return=view%3Dtraces%26project_id%3Dproj-1'
+    );
+    expect(traceWaterfallSearch({ projectId: '', returnSearch: '' })).toBe('');
+
+    expect(parseRequestsReturnLink('view=traces&project_id=proj-1&status_class=errors')).toEqual({
+      search: 'view=traces&project_id=proj-1&status_class=errors',
+      label: 'Back to traces'
+    });
+    expect(parseRequestsReturnLink('view=sessions&route=support-chat')).toEqual({
+      search: 'view=sessions&route=support-chat',
+      label: 'Back to sessions'
+    });
+    expect(parseRequestsReturnLink('status_class=errors&route=support-chat')).toEqual({
+      search: 'route=support-chat&status_class=errors',
+      label: 'Back to requests'
+    });
+    expect(parseRequestsReturnLink('')).toEqual({ search: '', label: 'Back to requests' });
+    expect(parseRequestsReturnLink(undefined)).toBeNull();
+
+    for (const unsafe of [
+      'https://evil.example/phish',
+      'http://evil.example',
+      '//evil.example/requests',
+      '/admin?view=traces',
+      '\\evil.example',
+      'javascript:alert(1)',
+      'unknown_param=1',
+      'view=invalid'
+    ]) {
+      expect(parseRequestsReturnLink(unsafe)).toBeNull();
+    }
   });
 });

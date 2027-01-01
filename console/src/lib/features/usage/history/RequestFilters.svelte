@@ -20,7 +20,12 @@
   import { timeInputType, UUID } from '#lib/listing/filters.js';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { TRACE_ID, type RequestListState } from '#lib/features/usage/history/requestListState.js';
+  import {
+    requestSearch,
+    TRACE_ID,
+    traceWaterfallSearch,
+    type RequestListState
+  } from '#lib/features/usage/history/requestListState.js';
   import AttributionFilterBuilder from '../AttributionFilterBuilder.svelte';
 
   const STATUS_PRESETS = [
@@ -80,6 +85,14 @@
   const role = useRole();
   const idLookupValue = $derived(listState.requestId || listState.traceId);
   const validTraceId = $derived(TRACE_ID.test(listState.traceId.trim()) ? listState.traceId.trim().toLowerCase() : '');
+  const openTraceHref = $derived.by(() => {
+    if (!validTraceId) return '';
+    const search = traceWaterfallSearch({
+      projectId: listState.projectId.trim() || listState.applied.project_id,
+      returnSearch: requestSearch(listState.applied)
+    });
+    return resolve(`traces/${encodeURIComponent(validTraceId)}${search ? `?${search}` : ''}`);
+  });
   const statusPresetValue = $derived(listState.statusCode.trim() ? '__exact__' : listState.statusClass);
 
   const hasMoreFilters = $derived(
@@ -334,7 +347,7 @@
   </Advanced>
   <FormActions submit="Apply" onCancel={onReset} cancelLabel="Reset">
     {#if validTraceId}
-      <a class="button button-secondary" href={resolve(`traces/${encodeURIComponent(validTraceId)}`)}> Open trace </a>
+      <a class="button button-secondary" href={openTraceHref}> Open trace </a>
     {/if}
   </FormActions>
 </form>

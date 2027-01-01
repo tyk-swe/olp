@@ -17,13 +17,32 @@
   import { requestKeys, type RequestListItem } from '#lib/domain/requests/api.js';
   import SaveToDatasetDialog from '#lib/features/agents/publications/SaveToDatasetDialog.svelte';
   import { getRequest } from '#lib/features/usage/history/api.js';
+  import { parseRequestsReturnLink, requestSearch } from '#lib/features/usage/history/requestListState.js';
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
+  import { REQUEST_PAGE_SIZE } from '#lib/management/pageSizes.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { traceQueries, type TraceSpanItem } from './api.js';
 
-  let { traceId, projectId }: { traceId: string; projectId?: string } = $props();
+  let { traceId, projectId, returnQuery }: { traceId: string; projectId?: string; returnQuery?: string } = $props();
+
+  const backLink = $derived.by(() => {
+    const parsed = parseRequestsReturnLink(returnQuery);
+    if (parsed) {
+      return { href: resolve(`requests${parsed.search ? `?${parsed.search}` : ''}`), label: parsed.label };
+    }
+    return { href: resolve('requests'), label: 'Back to requests' };
+  });
+
+  const matchingRequestsHref = $derived.by(() => {
+    const search = requestSearch({
+      limit: REQUEST_PAGE_SIZE,
+      trace_id: traceId,
+      project_id: projectId?.trim() || undefined
+    });
+    return resolve(`requests${search ? `?${search}` : ''}`);
+  });
 
   const role = useRole();
   const canReadPayload = $derived(role.allows('GET /api/v1/requests/{request_id}/payload'));
@@ -102,13 +121,14 @@
 
 <PageTitle title={`Trace ${traceId}`} />
 
-<PageHeader
-  title="Trace waterfall"
-  description={traceId}
-  back={{ href: resolve(`requests?trace_id=${encodeURIComponent(traceId)}`), label: 'Matching requests' }}
->
+{#snippet projectBadge()}
+  <StatusBadge tone="neutral" label={`Project: ${projectId}`} />
+{/snippet}
+
+<PageHeader title="Trace waterfall" description={traceId} back={backLink} meta={projectId ? projectBadge : undefined}>
   {#snippet actions()}
     <CopyButton value={traceId} label="Copy trace ID" context={`trace ${traceId}`} />
+    <a class="button button-secondary" href={matchingRequestsHref}>Matching requests</a>
     {#if trace.data?.trace_url}
       <a class="button button-secondary" href={trace.data.trace_url} target="_blank" rel="noreferrer">
         Open in external viewer

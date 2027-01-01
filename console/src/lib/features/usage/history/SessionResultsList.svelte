@@ -5,7 +5,7 @@
   import { resolve } from '$app/paths';
   import type { CursorPage } from '#lib/management/http.js';
   import { formatCost, formatDate, formatInteger } from '#lib/format.js';
-  import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
+  import { sessionDrilldownSearch, type RequestListState } from '#lib/features/usage/history/requestListState.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RequestPollInterval, SessionSummary } from '#lib/domain/requests/api.js';
 
@@ -24,7 +24,8 @@
   } = $props();
 
   function sessionHref(sessionId: string): string {
-    return resolve(`requests?session_id=${encodeURIComponent(sessionId)}`);
+    const search = sessionDrilldownSearch(listState.applied, sessionId, { fromSessions: true });
+    return resolve(`requests${search ? `?${search}` : ''}`);
   }
 
   function formatLatencyPair(session: SessionSummary): string {

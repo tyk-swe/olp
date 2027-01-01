@@ -467,7 +467,9 @@ it('renders Requests, Traces, and Sessions tabs preserving shared filters and lo
   expect(navLinks[1].getAttribute('aria-current')).toBe('page');
   expect(navLinks[2].getAttribute('href')).toBe('/requests?view=sessions&status_class=errors');
 
-  const waterfallLink = tracesView.target.querySelector<HTMLAnchorElement>(`a[href="/traces/${traceId}"]`);
+  const waterfallLink = tracesView.target.querySelector<HTMLAnchorElement>(
+    `a[href="/traces/${traceId}?return=view%3Dtraces%26status_class%3Derrors"]`
+  );
   expect(waterfallLink).not.toBeNull();
   await tracesView.unmount();
 
@@ -485,8 +487,49 @@ it('renders Requests, Traces, and Sessions tabs preserving shared filters and lo
   expect(sessionsQuery).not.toContain('view=');
 
   const sessionLink = sessionsView.target.querySelector<HTMLAnchorElement>(
-    'a[href="/requests?session_id=chat-session-42"]'
+    'a[href="/requests?from=sessions&route=support-agent&session_id=chat-session-42"]'
   );
   expect(sessionLink).not.toBeNull();
   await sessionsView.unmount();
 });
+
+it.each([
+  ['requests', 'http://console.test/requests'],
+  ['traces', 'http://console.test/requests?view=traces'],
+  ['sessions', 'http://console.test/requests?view=sessions']
+] as const)(
+  'clears invalid input and client-side validation error on Reset while staying on the %s tab',
+  async (view, url) => {
+    serve(
+      routes({
+        'GET /api/v1/auth/capabilities': () => json(capabilities),
+        'GET /api/v1/requests': () => json({ items: [], next_cursor: null }),
+        'GET /api/v1/traces': () => json({ items: [], next_cursor: null }),
+        'GET /api/v1/requests/sessions': () => json({ items: [], next_cursor: null })
+      }),
+      ['read', 'usage']
+    );
+
+    mockPage.url = new URL(url);
+    onTestFinished(() => {
+      mockPage.url = new URL('http://console.test/requests');
+    });
+
+    const listState = $state(requestUrl.state(mockPage.url.searchParams));
+    const { target } = mountWithState(RequestsPage, { listState }, { attach: true });
+
+    await eventually(() => expect(findControl(target, 'Status code')).toBeDefined());
+
+    const statusInput = findControl(target, 'Status code');
+    setFieldValue(statusInput, '-1');
+    clickButton(target, 'Apply');
+    expect(target.textContent).toContain('Status code must be an integer');
+
+    clickButton(target, 'Reset');
+    flushSync();
+
+    expect(target.textContent).not.toContain('Status code must be an integer');
+    expect(statusInput.value).toBe('');
+    expect(listState.view).toBe(view === 'requests' ? '' : view);
+  }
+);
