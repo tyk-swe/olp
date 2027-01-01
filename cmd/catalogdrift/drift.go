@@ -17,6 +17,7 @@ type driftReport struct {
 	Retired             map[string][]string
 	Stale               map[string][]string
 	Compared, Unchecked []string
+	CodeMode            *codeModeReport
 }
 
 func compareCatalog(c *catalog.Catalog, listed map[string][]string, now time.Time) driftReport {
@@ -105,6 +106,9 @@ func (r driftReport) Markdown(c *catalog.Catalog, now time.Time) string {
 	section("Observed more than 90 days ago", "Re-read each vendor's pricing page and update the observation time.", r.Stale)
 	if len(r.Unchecked) > 0 {
 		fmt.Fprintf(&out, "Not compared, no listing credentials: %s.\n", strings.Join(r.Unchecked, ", "))
+	}
+	if r.CodeMode != nil {
+		r.CodeMode.writeMarkdown(&out)
 	}
 	return out.String()
 }
