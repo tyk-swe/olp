@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/code/sessions"
 	"github.com/tyk-swe/olp/internal/code/sessions/accounts"
@@ -127,6 +128,17 @@ func (r *running) inferenceWorkers() []func(context.Context) {
 
 func (r *running) operationsWorkers() []func(context.Context) {
 	pool, core := r.stores.pool, r.core
+	keyRotator := &keys.RotationWorker{
+		Pool:         pool,
+		Auth:         core.auth,
+		Keys:         core.keys,
+		Installation: r.stores.installation,
+		AdvanceAuthority: func(ctx context.Context, tx pgx.Tx, keyID string) error {
+			_, err := release.AdvanceKeyAuthority(ctx, tx, keyID)
+			return err
+		},
+		Log: r.log,
+	}
 	return []func(context.Context){
 		func(ctx context.Context) {
 			notifications.RunDelivery(ctx, notifications.DeliveryConfig{
@@ -135,6 +147,7 @@ func (r *running) operationsWorkers() []func(context.Context) {
 				NewID: ids.New, Now: time.Now,
 			})
 		},
+		keyRotator.Run,
 		func(ctx context.Context) {
 			retention.RunWorker(ctx, pool, retention.MaintenanceTasks{
 				ExpireResources:     resources.New(pool).Expire,

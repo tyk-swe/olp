@@ -3,12 +3,12 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
-  import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { FIELDS } from '#lib/copy/glossary.js';
   import { agentPublicationOptions, toolsetOptions } from '#lib/domain/options.js';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import AttributionFields from '../attribution/AttributionFields.svelte';
+  import ApiKeyRotationFields from './ApiKeyRotationFields.svelte';
   import PolicyFields from '../end-users/PolicyFields.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { PolicyField, ApiKeyFormState, EndUserSource } from './apiKeyPolicy.js';
@@ -123,17 +123,13 @@
     hint="One IPv4/IPv6 CIDR per line. Blank allows all."
     placeholder="192.0.2.0/24&#10;2001:db8::/32"
   />
-  <InputField
-    label="Rotation reminder interval (days)"
-    full
-    inputmode="numeric"
-    bind:value={form.rotationIntervalDays}
-    error={errors.rotationIntervalDays}
-    placeholder="No scheduled reminder"
+  <ApiKeyRotationFields
+    bind:form
+    intervalError={errors.rotationIntervalDays}
+    overlapError={errors.autoRotateOverlapSeconds}
     disabled={!canManage}
-    hint={orgGuardrails?.max_rotation_interval_days
-      ? `1–${orgGuardrails.max_rotation_interval_days} days (organization maximum).`
-      : '1–3650 days.'}
+    maxIntervalDays={orgGuardrails?.max_rotation_interval_days}
+    onToggle={touch}
   />
   <fieldset class="checks">
     <legend>Response metadata</legend>

@@ -185,6 +185,11 @@ export function alertEvidenceSummary(finding: AlertFinding): string {
     const dueAt = str(ev, 'due_at');
     if (reason) parts.push(stateTitle(reason));
     if (dueAt) parts.push(`Due ${formatDate(dueAt)}`);
+  } else if (finding.event === 'key.rotated') {
+    const rotatedAt = str(ev, 'rotated_at');
+    const claimExpiresAt = str(ev, 'claim_expires_at');
+    if (rotatedAt) parts.push(`Rotated ${formatDate(rotatedAt)}`);
+    if (claimExpiresAt) parts.push(`Claim until ${formatDate(claimExpiresAt)}`);
   } else if (finding.event === 'provider.grant.lapsed') {
     const ver = num(ev, 'credential_version');
     if (ver != null) parts.push(`Credential v${ver}`);

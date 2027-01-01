@@ -14,6 +14,8 @@
   import { errorMessage } from '#lib/management/http.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { createPersonalApiKey, type ApiKeySecret, type CreatePersonalApiKeyInput } from './api';
+  import ApiKeyRotationFields from './ApiKeyRotationFields.svelte';
+  import { rotationErrors, rotationInput } from './apiKeyPolicy.js';
   import type { ConnectionPolicy } from './connectionExample';
 
   let {
@@ -37,6 +39,8 @@
     | 'allowed_route_groups'
     | 'allow_all_routes'
     | 'expires_at'
+    | 'rotation_interval_days'
+    | 'auto_rotate_overlap_seconds'
   >();
 
   let selectedProjectId = $state('');
@@ -48,6 +52,7 @@
   let allowedRouteGroups = $state('');
   let allowAllRoutes = $state(false);
   let expiresAt = $state('');
+  let rotation = $state({ rotationIntervalDays: '', autoRotate: false, autoRotateOverlapSeconds: '' });
 
   $effect(() => {
     if (!selectedProjectId && projects.length > 0) {
@@ -74,7 +79,9 @@
       allowedRoutes.trim() ||
       allowedRouteGroups.trim() ||
       allowAllRoutes ||
-      expiresAt.trim()
+      expiresAt.trim() ||
+      rotation.rotationIntervalDays.trim() ||
+      rotation.autoRotate
     )
   );
 
@@ -132,6 +139,18 @@
       return;
     }
 
+    const invalidRotation = rotationErrors(rotation);
+    if (Object.keys(invalidRotation).length) {
+      mutation.check({
+        ok: false,
+        fieldErrors: {
+          rotation_interval_days: invalidRotation.rotationIntervalDays,
+          auto_rotate_overlap_seconds: invalidRotation.autoRotateOverlapSeconds
+        }
+      });
+      return;
+    }
+
     const payload: CreatePersonalApiKeyInput = {
       name: trimmedName,
       project_id: selectedProjectId,
@@ -141,7 +160,8 @@
       allowed_routes: routes,
       allowed_route_groups: groups,
       allow_all_routes: allowAllRoutes,
-      expires_at: isoExpiry
+      expires_at: isoExpiry,
+      ...rotationInput(rotation)
     };
 
     await mutation.submit(
@@ -172,7 +192,9 @@
           allowed_routes: 'allowed_routes',
           allowed_route_groups: 'allowed_route_groups',
           allow_all_routes: 'allow_all_routes',
-          expires_at: 'expires_at'
+          expires_at: 'expires_at',
+          rotation_interval_days: 'rotation_interval_days',
+          auto_rotate_overlap_seconds: 'auto_rotate_overlap_seconds'
         }
       }
     );
@@ -301,6 +323,12 @@
                 ? `Required; must be within ${policy.max_expiry_days} days.`
                 : 'Optional expiration timestamp.'}
               error={mutation.fieldErrors.expires_at}
+            />
+
+            <ApiKeyRotationFields
+              bind:form={rotation}
+              intervalError={mutation.fieldErrors.rotation_interval_days}
+              overlapError={mutation.fieldErrors.auto_rotate_overlap_seconds}
             />
           </fieldset>
         {/if}

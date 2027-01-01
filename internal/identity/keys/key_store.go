@@ -47,8 +47,15 @@ func ProjectKeyUsable(ctx context.Context, q database.Queryer, keyID, projectID 
 const expireKeyOverlapsSQL = `DELETE FROM olp.api_key_overlaps WHERE expires_at<=now()
  OR api_key_id IN (SELECT id FROM olp.api_keys WHERE revoked_at IS NOT NULL)`
 
+const expireRevokedRotatedSecretsSQL = `DELETE FROM olp.secrets
+ WHERE purpose='rotated_api_key_secret'
+   AND (expires_at<=now() OR id IN (SELECT id FROM olp.api_keys WHERE revoked_at IS NOT NULL))`
+
 func ExpireKeyOverlaps(ctx context.Context, pool *pgxpool.Pool) error {
-	_, err := pool.Exec(ctx, expireKeyOverlapsSQL)
+	if _, err := pool.Exec(ctx, expireKeyOverlapsSQL); err != nil {
+		return err
+	}
+	_, err := pool.Exec(ctx, expireRevokedRotatedSecretsSQL)
 	return err
 }
 

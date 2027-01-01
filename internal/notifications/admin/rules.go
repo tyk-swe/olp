@@ -191,12 +191,12 @@ func checkReferences(ctx context.Context, tx pgx.Tx, t ruleTarget) error {
 }
 
 func enforceRuleCap(ctx context.Context, tx pgx.Tx, event contract.NotificationEvent) error {
-	evaluatedEvents := notifications.EvaluatedEvents()
-	if !slices.Contains(evaluatedEvents, string(event)) {
+	cappedEvents := notifications.CappedEvents()
+	if !slices.Contains(cappedEvents, string(event)) {
 		return nil
 	}
 	var count int
-	if err := tx.QueryRow(ctx, evaluatedRuleCountSQL, evaluatedEvents).Scan(&count); err != nil {
+	if err := tx.QueryRow(ctx, evaluatedRuleCountSQL, cappedEvents).Scan(&count); err != nil {
 		return err
 	}
 	if count >= notifications.EvaluatedRuleLimit {
@@ -389,7 +389,7 @@ var subjectReferenceSQL = map[contract.BudgetSubjectKind]string{
 func rulePlan(in ruleInput) access.WritePlan {
 	key := string(in.Event) + ":" + ptr.Value(in.SubjectID) + ":" + ptr.Value(in.DestinationID)
 	plan := access.Create(rules.table, in.ProjectID, key)
-	if slices.Contains(notifications.EvaluatedEvents(), string(in.Event)) {
+	if slices.Contains(notifications.CappedEvents(), string(in.Event)) {
 		return plan.And(access.Change("notification_rule_limit", ""))
 	}
 	return plan

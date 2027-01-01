@@ -9,7 +9,9 @@ export type CreateApiKeyInput = Schemas['CreateApiKeyRequest'];
 export type UpdateApiKeyInput = Schemas['UpdateApiKeyRequest'];
 export type CreatePersonalApiKeyInput = Schemas['CreatePersonalApiKeyRequest'];
 export type ApiKeyMutation = Schemas['ApiKeyMutationResponse'];
-export type ApiKeySecret = Schemas['CreateApiKeyResponse'] | Schemas['RotateApiKeyResponse'];
+export type ClaimRotatedApiKeySecretResponse = Schemas['ClaimRotatedApiKeySecretResponse'];
+export type ApiKeySecret =
+  Schemas['CreateApiKeyResponse'] | Schemas['RotateApiKeyResponse'] | ClaimRotatedApiKeySecretResponse;
 export type ApiKeyPause = Schemas['ApiKeyPauseResponse'];
 export type ApiKeyPauseRollout = Schemas['ApiKeyPauseRolloutResponse'];
 export type BulkApiKeysAction = Schemas['BulkApiKeysAction'];
@@ -32,6 +34,16 @@ export async function rotatePersonalApiKey(
     await apiClient.POST('/api/v1/personal-api-keys/{api_key_id}/rotate', {
       params: { path: { api_key_id: key.id }, header: mutationHeaders(key.etag, idempotencyKey) },
       body: { overlap_seconds: overlapSeconds }
+    })
+  );
+}
+
+export async function claimRotatedPersonalApiKeySecret(
+  key: Pick<ApiKey, 'id'>
+): Promise<ClaimRotatedApiKeySecretResponse> {
+  return unwrap(
+    await apiClient.POST('/api/v1/personal-api-keys/{api_key_id}/claim-rotated-secret', {
+      params: { path: { api_key_id: key.id } }
     })
   );
 }
@@ -70,6 +82,14 @@ export async function rotateApiKey(key: ApiKey, overlapSeconds: number, idempote
     await apiClient.POST('/api/v1/api-keys/{api_key_id}/rotate', {
       params: { path: { api_key_id: key.id }, header: mutationHeaders(key.etag, idempotencyKey) },
       body: { overlap_seconds: overlapSeconds }
+    })
+  );
+}
+
+export async function claimRotatedApiKeySecret(key: Pick<ApiKey, 'id'>): Promise<ClaimRotatedApiKeySecretResponse> {
+  return unwrap(
+    await apiClient.POST('/api/v1/api-keys/{api_key_id}/claim-rotated-secret', {
+      params: { path: { api_key_id: key.id } }
     })
   );
 }

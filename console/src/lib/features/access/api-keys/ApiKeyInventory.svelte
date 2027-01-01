@@ -37,6 +37,8 @@
 
   import {
     bulkApiKeys,
+    claimRotatedApiKeySecret,
+    claimRotatedPersonalApiKeySecret,
     getApiKeyPauseRollout,
     pauseApiKey,
     pausePersonalApiKey,
@@ -295,6 +297,21 @@
         await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
       },
       { key: `rotate-${key.id}`, serverFields: { overlap_seconds: 'overlap' } }
+    );
+  }
+
+  async function claimRotatedSecret(key: ApiKey) {
+    if (busy) return;
+    bulkFailureSummary = '';
+    const sendClaim = usePersonalEndpoint(key) ? claimRotatedPersonalApiKeySecret : claimRotatedApiKeySecret;
+    await keyMutation.submit(
+      { id: key.id },
+      (input) => sendClaim(input),
+      async (claimed) => {
+        onSecret(claimed, key, 'rotated');
+        await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
+      },
+      { key: `claim-${key.id}` }
     );
   }
 
@@ -566,6 +583,7 @@
     bind:selected
     bind:selectAllCheckbox
     onRotate={openRotation}
+    onClaimRotatedSecret={claimRotatedSecret}
     onPause={pause}
     onResume={resume}
     onRevoke={revoke}

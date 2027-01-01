@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -23,7 +25,7 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 )
 
-var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "model_limits", "budget_fallbacks", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allow_all_routes", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "total_cost_limit", "budget_duration", "cost_basis", "enforcement_mode", "throttle_percent", "throttle_requests_per_minute", "throttle_tokens_per_minute", "rollover_overspend", "rollover_unused_cap", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
+var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "model_limits", "budget_fallbacks", "limit_template", "name", "scopes", "rotation_interval_days", "auto_rotate", "auto_rotate_overlap_seconds", "allowed_routes", "allowed_route_groups", "allow_all_routes", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "total_cost_limit", "budget_duration", "cost_basis", "enforcement_mode", "throttle_percent", "throttle_requests_per_minute", "throttle_tokens_per_minute", "rollover_overspend", "rollover_unused_cap", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
 
 var keyPatchNonNullFields = []string{"name", "scopes", "allowed_routes"}
 
@@ -31,11 +33,13 @@ var keyRotationFields = []string{"cost_basis", "enforcement_mode", "throttle_per
 
 type storedKey struct {
 	id, etag, name   string
+	lookupID         string
 	createdBy        string
 	policy, document []byte
 	revoked          *time.Time
 	paused           *time.Time
 	expires          *time.Time
+	rotated          *time.Time
 	project, group   *string
 	managed          bool
 }
@@ -47,8 +51,8 @@ type storedKey struct {
 func lockKey(r *http.Request, tx pgx.Tx, p authz.Principal, id string, personal bool) (storedKey, error) {
 	key := storedKey{id: id}
 	var isPersonal bool
-	err := tx.QueryRow(r.Context(), `SELECT etag::text,name,created_by::text,policy,policy||jsonb_build_object('name',name,'expires_at',expires_at),revoked_at,project_id::text,budget_group_id::text,workload_issuer_id IS NOT NULL,paused_at,expires_at,personal
- FROM olp.api_keys WHERE id=$1 FOR UPDATE`, id).Scan(&key.etag, &key.name, &key.createdBy, &key.policy, &key.document, &key.revoked, &key.project, &key.group, &key.managed, &key.paused, &key.expires, &isPersonal)
+	err := tx.QueryRow(r.Context(), `SELECT etag::text,lookup_id,name,created_by::text,policy,policy||jsonb_build_object('name',name,'expires_at',expires_at),revoked_at,project_id::text,budget_group_id::text,workload_issuer_id IS NOT NULL,paused_at,expires_at,rotated_at,personal
+ FROM olp.api_keys WHERE id=$1 FOR UPDATE`, id).Scan(&key.etag, &key.lookupID, &key.name, &key.createdBy, &key.policy, &key.document, &key.revoked, &key.project, &key.group, &key.managed, &key.paused, &key.expires, &key.rotated, &isPersonal)
 	if err != nil {
 		return storedKey{}, err
 	}
@@ -452,41 +456,26 @@ func (a *API) rotateKey(r *http.Request, tx pgx.Tx, key storedKey, input map[str
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	overlapUntil, err := overlapPreviousSecret(r.Context(), tx, key.id, overlap)
-	if err != nil {
-		return httpkit.Reply{}, access.Event{}, err
+	rotator := keys.Rotator{Auth: a.auth, Keys: a.keys, Installation: a.installation}
+	result, err := rotator.RotateTx(r.Context(), tx, keys.RotationRequest{
+		KeyID:             key.id,
+		OverlapSeconds:    overlap,
+		Policy:            policy,
+		UpdateBudgetGroup: true,
+		BudgetGroupID:     group,
+	})
+	if errors.Is(err, keys.ErrOverlapLimitReached) {
+		return httpkit.Reply{}, access.Event{}, problem.Fail(409, "key_overlap_limit", "Eight previous secrets are still active. Wait for an overlap to end, or rotate with zero overlap.")
 	}
-	etag, lookup := ids.New(), secrets.Token()
-	secret := "olp_" + lookup + "_" + secrets.Token()
-	if _, err := tx.Exec(r.Context(), "UPDATE olp.api_keys SET limit_lookup_id=COALESCE(limit_lookup_id,lookup_id),lookup_id=$1,digest=$2,etag=$3,rotated_at=now(),policy=$4,budget_group_id=$5 WHERE id=$6", lookup, a.auth.Digest(secrets.APIKeyDigest, secret), etag, policy, group, key.id); err != nil {
+	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	generation, err := release.AdvanceKeyAuthority(r.Context(), tx, key.id)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	body := map[string]any{"id": key.id, "etag": etag, "lookup_id": lookup, "secret": secret, "runtime_generation": generation, "overlap_expires_at": overlapUntil}
-	return httpkit.Detail(body, etag), keyEvent("api_key.rotate", key.id), nil
-}
-
-func overlapPreviousSecret(ctx context.Context, tx pgx.Tx, id string, seconds int) (*time.Time, error) {
-	if _, err := tx.Exec(ctx, "DELETE FROM olp.api_key_overlaps WHERE api_key_id=$1 AND (expires_at<=now() OR $2=0)", id, seconds); err != nil {
-		return nil, err
-	}
-	if seconds == 0 {
-		return nil, nil
-	}
-	var count int
-	if err := tx.QueryRow(ctx, "SELECT count(*) FROM olp.api_key_overlaps WHERE api_key_id=$1", id).Scan(&count); err != nil {
-		return nil, err
-	}
-	if count >= 8 {
-		return nil, problem.Fail(409, "key_overlap_limit", "Eight previous secrets are still active. Wait for an overlap to end, or rotate with zero overlap.")
-	}
-	var until *time.Time
-	err := tx.QueryRow(ctx, `INSERT INTO olp.api_key_overlaps(lookup_id,api_key_id,digest,expires_at)
-     SELECT lookup_id,id,digest,LEAST(now()+make_interval(secs=>$2),expires_at) FROM olp.api_keys WHERE id=$1 RETURNING expires_at`, id, seconds).Scan(&until)
-	return until, err
+	body := map[string]any{"id": key.id, "etag": result.ETag, "lookup_id": result.LookupID, "secret": result.Secret, "runtime_generation": generation, "overlap_expires_at": result.OverlapExpiresAt}
+	return httpkit.Detail(body, result.ETag), keyEvent("api_key.rotate", key.id), nil
 }
 
 func (k storedKey) rebudgetedPolicy(input map[string]json.RawMessage) (authority.KeyPolicy, error) {

@@ -138,3 +138,64 @@ it('shows a total-only cap and differentiates configured and applied throttling'
   expect(target.textContent).toContain('Rollover credit 2.00');
   expect(target.textContent).not.toContain('No cost budget');
 });
+
+it('displays pending rotated secret badge and claims the secret once', async () => {
+  const claimable = apiKey({
+    id: 'k-auto',
+    lookup_id: 'lk-new',
+    name: 'auto-rotated-key',
+    etag: 'e-auto',
+    auto_rotate: true,
+    auto_rotate_overlap_seconds: 3600,
+    rotation_interval_days: 30,
+    rotation_due_at: '2026-06-01T00:00:00Z',
+    rotated_secret_claim_expires_at: '2026-05-02T00:00:00Z'
+  });
+  const claimedPayload = {
+    id: 'k-auto',
+    etag: 'e-auto',
+    lookup_id: 'lk-new',
+    secret: 'olp_lk-new_claimed-once-secret',
+    rotated_at: '2026-05-01T00:00:00Z',
+    overlap_expires_at: '2026-05-02T00:00:00Z'
+  };
+  let claimed = false;
+  const onSecret = vi.fn();
+  serve(
+    routes({
+      '/api/v1/auth/capabilities': capabilities,
+      'GET /api/v1/project-memberships': { items: [] },
+      'GET /api/v1/users': { items: [] },
+      'GET /api/v1/api-keys': () =>
+        json({ items: [claimed ? { ...claimable, rotated_secret_claim_expires_at: null } : claimable] }),
+      'POST /api/v1/api-keys/k-auto/claim-rotated-secret': () => {
+        claimed = true;
+        return json(claimedPayload);
+      }
+    }),
+    ['read', 'keys']
+  );
+
+  const { target } = mountWithState(
+    ApiKeyInventory,
+    { listState: apiKeyList.empty(), canManage: true, onSecret },
+    { attach: true }
+  );
+
+  await eventually(() => expect(target.textContent).toContain('Rotated secret ready'));
+  const menuTrigger = target.querySelector<HTMLButtonElement>('button[aria-label="Actions for auto-rotated-key"]');
+  expect(menuTrigger).not.toBeNull();
+  menuTrigger!.click();
+
+  let claimButton: HTMLButtonElement | undefined;
+  await eventually(() => {
+    claimButton = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+      (btn) => btn.textContent?.trim() === 'Claim rotated secret'
+    );
+    expect(claimButton).toBeDefined();
+  });
+  claimButton!.click();
+
+  await eventually(() => expect(onSecret).toHaveBeenCalledWith(claimedPayload, claimable, 'rotated'));
+  await eventually(() => expect(target.textContent).not.toContain('Rotated secret ready'));
+});

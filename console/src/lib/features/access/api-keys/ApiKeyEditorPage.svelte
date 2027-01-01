@@ -11,6 +11,7 @@
   import { readResult } from '#lib/editing/result.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
+    claimRotatedApiKeySecret,
     createApiKey,
     resetApiKeySpend,
     updateApiKey,
@@ -19,9 +20,12 @@
   import { getApiKey, type ApiKey } from '#lib/domain/api-keys/api.js';
   import ApiKeyPolicyForm from '#lib/features/access/api-keys/ApiKeyPolicyForm.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { formatDate } from '#lib/format.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ApiKeySecretDialog, {
     type SecretDialogDestination
@@ -88,7 +92,9 @@
   let policyDirty = $state(false);
   let policyBusy = $state(false);
   let routingEditor = $state<RoutingPolicyEditorExports | null>(null);
-  let issued = $state.raw<{ secret: ApiKeySecret; policy: ConnectionPolicy } | null>(null);
+  let issued = $state.raw<{ secret: ApiKeySecret; policy: ConnectionPolicy; context: 'created' | 'rotated' } | null>(
+    null
+  );
   const overview = createQuery(() => ({
     queryKey: overviewKeys.summary(),
     queryFn: ({ signal }) => getOverview(signal),
@@ -210,7 +216,7 @@
       command.input,
       async (input, requestId) => {
         const created = await createApiKey(input, requestId);
-        issued = { secret: created, policy: command.input };
+        issued = { secret: created, policy: command.input, context: 'created' };
         if (alertsPlan) {
           await saveInlineAlertsAndInvalidate(
             alertsPlan,
@@ -256,7 +262,26 @@
     );
   }
 
+  function claimRotatedSecret() {
+    if (!editing || !canChangeForm || editing.workload_issuer_id || write.busy || policyBusy) return;
+    const target = editing;
+    void write.submit(
+      { id: target.id },
+      (input) => claimRotatedApiKeySecret(input),
+      async (claimed, current) => {
+        if (editing?.id === target.id) {
+          // Claiming leaves the ETag alone. Keep the form's, so saving cannot overwrite a newer edit.
+          editing = { ...editing, rotated_secret_claim_expires_at: null };
+        }
+        issued = { secret: claimed, policy: target, context: 'rotated' };
+        await refreshSaved(current, false, 'Rotated secret claimed, but refreshing failed.');
+      },
+      { key: 'claim-rotated-secret', serverFields }
+    );
+  }
+
   function dismissSecret(destination: SecretDialogDestination = 'keys', routeSlug?: string) {
+    const context = issued?.context;
     issued = null;
     if (destination === 'overview') {
       void goto(resolve(''));
@@ -266,6 +291,7 @@
       void goto(resolve(routeSlug ? `playground?route=${encodeURIComponent(routeSlug)}` : 'playground'));
       return;
     }
+    if (context === 'rotated' && keyId) return;
     void goto(resolve('keys'));
   }
 </script>
@@ -273,7 +299,13 @@
 <PageTitle title="API keys" />
 
 {#if issued}
-  <ApiKeySecretDialog {...issued} context="created" {setupInProgress} onClose={dismissSecret} />
+  <ApiKeySecretDialog
+    secret={issued.secret}
+    policy={issued.policy}
+    context={issued.context}
+    {setupInProgress}
+    onClose={dismissSecret}
+  />
 {/if}
 
 {#if keyId && !editing && loaded.isError && !loaded.data}
@@ -285,6 +317,26 @@
 {:else if keyId && !editing}
   <Skeleton label="Loading API key…" />
 {:else}
+  {#if editing?.rotated_secret_claim_expires_at && canChangeForm && !editing.workload_issuer_id}
+    <div class="claim-banner">
+      <Callout tone="info">
+        <div class="claim-banner-row">
+          <span>
+            This key was automatically rotated and a new secret is waiting for one-time claim until
+            {formatDate(editing.rotated_secret_claim_expires_at)}.
+          </span>
+          <Button
+            variant="primary"
+            busy={write.key === 'claim-rotated-secret'}
+            disabled={write.busy || policyBusy}
+            onclick={claimRotatedSecret}
+          >
+            Claim rotated secret
+          </Button>
+        </div>
+      </Callout>
+    </div>
+  {/if}
   <ApiKeyPolicyForm
     {editing}
     overlaps={loaded.data?.active_overlaps}
@@ -345,6 +397,19 @@
 {/if}
 
 <style>
+  .claim-banner {
+    max-width: 66rem;
+    margin-bottom: var(--space);
+  }
+
+  .claim-banner-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
   .routing {
     max-width: 66rem;
     margin-top: var(--space);

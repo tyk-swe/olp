@@ -46,7 +46,7 @@ func availableRuleSlots(ctx context.Context, tx pgx.Tx) (int, error) {
 		return 0, err
 	}
 	var count int
-	err := tx.QueryRow(ctx, `SELECT count(*) FROM olp.notification_rules WHERE event=ANY($1)`, evaluatedEvents).Scan(&count)
+	err := tx.QueryRow(ctx, `SELECT count(*) FROM olp.notification_rules WHERE event=ANY($1)`, cappedEvents).Scan(&count)
 	return EvaluatedRuleLimit - count, err
 }
 

@@ -470,7 +470,7 @@ The Helm PrometheusRule warns on trace export drops, capture redaction failures 
 
 Open the bell in the console header or go to **Notifications → Alerts** to review findings visible to your account. Filter by status or event, inspect the evidence, then resolve or dismiss a finding. Reopen it if needed. A signal recovery automatically resolves an open incident.
 
-Rules can run with **In-app only** selected. Omit `destination_id` on creation or set it to `null` when editing a rule to stop external notifications. An enabled webhook, Slack, Teams, Discord, PagerDuty or SMTP email destination also receives outbound deliveries. Defaults cover provider error rate, route latency, model retirement and daily project spend spikes where there is room within the 1,000 evaluated-rule limit. Adjust or disable them in **Notifications → Rules**.
+Rules can run with **In-app only** selected. Omit `destination_id` on creation or set it to `null` when editing a rule to stop external notifications. An enabled webhook, Slack, Teams, Discord, PagerDuty or SMTP email destination also receives outbound deliveries. Defaults cover provider error rate, route latency, model retirement and daily project spend spikes where there is room within the 1,000-rule limit on evaluated and `key.rotated` rules. Adjust or disable them in **Notifications → Rules**.
 
 Use `GET /api/v1/notifications/alerts` with optional `status`, `event` and `project_id` filters. `GET /api/v1/notifications/alerts/count` returns the visible open count. To triage, send `PATCH /api/v1/notifications/alerts/{alert_finding_id}` with `{"status":"resolved"}`, `{"status":"dismissed"}` or `{"status":"open"}`. Include the current ETag in `If-Match` to detect concurrent changes. The API records triage actions in the audit log.
 
@@ -547,6 +547,7 @@ Notifications depend on Valkey only for limiter-backed signals. Monitor `notific
 | `budget.threshold` | An `api_key`, `budget_group`, `installation`, `organization`, or `project` budget reaches or exceeds a configured percentage (1 to 100) of its effective daily, weekly, or monthly cost or charge budget, including active increases and rollover credit |
 | `budget.exhausted` | A key, group, installation, project, organization, or end-user budget reaches its effective cost or charge cap, including named tiers, rollover credit and applicable increases. This covers calendar, custom-duration and lifetime windows |
 | `key.expiring` | An API key approaches expiry or its rotation interval within the configured `lead_time_seconds` (default 86,400) |
+| `key.rotated` | A due `auto_rotate` API key is rotated |
 | `provider.grant.lapsed` | An active enrolled provider grant lapses and can no longer refresh its access token |
 | `provider.circuit.open` | Fleet-shared health ([fleet health](../use/routing.md#explain-and-observe)) opens a provider's circuit |
 | `provider.circuit.closed` | Fleet-shared health closes a previously opened provider circuit |

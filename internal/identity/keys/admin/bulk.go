@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/release"
 )
 
@@ -298,6 +299,9 @@ func applyBulkAPIKeys(ctx context.Context, tx pgx.Tx, r *http.Request, p authz.P
 				return httpkit.Reply{}, err
 			}
 			updateRows.Close()
+			if err := secrets.Delete(ctx, tx, secrets.RotatedAPIKeySecret, eligibleIDs...); err != nil {
+				return httpkit.Reply{}, err
+			}
 		}
 
 		if err := access.AuditBatch(ctx, tx, r, p.Actor(), auditItems); err != nil {
