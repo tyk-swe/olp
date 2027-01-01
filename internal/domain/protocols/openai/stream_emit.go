@@ -2,7 +2,6 @@ package openai
 
 import (
 	"math"
-	"strconv"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -194,24 +193,13 @@ func spliceChatFrame(raw string, root oif.Value, quotedRoute string, dropUsage b
 }
 
 func encodeResponsesSSEFrame(f sse.Frame, kind string, encoded string) []byte {
-	frame := make([]byte, 0, len(kind)+len(encoded)+24)
-	if f.ID != nil {
-		frame = append(frame, "id: "...)
-		frame = append(frame, *f.ID...)
-		frame = append(frame, '\n')
+	out := sse.Frame{
+		ID:      f.ID,
+		RetryMS: f.RetryMS,
+		Data:    encoded,
 	}
-	if f.RetryMS != nil {
-		frame = append(frame, "retry: "...)
-		frame = strconv.AppendUint(frame, *f.RetryMS, 10)
-		frame = append(frame, '\n')
+	if kind != "" {
+		out.Event = &kind
 	}
-	frame = append(frame, "event: "...)
-	frame = append(frame, kind...)
-	frame = append(frame, "\ndata: "...)
-	if strings.IndexByte(encoded, '\n') >= 0 {
-		frame = append(frame, strings.ReplaceAll(encoded, "\n", " ")...)
-	} else {
-		frame = append(frame, encoded...)
-	}
-	return append(frame, '\n', '\n')
+	return out.EncodeSpaced(sse.EncodeOptions{SingleLine: true})
 }
