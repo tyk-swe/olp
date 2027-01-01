@@ -243,6 +243,7 @@
 
   function selectNativeFormOption() {
     changed = false;
+    parents = ['', ''];
     body = '{}';
     query = '{}';
     upload = false;
@@ -324,8 +325,8 @@
           resultNotice = '';
         },
         onResponse: (response) => {
-          if (response.download) return;
           changed = false;
+          if (response.download) return;
           resultText = response.text;
           resultNotice = response.text
             ? ''
@@ -419,7 +420,7 @@
   {onClose}
 >
   <div class="drawer-body stack" bind:this={drawerEl}>
-    {#if mode !== 'settlement' && !isAgentRow && mode !== 'action'}
+    {#if isCreate}
       <QueryError query={contracts} title="Resource actions could not be loaded" />
     {/if}
     {#if showSessionCredential}
@@ -455,7 +456,7 @@
       {/if}
 
       {#if mode === 'inspect'}
-        {#if canInspectRow}
+        {#snippet inspectActions()}
           {#if rowInspectEndpoint?.ancestors.length}
             <div class="stack">
               <NativeAncestorFields ancestors={rowInspectEndpoint.ancestors} bind:parents disabled={busy} />
@@ -474,10 +475,24 @@
               <Button variant="quiet" onclick={abortActive}>Stop waiting</Button>
             {/if}
           </div>
+        {/snippet}
+        {#if isAgentRow}
+          {@render inspectActions()}
         {:else}
-          <p class="section-help">
-            Live provider inspection is not available for {stateTitle(resource.kind)} resources.
-          </p>
+          <QueryView
+            query={contracts}
+            loading="Loading supported resource actions…"
+            failure={errorMessage(contracts.error, 'Resource contracts could not be loaded.')}
+            compact
+            emptyWhen={!canInspectRow}
+          >
+            {#snippet empty()}
+              <p class="section-help">
+                Live provider inspection is not available for {stateTitle(resource.kind)} resources.
+              </p>
+            {/snippet}
+            {@render inspectActions()}
+          </QueryView>
         {/if}
       {:else if mode === 'action'}
         <QueryView
@@ -561,7 +576,7 @@
       {:else if mode === 'settlement'}
         <RetainedResourceControls bind:working={settlementBusy} {resource} {stale} changed={onChanged} />
       {:else if mode === 'delete'}
-        {#if canDeleteRow}
+        {#snippet deleteActions()}
           <Callout tone="warning">
             Deleting <code>{resource.id}</code> asks the upstream provider to remove this resource on route
             <code>{resource.route}</code>.
@@ -584,8 +599,22 @@
               <Button variant="quiet" onclick={abortActive}>Stop waiting</Button>
             {/if}
           </div>
+        {/snippet}
+        {#if isAgentRow}
+          {@render deleteActions()}
         {:else}
-          <p class="section-help">Deletion is not supported for {stateTitle(resource.kind)} resources.</p>
+          <QueryView
+            query={contracts}
+            loading="Loading supported resource actions…"
+            failure={errorMessage(contracts.error, 'Resource contracts could not be loaded.')}
+            compact
+            emptyWhen={!canDeleteRow}
+          >
+            {#snippet empty()}
+              <p class="section-help">Deletion is not supported for {stateTitle(resource.kind)} resources.</p>
+            {/snippet}
+            {@render deleteActions()}
+          </QueryView>
         {/if}
       {/if}
     {:else}
@@ -673,14 +702,26 @@
             {/if}
             <code class="endpoint">{createNativeEndpoint.method} {createNativeEndpoint.pattern}</code>
             {#if capabilities.requiresRoute}
-              <SelectField
-                label="Published route"
-                placeholder="Choose a route"
-                options={eligibleNativeRoutes.map((item) => ({ value: item.slug, label: item.slug }))}
-                required
-                disabled={routes.isPending}
-                bind:value={route}
-              />
+              <QueryView
+                query={routes}
+                loading="Loading published routes…"
+                failure={errorMessage(routes.error, 'Routes could not be loaded.')}
+                compact
+                emptyWhen={eligibleNativeRoutes.length === 0}
+              >
+                {#snippet empty()}
+                  <p class="section-help">
+                    No published route supports {stateTitle(createFamily).toLowerCase()} creation.
+                  </p>
+                {/snippet}
+                <SelectField
+                  label="Published route"
+                  placeholder="Choose a route"
+                  options={eligibleNativeRoutes.map((item) => ({ value: item.slug, label: item.slug }))}
+                  required
+                  bind:value={route}
+                />
+              </QueryView>
             {/if}
             <NativeAncestorFields ancestors={createNativeEndpoint.ancestors} bind:parents />
             <NativeMultipartFields
