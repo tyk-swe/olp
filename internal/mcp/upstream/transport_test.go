@@ -1,6 +1,7 @@
 package upstream
 
 import (
+	"bufio"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -13,9 +14,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -934,6 +937,436 @@ func TestDecodersAcceptUnknownExtensionFields(t *testing.T) {
 		}
 		if _, err := decodeGetPromptResult(json.RawMessage(`null`)); !errors.Is(err, ErrTransport) {
 			t.Fatalf("decodeGetPromptResult(null) err = %v, want ErrTransport", err)
+		}
+	})
+}
+
+func TestStdioHandlesServerRequestsInline(t *testing.T) {
+	t.Parallel()
+	serverToClientR, serverToClientW := io.Pipe()
+	clientToServerR, clientToServerW := io.Pipe()
+	t.Cleanup(func() {
+		_ = serverToClientR.Close()
+		_ = serverToClientW.Close()
+		_ = clientToServerR.Close()
+		_ = clientToServerW.Close()
+	})
+
+	conn, err := (&mcpsdk.IOTransport{Reader: serverToClientR, Writer: clientToServerW}).Connect(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := transport{wire: &streamTransport{connection: conn, gate: make(chan struct{}, 1)}}
+	defer client.Close(t.Context())
+
+	serverErr := make(chan error, 1)
+	go func() {
+		defer close(serverErr)
+		reader := bufio.NewReader(clientToServerR)
+		readEnvelope := func() (messages.Envelope, error) {
+			line, err := reader.ReadBytes('\n')
+			if err != nil {
+				return messages.Envelope{}, err
+			}
+			var env messages.Envelope
+			if err := json.Unmarshal(line, &env); err != nil {
+				return messages.Envelope{}, err
+			}
+			return env, nil
+		}
+
+		// Read initial tools/call request.
+		line, err := reader.ReadBytes('\n')
+		if err != nil {
+			serverErr <- fmt.Errorf("read tools/call: %w", err)
+			return
+		}
+		var callReq messages.Request
+		if err := json.Unmarshal(line, &callReq); err != nil || callReq.Method != "tools/call" {
+			serverErr <- fmt.Errorf("unexpected client request %q: %v", line, err)
+			return
+		}
+
+		steps := []struct {
+			request  string
+			wantID   string
+			wantPing bool
+		}{
+			{`{"jsonrpc":"2.0","id":10,"method":"ping"}`, `10`, true},
+			{`{"jsonrpc":"2.0","id":"srv-ping","method":"ping"}`, `"srv-ping"`, true},
+			{`{"jsonrpc":"2.0","id":11,"method":"sampling/createMessage","params":{}}`, `11`, false},
+			{`{"jsonrpc":"2.0","id":"srv-roots","method":"roots/list"}`, `"srv-roots"`, false},
+		}
+		for _, step := range steps {
+			if _, err := io.WriteString(serverToClientW, step.request+"\n"); err != nil {
+				serverErr <- fmt.Errorf("write server request: %w", err)
+				return
+			}
+			reply, err := readEnvelope()
+			if err != nil {
+				serverErr <- fmt.Errorf("read reply for %s: %w", step.wantID, err)
+				return
+			}
+			if reply.JSONRPC != "2.0" || string(reply.ID) != step.wantID {
+				serverErr <- fmt.Errorf("reply header = %+v, want id=%s", reply, step.wantID)
+				return
+			}
+			if step.wantPing {
+				if reply.Error != nil || string(reply.Result) != "{}" {
+					serverErr <- fmt.Errorf("ping reply = %+v, want result={} error=nil", reply)
+					return
+				}
+			} else {
+				if len(reply.Result) != 0 || reply.Error == nil || reply.Error.Code != jsonrpc.CodeMethodNotFound || reply.Error.Message != "Method not found" {
+					serverErr <- fmt.Errorf("unsupported method reply = %+v, want -32601 Method not found", reply)
+					return
+				}
+			}
+		}
+
+		if _, err := io.WriteString(serverToClientW, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n"); err != nil {
+			serverErr <- err
+			return
+		}
+		if _, err := fmt.Fprintf(serverToClientW, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"done\"}]}}\n", callReq.ID); err != nil {
+			serverErr <- err
+			return
+		}
+	}()
+
+	result, err := client.CallTool(t.Context(), "lookup", json.RawMessage(`{}`))
+	if err != nil || len(result.Content) != 1 || result.Content[0].Text != "done" || !client.ListChanged() {
+		t.Fatalf("CallTool = (%+v, %v), listChanged=%t", result, err, client.ListChanged())
+	}
+	if err := <-serverErr; err != nil {
+		t.Fatalf("server assertion failed: %v", err)
+	}
+}
+
+func TestStreamableSSEHandlesServerRequestsInline(t *testing.T) {
+	t.Parallel()
+	protocol := messages.SupportedProtocols()[0]
+	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
+
+	t.Run("answers ping and unsupported methods across 200 202 204", func(t *testing.T) {
+		type observedReply struct {
+			envelope messages.Envelope
+			auth     string
+			session  string
+			protocol string
+		}
+		replies := make(chan observedReply, 4)
+		replyStatuses := []int{http.StatusAccepted, http.StatusOK, http.StatusNoContent}
+		var replyCount atomic.Int32
+
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			raw, err := io.ReadAll(r.Body)
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			var probe struct {
+				Method string `json:"method"`
+			}
+			_ = json.Unmarshal(raw, &probe)
+			if probe.Method == "" {
+				var env messages.Envelope
+				if err := json.Unmarshal(raw, &env); err != nil {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				idx := int(replyCount.Add(1)) - 1
+				replies <- observedReply{
+					envelope: env,
+					auth:     r.Header.Get("Authorization"),
+					session:  r.Header.Get("Mcp-Session-Id"),
+					protocol: r.Header.Get("MCP-Protocol-Version"),
+				}
+				status := http.StatusAccepted
+				if idx < len(replyStatuses) {
+					status = replyStatuses[idx]
+				}
+				w.WriteHeader(status)
+				return
+			}
+
+			var request messages.Request
+			if err := json.Unmarshal(raw, &request); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			switch request.Method {
+			case "initialize":
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Mcp-Session-Id", "session-123")
+				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
+			case "notifications/initialized":
+				w.WriteHeader(http.StatusAccepted)
+			case "tools/call":
+				flusher, ok := w.(http.Flusher)
+				if !ok {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.WriteHeader(http.StatusOK)
+
+				frames := []struct {
+					payload  string
+					wantID   string
+					wantPing bool
+				}{
+					{`{"jsonrpc":"2.0","id":10,"method":"ping"}`, `10`, true},
+					{`{"jsonrpc":"2.0","id":"srv-sampling","method":"sampling/createMessage","params":{}}`, `"srv-sampling"`, false},
+					{`{"jsonrpc":"2.0","id":12,"method":"roots/list"}`, `12`, false},
+				}
+				for _, frame := range frames {
+					_, _ = fmt.Fprintf(w, "data: %s\n\n", frame.payload)
+					flusher.Flush()
+					select {
+					case got := <-replies:
+						if got.auth != "Bearer credential" || got.session != "session-123" || got.protocol != protocol {
+							t.Errorf("reply headers = (%q, %q, %q), want (Bearer credential, session-123, %q)", got.auth, got.session, got.protocol, protocol)
+							return
+						}
+						if got.envelope.JSONRPC != "2.0" || string(got.envelope.ID) != frame.wantID {
+							t.Errorf("reply envelope = %+v, want id=%s", got.envelope, frame.wantID)
+							return
+						}
+						if frame.wantPing {
+							if got.envelope.Error != nil || string(got.envelope.Result) != "{}" {
+								t.Errorf("ping reply = %+v, want result={} error=nil", got.envelope)
+								return
+							}
+						} else {
+							if len(got.envelope.Result) != 0 || got.envelope.Error == nil || got.envelope.Error.Code != jsonrpc.CodeMethodNotFound || got.envelope.Error.Message != "Method not found" {
+								t.Errorf("unsupported method reply = %+v, want -32601 Method not found", got.envelope)
+								return
+							}
+						}
+					case <-r.Context().Done():
+						return
+					}
+				}
+				_, _ = io.WriteString(w, "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n\n")
+				_, _ = fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"done\"}]}}\n\n", request.ID)
+				flusher.Flush()
+			default:
+				w.WriteHeader(http.StatusBadRequest)
+			}
+		}))
+		defer server.Close()
+
+		peer, err := NewDialer(policy, nil)(t.Context(), server.URL, []byte("credential"), TransportOptions{ClientName: "test", Timeout: 2 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer peer.Close(t.Context())
+
+		result, err := peer.CallTool(t.Context(), "lookup", json.RawMessage(`{}`))
+		if err != nil || len(result.Content) != 1 || result.Content[0].Text != "done" || !peer.ListChanged() {
+			t.Fatalf("CallTool = (%+v, %v), listChanged=%t", result, err, peer.ListChanged())
+		}
+		if got := replyCount.Load(); got != 3 {
+			t.Fatalf("replyCount = %d, want 3", got)
+		}
+	})
+
+	t.Run("reply POST failure returns ErrTransport", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			raw, _ := io.ReadAll(r.Body)
+			var request messages.Request
+			_ = json.Unmarshal(raw, &request)
+			switch request.Method {
+			case "":
+				w.WriteHeader(http.StatusInternalServerError)
+			case "initialize":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
+			case "notifications/initialized":
+				w.WriteHeader(http.StatusAccepted)
+			case "tools/call":
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n\n")
+				_, _ = fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"done\"}]}}\n\n", request.ID)
+			}
+		}))
+		defer server.Close()
+
+		peer, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: 2 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer peer.Close(t.Context())
+
+		if _, err := peer.CallTool(t.Context(), "lookup", json.RawMessage(`{}`)); !errors.Is(err, ErrTransport) {
+			t.Fatalf("CallTool err = %v, want ErrTransport", err)
+		}
+	})
+}
+
+func TestFinishTransportToolsCapabilityValidation(t *testing.T) {
+	t.Parallel()
+	protocol := messages.SupportedProtocols()[0]
+	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
+
+	cases := []struct {
+		name         string
+		capabilities string
+		wantOK       bool
+	}{
+		{name: "false", capabilities: `{"tools":false}`, wantOK: false},
+		{name: "array", capabilities: `{"tools":[]}`, wantOK: false},
+		{name: "number", capabilities: `{"tools":0}`, wantOK: false},
+		{name: "string", capabilities: `{"tools":"yes"}`, wantOK: false},
+		{name: "null", capabilities: `{"tools":null}`, wantOK: false},
+		{name: "omitted", capabilities: `{}`, wantOK: false},
+		{name: "empty_object", capabilities: `{"tools":{}}`, wantOK: true},
+		{name: "list_changed_object", capabilities: `{"tools":{"listChanged":true}}`, wantOK: true},
+	}
+
+	for _, tc := range cases {
+		t.Run("http_"+tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodDelete {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				var request messages.Request
+				_ = json.NewDecoder(r.Body).Decode(&request)
+				switch request.Method {
+				case "initialize":
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":%s}}`, request.ID, protocol, tc.capabilities)
+				case "notifications/initialized":
+					w.WriteHeader(http.StatusAccepted)
+				}
+			}))
+			defer server.Close()
+
+			peer, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: time.Second})
+			if tc.wantOK {
+				if err != nil {
+					t.Fatalf("NewDialer(%s) err = %v, want nil", tc.capabilities, err)
+				}
+				defer peer.Close(t.Context())
+				if !peer.Capabilities().Tools {
+					t.Fatalf("Capabilities().Tools = false, want true")
+				}
+			} else if !errors.Is(err, ErrTransport) {
+				if peer != nil {
+					peer.Close(t.Context())
+				}
+				t.Fatalf("NewDialer(%s) err = %v, want ErrTransport", tc.capabilities, err)
+			}
+		})
+
+		t.Run("stdio_"+tc.name, func(t *testing.T) {
+			replies := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":%q,"capabilities":%s}}`+"\n", protocol, tc.capabilities)
+			requests, err := os.CreateTemp(t.TempDir(), "requests")
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn, err := (&mcpsdk.IOTransport{Reader: io.NopCloser(strings.NewReader(replies)), Writer: requests}).Connect(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			peer, err := finishTransport(t.Context(), &transport{wire: &streamTransport{connection: conn, gate: make(chan struct{}, 1)}}, TransportOptions{ClientName: "test", Timeout: time.Second})
+			if tc.wantOK {
+				if err != nil {
+					t.Fatalf("finishTransport(%s) err = %v, want nil", tc.capabilities, err)
+				}
+				defer peer.Close(t.Context())
+				if !peer.Capabilities().Tools {
+					t.Fatalf("Capabilities().Tools = false, want true")
+				}
+			} else if !errors.Is(err, ErrTransport) {
+				if peer != nil {
+					peer.Close(t.Context())
+				}
+				t.Fatalf("finishTransport(%s) err = %v, want ErrTransport", tc.capabilities, err)
+			}
+		})
+	}
+}
+
+func TestServerRequestCapReturnsErrTransport(t *testing.T) {
+	t.Parallel()
+
+	t.Run("stdio", func(t *testing.T) {
+		var buf strings.Builder
+		for i := 1; i <= maxServerRequestsPerExchange+1; i++ {
+			_, _ = fmt.Fprintf(&buf, "{\"jsonrpc\":\"2.0\",\"id\":%d,\"method\":\"ping\"}\n", i)
+		}
+		buf.WriteString("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"done\"}]}}\n")
+
+		requests, err := os.CreateTemp(t.TempDir(), "requests")
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := (&mcpsdk.IOTransport{Reader: io.NopCloser(strings.NewReader(buf.String())), Writer: requests}).Connect(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		client := transport{wire: &streamTransport{connection: conn, gate: make(chan struct{}, 1)}}
+		defer client.Close(t.Context())
+
+		if _, err := client.CallTool(t.Context(), "lookup", json.RawMessage(`{}`)); !errors.Is(err, ErrTransport) {
+			t.Fatalf("CallTool err = %v, want ErrTransport", err)
+		}
+	})
+
+	t.Run("streamable_http", func(t *testing.T) {
+		protocol := messages.SupportedProtocols()[0]
+		policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
+		var replyCount atomic.Int32
+
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			raw, _ := io.ReadAll(r.Body)
+			var request messages.Request
+			_ = json.Unmarshal(raw, &request)
+			switch request.Method {
+			case "":
+				replyCount.Add(1)
+				w.WriteHeader(http.StatusAccepted)
+			case "initialize":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, protocol)
+			case "notifications/initialized":
+				w.WriteHeader(http.StatusAccepted)
+			case "tools/call":
+				w.Header().Set("Content-Type", "text/event-stream")
+				for i := 1; i <= maxServerRequestsPerExchange+1; i++ {
+					_, _ = fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"id\":%d,\"method\":\"ping\"}\n\n", i)
+				}
+				_, _ = fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"done\"}]}}\n\n", request.ID)
+			}
+		}))
+		defer server.Close()
+
+		peer, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: 2 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer peer.Close(t.Context())
+
+		if _, err := peer.CallTool(t.Context(), "lookup", json.RawMessage(`{}`)); !errors.Is(err, ErrTransport) {
+			t.Fatalf("CallTool err = %v, want ErrTransport", err)
+		}
+		if got := int(replyCount.Load()); got != maxServerRequestsPerExchange {
+			t.Fatalf("replyCount = %d, want %d", got, maxServerRequestsPerExchange)
 		}
 	})
 }

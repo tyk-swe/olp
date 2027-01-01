@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
@@ -345,6 +346,41 @@ func dialTransport(ctx context.Context, policy *egress.Policy, endpoint string, 
 	return finishTransport(ctx, c, opts)
 }
 
+const maxServerRequestsPerExchange = 32
+
+func serverRequestEnvelope(id json.RawMessage, method string) messages.Envelope {
+	if method == "ping" {
+		return messages.Envelope{
+			JSONRPC: "2.0",
+			ID:      id,
+			Result:  json.RawMessage("{}"),
+		}
+	}
+	return messages.Envelope{
+		JSONRPC: "2.0",
+		ID:      id,
+		Error: &messages.Error{
+			Code:    jsonrpc.CodeMethodNotFound,
+			Message: "Method not found",
+		},
+	}
+}
+
+func serverRequestResponse(id jsonrpc.ID, method string) *jsonrpc.Response {
+	env := serverRequestEnvelope(nil, method)
+	resp := &jsonrpc.Response{
+		ID:     id,
+		Result: env.Result,
+	}
+	if env.Error != nil {
+		resp.Error = &jsonrpc.Error{
+			Code:    int64(env.Error.Code),
+			Message: env.Error.Message,
+		}
+	}
+	return resp
+}
+
 func capabilityDeclared(raw json.RawMessage) bool {
 	trimmed := bytes.TrimSpace(raw)
 	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) && trimmed[0] == '{'
@@ -361,7 +397,7 @@ func finishTransport(ctx context.Context, c *transport, opts TransportOptions) (
 		} `json:"capabilities"`
 	}
 	requested := messages.SupportedProtocols()[0]
-	if err := exchange(ctx, c, 1, "initialize", initializeParams{ProtocolVersion: requested, ClientInfo: clientInfo{Name: opts.ClientName, Version: "1"}}, &init); err != nil || !slices.Contains(messages.SupportedProtocols(), init.Protocol) || len(init.Capabilities.Tools) == 0 || string(init.Capabilities.Tools) == "null" {
+	if err := exchange(ctx, c, 1, "initialize", initializeParams{ProtocolVersion: requested, ClientInfo: clientInfo{Name: opts.ClientName, Version: "1"}}, &init); err != nil || !slices.Contains(messages.SupportedProtocols(), init.Protocol) || !capabilityDeclared(init.Capabilities.Tools) {
 		c.Close(ctx)
 		return nil, ErrTransport
 	}

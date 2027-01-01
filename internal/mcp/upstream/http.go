@@ -24,11 +24,31 @@ type httpConnection struct {
 }
 
 func (c *httpConnection) changed() bool { return c.listChanged.Load() }
-func (c *httpConnection) observeNotification(raw []byte) {
-	note, code := messages.Parse(raw, oif.Limits{MaxBytes: 1 << 20, MaxDepth: 64, MaxNodes: 1 << 16})
-	if code == 0 && note.Kind == messages.Notification && note.Method == "notifications/tools/list_changed" {
-		c.listChanged.Store(true)
+
+func (c *httpConnection) replyServerRequest(ctx context.Context, protocol string, msg messages.Message) error {
+	body, err := json.Marshal(serverRequestEnvelope(msg.ID, msg.Method))
+	if err != nil {
+		return ErrTransport
 	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
+	if err != nil {
+		return ErrTransport
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	c.applyHeaders(req.Header, protocol)
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return ErrTransport
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+		_ = resp.Body.Close()
+	}()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusNoContent {
+		return ErrTransport
+	}
+	return nil
 }
 
 func (c *httpConnection) applyHeaders(h http.Header, protocol string) {
@@ -97,16 +117,35 @@ func (c *httpConnection) exchange(ctx context.Context, protocol string, id int, 
 		return nil, ErrTransport
 	}
 	decoder := sse.NewDecoder(reader, sseEventLimit(method))
+	serverRequests := 0
 	for {
 		frame, err := decoder.Next()
 		if err != nil || reader.N == 0 {
 			return nil, ErrTransport
 		}
 		data := []byte(frame.Data)
-		if _, matched := matchingReply(data, id); matched {
-			return data, nil
+		msg, code := messages.Parse(data, oif.Limits{MaxBytes: 1 << 20, MaxDepth: 64, MaxNodes: 1 << 16})
+		if code != 0 {
+			continue
 		}
-		c.observeNotification(data)
+		switch msg.Kind {
+		case messages.Response:
+			if string(msg.ID) == strconv.Itoa(id) {
+				return data, nil
+			}
+		case messages.Notification:
+			if msg.Method == "notifications/tools/list_changed" {
+				c.listChanged.Store(true)
+			}
+		case messages.RequestMessage:
+			serverRequests++
+			if serverRequests > maxServerRequestsPerExchange {
+				return nil, ErrTransport
+			}
+			if err := c.replyServerRequest(ctx, protocol, msg); err != nil {
+				return nil, ErrTransport
+			}
+		}
 	}
 }
 func decodeNonOKError(resp *http.Response, id int) error {
