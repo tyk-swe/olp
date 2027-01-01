@@ -450,6 +450,10 @@ describe('sticky header and bulk bar scroll-padding tokens and rules', () => {
     new URL('../lib/features/usage/history/RequestResultsList.svelte', import.meta.url),
     'utf8'
   );
+  const historyResultsShellSvelte = readFileSync(
+    new URL('../lib/features/usage/history/HistoryResultsShell.svelte', import.meta.url),
+    'utf8'
+  );
   const bulkRoutePublishPanelSvelte = readFileSync(
     new URL('../lib/features/routes/BulkRoutePublishPanel.svelte', import.meta.url),
     'utf8'
@@ -482,9 +486,12 @@ describe('sticky header and bulk bar scroll-padding tokens and rules', () => {
   });
 
   it('standardizes request log live refresh controls through LiveRefreshControl', () => {
-    expect(requestResultsListSvelte).toContain('<LiveRefreshControl');
+    expect(requestResultsListSvelte).toContain('<HistoryResultsShell');
     expect(requestResultsListSvelte).not.toContain('<SegmentedRadioGroup');
     expect(requestResultsListSvelte).not.toMatch(/\.poll-paused\s*\{/);
+    expect(historyResultsShellSvelte).toContain('<LiveRefreshControl');
+    expect(historyResultsShellSvelte).not.toContain('<SegmentedRadioGroup');
+    expect(historyResultsShellSvelte).not.toMatch(/\.poll-paused\s*\{/);
   });
 
   it('applies sticky table header scroll-padding-top to BulkRoutePublishPanel preview container', () => {
