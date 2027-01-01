@@ -112,8 +112,8 @@ func TestOpenAPITransportListAndCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CallTool 400 returned transport error: %v", err)
 	}
-	if !errRes.IsError {
-		t.Fatalf("expected IsError=true for HTTP 400, got %+v", errRes)
+	if !errRes.IsError || len(errRes.StructuredContent) != 0 {
+		t.Fatalf("expected IsError=true and empty StructuredContent for HTTP 400, got %+v", errRes)
 	}
 
 	// Strict egress policy blocks loopback endpoint.
@@ -1093,5 +1093,232 @@ func TestOpenAPIVerifyCatalogDigestSnapshotPrecomputationAndErrors(t *testing.T)
 	defer badPeer.Close(context.Background())
 	if err := VerifyCatalogDigest(context.Background(), badPeer, nil, cat.Digest); !errors.Is(err, ErrCertification) {
 		t.Fatalf("VerifyCatalogDigest(invalid schema) = %v, want ErrCertification", err)
+	}
+}
+
+func TestOpenAPIExplicitNullAndOmittedRequestBodies(t *testing.T) {
+	var gotContentType, gotBody string
+	var gotHasContentType bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotContentType = r.Header.Get("Content-Type")
+		_, gotHasContentType = r.Header["Content-Type"]
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	cases := []struct {
+		name               string
+		mediaType          string
+		args               string
+		wantHasContentType bool
+		wantContentType    string
+		wantBody           string
+	}{
+		{
+			name:               "explicit null application/json",
+			mediaType:          "application/json",
+			args:               `{"body":null}`,
+			wantHasContentType: true,
+			wantContentType:    "application/json",
+			wantBody:           "null",
+		},
+		{
+			name:               "explicit null plus json with charset",
+			mediaType:          "application/merge-patch+json; charset=utf-8",
+			args:               `{"body":null}`,
+			wantHasContentType: true,
+			wantContentType:    "application/merge-patch+json; charset=utf-8",
+			wantBody:           "null",
+		},
+		{
+			name:               "omitted optional json body",
+			mediaType:          "application/json",
+			args:               `{}`,
+			wantHasContentType: false,
+			wantContentType:    "",
+			wantBody:           "",
+		},
+		{
+			name:               "explicit null form body omitted",
+			mediaType:          "application/x-www-form-urlencoded",
+			args:               `{"body":null}`,
+			wantHasContentType: false,
+			wantContentType:    "",
+			wantBody:           "",
+		},
+		{
+			name:               "explicit null text/plain body omitted",
+			mediaType:          "text/plain",
+			args:               `{"body":null}`,
+			wantHasContentType: false,
+			wantContentType:    "",
+			wantBody:           "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotContentType = ""
+			gotBody = ""
+			gotHasContentType = false
+
+			binding := &routing.MCPOpenAPIBinding{
+				Operations: []routing.MCPOpenAPIOperation{{
+					ToolName:      "submit",
+					Method:        http.MethodPost,
+					Path:          "/submit",
+					InputSchema:   json.RawMessage(`{"type":"object"}`),
+					BodyMediaType: tc.mediaType,
+					BodyProperty:  "body",
+				}},
+			}
+			peer, err := dialOpenAPI(testOpenAPIPolicy(), srv.URL, nil, TransportOptions{OpenAPI: binding, Timeout: 5 * time.Second})
+			if err != nil {
+				t.Fatalf("dialOpenAPI failed: %v", err)
+			}
+			defer peer.Close(context.Background())
+
+			res, err := peer.CallTool(context.Background(), "submit", json.RawMessage(tc.args))
+			if err != nil || res.IsError {
+				t.Fatalf("CallTool failed: res=%+v err=%v", res, err)
+			}
+			if gotHasContentType != tc.wantHasContentType {
+				t.Errorf("has Content-Type = %v, want %v (value=%q)", gotHasContentType, tc.wantHasContentType, gotContentType)
+			}
+			if gotContentType != tc.wantContentType {
+				t.Errorf("Content-Type = %q, want %q", gotContentType, tc.wantContentType)
+			}
+			if gotBody != tc.wantBody {
+				t.Errorf("body = %q, want %q", gotBody, tc.wantBody)
+			}
+		})
+	}
+}
+
+func TestOpenAPIStructuredContentGating(t *testing.T) {
+	cases := []struct {
+		name           string
+		statusCode     int
+		contentType    string
+		omitHeader     bool
+		body           string
+		wantIsError    bool
+		wantStructured string
+	}{
+		{
+			name:           "200 application/json object",
+			statusCode:     http.StatusOK,
+			contentType:    "application/json",
+			body:           `{"ok":true}`,
+			wantIsError:    false,
+			wantStructured: `{"ok":true}`,
+		},
+		{
+			name:           "200 vendor plus json with charset",
+			statusCode:     http.StatusOK,
+			contentType:    "application/vnd.api+json; charset=utf-8",
+			body:           `{"data":{"id":"1"}}`,
+			wantIsError:    false,
+			wantStructured: `{"data":{"id":"1"}}`,
+		},
+		{
+			name:        "200 application/json array",
+			statusCode:  http.StatusOK,
+			contentType: "application/json",
+			body:        `[1,2,3]`,
+			wantIsError: false,
+		},
+		{
+			name:        "200 application/json scalar",
+			statusCode:  http.StatusOK,
+			contentType: "application/json",
+			body:        `"ok"`,
+			wantIsError: false,
+		},
+		{
+			name:        "200 text/plain json-shaped body",
+			statusCode:  http.StatusOK,
+			contentType: "text/plain",
+			body:        `{"ok":true}`,
+			wantIsError: false,
+		},
+		{
+			name:        "200 missing content-type json-shaped body",
+			statusCode:  http.StatusOK,
+			omitHeader:  true,
+			body:        `{"ok":true}`,
+			wantIsError: false,
+		},
+		{
+			name:        "400 application/json error",
+			statusCode:  http.StatusBadRequest,
+			contentType: "application/json",
+			body:        `{"error":"bad_request"}`,
+			wantIsError: true,
+		},
+		{
+			name:        "422 application/problem+json error",
+			statusCode:  http.StatusUnprocessableEntity,
+			contentType: "application/problem+json",
+			body:        `{"title":"Unprocessable Entity"}`,
+			wantIsError: true,
+		},
+		{
+			name:        "500 application/json error",
+			statusCode:  http.StatusInternalServerError,
+			contentType: "application/json",
+			body:        `{"error":"internal"}`,
+			wantIsError: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.omitHeader {
+					w.Header()["Content-Type"] = nil
+				} else if tc.contentType != "" {
+					w.Header().Set("Content-Type", tc.contentType)
+				}
+				w.WriteHeader(tc.statusCode)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+
+			binding := &routing.MCPOpenAPIBinding{
+				Operations: []routing.MCPOpenAPIOperation{{
+					ToolName:    "fetch",
+					Method:      http.MethodGet,
+					Path:        "/fetch",
+					InputSchema: json.RawMessage(`{"type":"object"}`),
+				}},
+			}
+			peer, err := dialOpenAPI(testOpenAPIPolicy(), srv.URL, nil, TransportOptions{OpenAPI: binding, Timeout: 5 * time.Second})
+			if err != nil {
+				t.Fatalf("dialOpenAPI failed: %v", err)
+			}
+			defer peer.Close(context.Background())
+
+			res, err := peer.CallTool(context.Background(), "fetch", json.RawMessage(`{}`))
+			if err != nil {
+				t.Fatalf("CallTool returned transport error: %v", err)
+			}
+			if res.IsError != tc.wantIsError {
+				t.Errorf("IsError = %v, want %v", res.IsError, tc.wantIsError)
+			}
+			if len(res.Content) != 1 || res.Content[0].Text != tc.body {
+				t.Errorf("Content = %+v, want single text item %q", res.Content, tc.body)
+			}
+			if tc.wantStructured == "" {
+				if res.StructuredContent != nil {
+					t.Errorf("StructuredContent = %s, want nil", res.StructuredContent)
+				}
+			} else if string(res.StructuredContent) != tc.wantStructured {
+				t.Errorf("StructuredContent = %q, want %q", string(res.StructuredContent), tc.wantStructured)
+			}
+		})
 	}
 }
