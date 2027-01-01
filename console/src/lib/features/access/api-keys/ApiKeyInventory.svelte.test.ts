@@ -199,3 +199,81 @@ it('displays pending rotated secret badge and claims the secret once', async () 
   await eventually(() => expect(onSecret).toHaveBeenCalledWith(claimedPayload, claimable, 'rotated'));
   await eventually(() => expect(target.textContent).not.toContain('Rotated secret ready'));
 });
+
+it('forwards memberships pending, error, and retry state into the personal API key dialog', async () => {
+  const firstMemberships = Promise.withResolvers<Response>();
+  let membershipsAttempts = 0;
+
+  serve(
+    routes({
+      '/api/v1/auth/capabilities': capabilities,
+      'GET /api/v1/users': { items: [] },
+      'GET /api/v1/api-keys': { items: [] },
+      'GET /api/v1/project-memberships': () => {
+        membershipsAttempts += 1;
+        if (membershipsAttempts === 1) return firstMemberships.promise;
+        return json({ items: [{ id: 'proj-1', name: 'Production Inference', role: 'viewer' }] });
+      },
+      'GET /api/v1/projects/proj-1/self-service-keys-policy': {
+        policy: {
+          enabled: true,
+          allow_all_routes: false,
+          allowed_routes: ['chat'],
+          allowed_route_groups: [],
+          daily_cost_limit: null,
+          weekly_cost_limit: null,
+          monthly_cost_limit: null,
+          default_daily_cost_limit: null,
+          default_weekly_cost_limit: null,
+          default_monthly_cost_limit: null,
+          max_expiry_days: null,
+          max_active_keys_per_user: null
+        }
+      }
+    }),
+    ['read', 'keys']
+  );
+
+  const { target } = mountWithState(
+    ApiKeyInventory,
+    { listState: apiKeyList.empty(), canManage: false, canSelfServe: true, onSecret: vi.fn() },
+    { attach: true }
+  );
+
+  const openButton = Array.from(target.querySelectorAll<HTMLButtonElement>('button')).find(
+    (btn) => btn.textContent?.trim() === 'New personal key'
+  );
+  expect(openButton).toBeDefined();
+  openButton!.click();
+
+  await eventually(() => {
+    expect(target.querySelector('.skeleton[role="status"]')?.textContent).toContain('Loading projects…');
+    expect(target.textContent).not.toContain('You are not assigned to any projects yet');
+  });
+
+  firstMemberships.resolve(
+    new Response(JSON.stringify({ title: 'Memberships unavailable', status: 503 }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' }
+    })
+  );
+
+  let retryButton: HTMLButtonElement | undefined;
+  await eventually(() => {
+    expect(target.textContent).toContain('Memberships unavailable');
+    retryButton = Array.from(target.querySelectorAll<HTMLButtonElement>('button')).find(
+      (btn) => btn.textContent?.trim() === 'Retry'
+    );
+    expect(retryButton).toBeDefined();
+  });
+
+  retryButton!.click();
+
+  await eventually(() => {
+    const dialog = target.querySelector('dialog');
+    expect(dialog).not.toBeNull();
+    const projectSelect = findControl(dialog!, 'Project', HTMLSelectElement);
+    expect(projectSelect.value).toBe('proj-1');
+    expect(dialog!.textContent).toContain('Project guardrails');
+  });
+});

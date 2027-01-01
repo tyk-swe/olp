@@ -428,7 +428,9 @@
       </div>
     {:else}
       <div role="tabpanel" id={panelId('settlement')} aria-labelledby={tabId('settlement')} tabindex="0">
-        <RetainedResourceControls resource={settlementResource} changed={onSettlementChanged} />
+        {#key settlementResource.id}
+          <RetainedResourceControls resource={settlementResource} changed={onSettlementChanged} />
+        {/key}
       </div>
     {/if}
   </section>

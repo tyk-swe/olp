@@ -21,6 +21,7 @@
   import { routeQueries, selectActiveRoutes } from '#lib/domain/routes/api.js';
   import { parseJsonObject } from '#lib/editing/json.js';
   import { formatDate } from '#lib/format.js';
+  import { jobPollInterval } from '#lib/listing/jobPolling.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import BulkImportDatasetDialog from './BulkImportDatasetDialog.svelte';
   import {
@@ -29,11 +30,13 @@
     createEvalDatasetItem,
     createEvalRun,
     deleteEvalDatasetItem,
+    EVAL_RUN_POLL_INTERVAL_MS,
     evalKeys,
     evalQueries,
     exportEvalDatasetJsonl,
     exportEvalRunCsv,
     exportEvalRunJsonl,
+    isEvalRunActive,
     type EvalDataset,
     type EvalDatasetBulkImportResponse,
     type EvalDatasetItem,
@@ -60,38 +63,81 @@
 
   const queryClient = useQueryClient();
 
-  const routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
-  const datasetsQuery = createQuery(() => evalQueries.datasets(publication.project_id));
-  const runsQuery = createQuery(() => evalQueries.runs(publication.id));
-
   let selectedDatasetId = $state('');
   let inspectedRunId = $state('');
   let compareRunId = $state('');
   let diffFilter = $state<EvalRunDiffStatus>('all');
+  let pollingPaused = $state(false);
+  let pollingAnnouncement = $state('');
   const panelId = $props.id();
   const newDatasetFormId = `${panelId}-new-dataset`;
   const newItemFormId = `${panelId}-new-item`;
   const diffFilterGroupName = `${panelId}-diff-filter`;
   let panel = $state<HTMLDivElement>();
+  let runsSection = $state<HTMLDivElement | null>(null);
   let itemsContainer = $state<HTMLDivElement | null>(null);
   let gradersContainer = $state<HTMLDivElement | null>(null);
 
   let busyAction = $state('');
   let error = $state('');
 
+  const routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
+  const datasetsQuery = createQuery(() => evalQueries.datasets(publication.project_id));
+  const runsQuery = createQuery(() => {
+    const isPaused = pollingPaused;
+    return {
+      ...evalQueries.runs(publication.id),
+      refetchInterval: isPaused
+        ? false
+        : (query) =>
+            jobPollInterval(
+              query.state.data?.items.some((run) => isEvalRunActive(run.status)) ?? false,
+              isPaused,
+              EVAL_RUN_POLL_INTERVAL_MS
+            ),
+      refetchIntervalInBackground: false
+    };
+  });
+
   const datasetItemsQuery = createQuery(() => ({
     ...evalQueries.datasetItems(selectedDatasetId),
     enabled: Boolean(selectedDatasetId)
   }));
-  const inspectedRunQuery = createQuery(() => ({
-    ...evalQueries.run(inspectedRunId),
-    enabled: Boolean(inspectedRunId)
-  }));
+  const inspectedRunQuery = createQuery(() => {
+    const isPaused = pollingPaused;
+    return {
+      ...evalQueries.run(inspectedRunId),
+      enabled: Boolean(inspectedRunId),
+      refetchInterval: isPaused
+        ? false
+        : (query) =>
+            jobPollInterval(
+              query.state.data != null && isEvalRunActive(query.state.data.status),
+              isPaused,
+              EVAL_RUN_POLL_INTERVAL_MS
+            ),
+      refetchIntervalInBackground: false
+    };
+  });
   const diffEnabled = $derived(Boolean(inspectedRunId && compareRunId && inspectedRunId !== compareRunId));
-  const runDiffQuery = createQuery(() => ({
-    ...evalQueries.runDiff(inspectedRunId, compareRunId),
-    enabled: diffEnabled
-  }));
+  const runDiffQuery = createQuery(() => {
+    const isPaused = pollingPaused;
+    return {
+      ...evalQueries.runDiff(inspectedRunId, compareRunId),
+      enabled: diffEnabled,
+      refetchInterval: isPaused
+        ? false
+        : (query) =>
+            jobPollInterval(
+              query.state.data != null &&
+                (isEvalRunActive(query.state.data.baseline.status) ||
+                  isEvalRunActive(query.state.data.candidate.status)),
+              isPaused,
+              EVAL_RUN_POLL_INTERVAL_MS
+            ),
+      refetchIntervalInBackground: false
+    };
+  });
 
   // New dataset form
   let showNewDataset = $state(false);
@@ -138,7 +184,21 @@
   const pagedDatasetItems = $derived(filteredDatasetItems.slice(pageStart, pageStart + ITEMS_PER_PAGE));
   const runs = $derived(runsQuery.data?.items ?? []);
   const inspectedRun = $derived(inspectedRunId ? (inspectedRunQuery.data ?? null) : null);
+  const singleCompareRun = $derived(
+    !diffEnabled && compareRunId ? (runs.find((run) => run.id === compareRunId) ?? null) : null
+  );
   const runDiff = $derived(diffEnabled && runDiffQuery.data?.summary ? runDiffQuery.data : null);
+  const hasActiveRuns = $derived(runs.some((run) => isEvalRunActive(run.status)));
+  const inspectedRunActive = $derived(inspectedRun != null && isEvalRunActive(inspectedRun.status));
+  const diffRunActive = $derived(
+    runDiff != null && (isEvalRunActive(runDiff.baseline.status) || isEvalRunActive(runDiff.candidate.status))
+  );
+  const pollingActive = $derived(hasActiveRuns || inspectedRunActive || diffRunActive);
+  const runsRefreshing = $derived(
+    runsQuery.isFetching ||
+      (Boolean(inspectedRunId) && inspectedRunQuery.isFetching) ||
+      (diffEnabled && runDiffQuery.isFetching)
+  );
   const filteredDiffItems = $derived.by(() => {
     const items = runDiff?.items ?? [];
     if (diffFilter === 'all') return items;
@@ -203,6 +263,19 @@
     }
   });
 
+  let previousPollingActive: boolean | undefined;
+  $effect.pre(() => {
+    const isActive = pollingActive;
+    if (previousPollingActive && !isActive && runsSection) {
+      const pauseButton = runsSection.querySelector<HTMLButtonElement>('[data-runs-polling-toggle]');
+      const refreshButton = runsSection.querySelector<HTMLButtonElement>('[data-runs-refresh]');
+      if (pauseButton && document.activeElement === pauseButton && refreshButton && !refreshButton.disabled) {
+        refreshButton.focus();
+      }
+    }
+    previousPollingActive = isActive;
+  });
+
   async function refreshAll() {
     error = '';
     await Promise.all([
@@ -213,6 +286,20 @@
       ...(inspectedRunId ? [inspectedRunQuery.refetch()] : []),
       ...(diffEnabled ? [runDiffQuery.refetch()] : [])
     ]);
+  }
+
+  async function refreshRuns() {
+    error = '';
+    await Promise.all([
+      runsQuery.refetch(),
+      ...(inspectedRunId ? [inspectedRunQuery.refetch()] : []),
+      ...(diffEnabled ? [runDiffQuery.refetch()] : [])
+    ]);
+  }
+
+  function togglePolling() {
+    pollingPaused = !pollingPaused;
+    pollingAnnouncement = pollingPaused ? 'Auto-refresh paused.' : 'Auto-refresh resumed.';
   }
 
   async function handleCreateDataset() {
@@ -545,6 +632,7 @@
         }
       }
       if (createdRuns.length > 0) {
+        pollingPaused = false;
         inspectedRunId = createdRuns[0].id;
         compareRunId = createdRuns[1]?.id ?? '';
       }
@@ -575,18 +663,52 @@
   function inspectRun(runId: string, asCompare: boolean) {
     if (asCompare) {
       if (compareRunId === runId) {
-        refetchDiff();
-      } else {
-        compareRunId = runId;
+        compareRunId = '';
+        return;
       }
+      if (inspectedRunId === runId) {
+        return;
+      }
+      if (!inspectedRunId && compareRunId) {
+        inspectedRunId = compareRunId;
+        compareRunId = runId;
+        return;
+      }
+      compareRunId = runId;
       return;
     }
     if (inspectedRunId === runId) {
-      void inspectedRunQuery.refetch();
-      refetchDiff();
-    } else {
-      inspectedRunId = runId;
+      inspectedRunId = '';
+      return;
     }
+    if (compareRunId === runId) {
+      compareRunId = '';
+    }
+    inspectedRunId = runId;
+  }
+
+  function clearComparison() {
+    compareRunId = '';
+  }
+
+  function closeRunDetail() {
+    inspectedRunId = '';
+  }
+
+  function activeRunProgressText(run: EvalRunDetail): string {
+    if (run.status === 'queued') {
+      return pollingPaused
+        ? 'Evaluation is queued — auto-refresh is paused. Resume or click Refresh run to check for updates.'
+        : 'Evaluation is queued — waiting to start. Results update automatically.';
+    }
+    const completed = run.completed_items ?? run.results.length;
+    const progress =
+      run.total_items > 0
+        ? `${completed} of ${run.total_items} items completed.`
+        : `${run.results.length} item${run.results.length === 1 ? '' : 's'} completed.`;
+    return pollingPaused
+      ? `Evaluation is running — ${progress} Auto-refresh is paused.`
+      : `Evaluation is running — ${progress} Results update automatically.`;
   }
 
   async function handleCancelRun(runId: string) {
@@ -1056,8 +1178,29 @@
     </div>
   </div>
 
-  <div class="eval-section stack">
-    <h4>3. Runs &amp; results</h4>
+  <div class="eval-section stack" bind:this={runsSection}>
+    <div class="section-bar">
+      <div class="runs-head-title">
+        <h4>3. Runs &amp; results</h4>
+        {#if pollingActive}
+          <span class="polling-pill" data-testid="eval-polling-status">
+            <span class={['polling-dot', !pollingPaused && 'polling-dot-active']} aria-hidden="true"></span>
+            {pollingPaused ? 'Auto-refresh paused' : `Auto-refreshing every ${EVAL_RUN_POLL_INTERVAL_MS / 1000}s`}
+          </span>
+        {/if}
+      </div>
+      <div class="runs-head-actions">
+        {#if pollingActive}
+          <Button variant="quiet" small data-runs-polling-toggle onclick={togglePolling}>
+            {pollingPaused ? 'Resume' : 'Pause'}
+          </Button>
+        {/if}
+        <Button variant="quiet" small data-runs-refresh busy={runsRefreshing} onclick={() => void refreshRuns()}>
+          Refresh
+        </Button>
+      </div>
+    </div>
+    <span class="sr-only" role="status">{pollingAnnouncement}</span>
     <QueryTable
       query={runsQuery}
       label="Evaluation runs"
@@ -1105,6 +1248,7 @@
         <td class="row-actions">
           <Button
             variant="quiet"
+            data-run-inspect={run.id}
             srContext={`${datasetLabel(run.dataset_id)} run ${run.id.slice(0, 8)}`}
             aria-pressed={inspectedRunId === run.id}
             busy={inspectedRunId === run.id && inspectedRunQuery.isFetching}
@@ -1114,9 +1258,11 @@
           </Button>
           <Button
             variant="quiet"
+            data-run-compare={run.id}
             srContext={`${datasetLabel(run.dataset_id)} run ${run.id.slice(0, 8)}`}
+            disabled={inspectedRunId === run.id}
             aria-pressed={compareRunId === run.id}
-            busy={compareRunId === run.id && runDiffQuery.isFetching}
+            busy={compareRunId === run.id && diffEnabled && runDiffQuery.isFetching}
             onclick={() => inspectRun(run.id, true)}
           >
             Compare
@@ -1142,90 +1288,132 @@
     {:else if runDiff}
       {@const runA = runDiff.baseline}
       {@const runB = runDiff.candidate}
-      <div class="subcard stack" data-testid="eval-run-comparison">
+      <div
+        class="subcard stack"
+        data-testid="eval-run-comparison"
+        use:handoffFocusOnUnmount={{
+          container: () => panel,
+          target: [`[data-run-compare="${compareRunId}"]`, '[data-runs-refresh]', '[data-eval-refresh]']
+        }}
+      >
         <div class="section-bar">
           <strong>Side-by-side comparison</strong>
-          <div class="graders-badges" data-testid="eval-diff-deltas">
-            <StatusBadge
-              tone={runDiff.summary.pass_rate_delta !== undefined && runDiff.summary.pass_rate_delta !== null
-                ? runDiff.summary.pass_rate_delta > 0
-                  ? 'success'
-                  : runDiff.summary.pass_rate_delta < 0
-                    ? 'danger'
-                    : ''
-                : ''}
-              label={`Pass rate ${formatPassRateDelta(runDiff.summary.pass_rate_delta)}`}
-            />
-            <StatusBadge
-              tone={runDiff.summary.cost_delta_usd < 0
+          <Button variant="quiet" small onclick={clearComparison}>Clear comparison</Button>
+        </div>
+        <div class="graders-badges" data-testid="eval-diff-deltas">
+          <StatusBadge
+            tone={runDiff.summary.pass_rate_delta !== undefined && runDiff.summary.pass_rate_delta !== null
+              ? runDiff.summary.pass_rate_delta > 0
                 ? 'success'
-                : runDiff.summary.cost_delta_usd > 0
+                : runDiff.summary.pass_rate_delta < 0
+                  ? 'danger'
+                  : ''
+              : ''}
+            label={`Pass rate ${formatPassRateDelta(runDiff.summary.pass_rate_delta)}`}
+          />
+          <StatusBadge
+            tone={runDiff.summary.cost_delta_usd < 0 ? 'success' : runDiff.summary.cost_delta_usd > 0 ? 'warning' : ''}
+            label={`Cost ${formatCostDelta(runDiff.summary.cost_delta_usd)}`}
+          />
+          {#if runDiff.summary.mean_latency_delta_ms !== undefined && runDiff.summary.mean_latency_delta_ms !== null}
+            <StatusBadge
+              tone={runDiff.summary.mean_latency_delta_ms < 0
+                ? 'success'
+                : runDiff.summary.mean_latency_delta_ms > 0
                   ? 'warning'
                   : ''}
-              label={`Cost ${formatCostDelta(runDiff.summary.cost_delta_usd)}`}
+              label={`Latency ${formatLatencyDelta(runDiff.summary.mean_latency_delta_ms)}`}
             />
-            {#if runDiff.summary.mean_latency_delta_ms !== undefined && runDiff.summary.mean_latency_delta_ms !== null}
-              <StatusBadge
-                tone={runDiff.summary.mean_latency_delta_ms < 0
-                  ? 'success'
-                  : runDiff.summary.mean_latency_delta_ms > 0
-                    ? 'warning'
-                    : ''}
-                label={`Latency ${formatLatencyDelta(runDiff.summary.mean_latency_delta_ms)}`}
-              />
-            {/if}
-            <StatusBadge
-              tone={runDiff.summary.regressed > 0 ? 'danger' : ''}
-              label={`Regressions: ${runDiff.summary.regressed}`}
-            />
-            <StatusBadge
-              tone={runDiff.summary.improved > 0 ? 'success' : ''}
-              label={`Improvements: ${runDiff.summary.improved}`}
-            />
-            <StatusBadge label={`Unchanged: ${runDiff.summary.unchanged}`} />
-            {#if runDiff.summary.unmatched > 0}
-              <StatusBadge tone="warning" label={`Unmatched: ${runDiff.summary.unmatched}`} />
-            {/if}
-          </div>
+          {/if}
+          <StatusBadge
+            tone={runDiff.summary.regressed > 0 ? 'danger' : ''}
+            label={`Regressions: ${runDiff.summary.regressed}`}
+          />
+          <StatusBadge
+            tone={runDiff.summary.improved > 0 ? 'success' : ''}
+            label={`Improvements: ${runDiff.summary.improved}`}
+          />
+          <StatusBadge label={`Unchanged: ${runDiff.summary.unchanged}`} />
+          {#if runDiff.summary.unmatched > 0}
+            <StatusBadge tone="warning" label={`Unmatched: ${runDiff.summary.unmatched}`} />
+          {/if}
         </div>
         <div class="grid-2">
-          <div>
-            <div class="run-heading">
-              <strong>Run A · {datasetLabel(runA.dataset_id)}</strong>
-              <span>{revisionLabel(runA.revision_id)}</span>
-              <TruncatedValue
-                value={runA.revision_id}
-                display={runA.revision_id.slice(0, 8)}
-                label="Run A revision ID"
-                mono
-              />
+          <div class="compare-slot stack">
+            <div class="section-bar">
+              <div class="run-heading">
+                <strong>Run A · {datasetLabel(runA.dataset_id)}</strong>
+                <span>{revisionLabel(runA.revision_id)}</span>
+                <TruncatedValue
+                  value={runA.revision_id}
+                  display={runA.revision_id.slice(0, 8)}
+                  label="Run A revision ID"
+                  mono
+                />
+              </div>
+              <StatusBadge tone={statusTone(runA.status)} label={runA.status} />
             </div>
             <div class="run-meta">
               {#if runA.created_at}{formatDate(runA.created_at)} ·
               {/if}
               <TruncatedValue value={runA.id} display={runA.id.slice(0, 8)} label="Run A ID" mono />
             </div>
-            <div>Pass rate: {passRate(runA)}</div>
-            <div>Cost: ${runA.estimated_cost_usd.toFixed(4)}</div>
+            <dl class="compare-metrics">
+              <div>
+                <dt>Pass rate</dt>
+                <dd class="mono">{passRate(runA)}</dd>
+              </div>
+              <div>
+                <dt>Est. cost</dt>
+                <dd class="mono">${runA.estimated_cost_usd.toFixed(4)}</dd>
+              </div>
+              <div>
+                <dt>Mean latency</dt>
+                <dd class="mono">
+                  {runA.mean_latency_ms !== undefined && runA.mean_latency_ms !== null
+                    ? `${Math.round(runA.mean_latency_ms)} ms`
+                    : '—'}
+                </dd>
+              </div>
+            </dl>
           </div>
-          <div>
-            <div class="run-heading">
-              <strong>Run B · {datasetLabel(runB.dataset_id)}</strong>
-              <span>{revisionLabel(runB.revision_id)}</span>
-              <TruncatedValue
-                value={runB.revision_id}
-                display={runB.revision_id.slice(0, 8)}
-                label="Run B revision ID"
-                mono
-              />
+          <div class="compare-slot stack">
+            <div class="section-bar">
+              <div class="run-heading">
+                <strong>Run B · {datasetLabel(runB.dataset_id)}</strong>
+                <span>{revisionLabel(runB.revision_id)}</span>
+                <TruncatedValue
+                  value={runB.revision_id}
+                  display={runB.revision_id.slice(0, 8)}
+                  label="Run B revision ID"
+                  mono
+                />
+              </div>
+              <StatusBadge tone={statusTone(runB.status)} label={runB.status} />
             </div>
             <div class="run-meta">
               {#if runB.created_at}{formatDate(runB.created_at)} ·
               {/if}
               <TruncatedValue value={runB.id} display={runB.id.slice(0, 8)} label="Run B ID" mono />
             </div>
-            <div>Pass rate: {passRate(runB)}</div>
-            <div>Cost: ${runB.estimated_cost_usd.toFixed(4)}</div>
+            <dl class="compare-metrics">
+              <div>
+                <dt>Pass rate</dt>
+                <dd class="mono">{passRate(runB)}</dd>
+              </div>
+              <div>
+                <dt>Est. cost</dt>
+                <dd class="mono">${runB.estimated_cost_usd.toFixed(4)}</dd>
+              </div>
+              <div>
+                <dt>Mean latency</dt>
+                <dd class="mono">
+                  {runB.mean_latency_ms !== undefined && runB.mean_latency_ms !== null
+                    ? `${Math.round(runB.mean_latency_ms)} ms`
+                    : '—'}
+                </dd>
+              </div>
+            </dl>
           </div>
         </div>
 
@@ -1316,6 +1504,78 @@
           </div>
         {/if}
       </div>
+    {:else if !diffEnabled && compareRunId}
+      <div
+        class="subcard stack"
+        data-testid="eval-run-comparison"
+        use:handoffFocusOnUnmount={{
+          container: () => panel,
+          target: [`[data-run-compare="${compareRunId}"]`, '[data-runs-refresh]', '[data-eval-refresh]']
+        }}
+      >
+        <div class="section-bar">
+          <strong>Side-by-side comparison</strong>
+          <Button variant="quiet" small onclick={clearComparison}>Clear comparison</Button>
+        </div>
+        <div class="grid-2">
+          <div class="compare-slot stack">
+            {#if singleCompareRun}
+              <div class="section-bar">
+                <div class="run-heading">
+                  <strong>Run A · {datasetLabel(singleCompareRun.dataset_id)}</strong>
+                  <span>{revisionLabel(singleCompareRun.revision_id)}</span>
+                  <TruncatedValue
+                    value={singleCompareRun.revision_id}
+                    display={singleCompareRun.revision_id.slice(0, 8)}
+                    label="Run A revision ID"
+                    mono
+                  />
+                </div>
+                <StatusBadge tone={statusTone(singleCompareRun.status)} label={singleCompareRun.status} />
+              </div>
+              <div class="run-meta">
+                {#if singleCompareRun.created_at}{formatDate(singleCompareRun.created_at)} ·
+                {/if}
+                <TruncatedValue
+                  value={singleCompareRun.id}
+                  display={singleCompareRun.id.slice(0, 8)}
+                  label="Run A ID"
+                  mono
+                />
+              </div>
+              <dl class="compare-metrics">
+                <div>
+                  <dt>Pass rate</dt>
+                  <dd class="mono">{passRate(singleCompareRun)}</dd>
+                </div>
+                <div>
+                  <dt>Est. cost</dt>
+                  <dd class="mono">${singleCompareRun.estimated_cost_usd.toFixed(4)}</dd>
+                </div>
+                <div>
+                  <dt>Mean latency</dt>
+                  <dd class="mono">
+                    {singleCompareRun.mean_latency_ms !== undefined && singleCompareRun.mean_latency_ms !== null
+                      ? `${Math.round(singleCompareRun.mean_latency_ms)} ms`
+                      : '—'}
+                  </dd>
+                </div>
+              </dl>
+            {:else}
+              <div class="run-heading">
+                <strong>Run A · {compareRunId.slice(0, 8)}</strong>
+              </div>
+            {/if}
+          </div>
+          <div class="compare-slot compare-slot-empty stack" data-testid="eval-comparison-empty-slot">
+            <strong>Run B · Select a second run</strong>
+            <p class="section-help">
+              Select <strong>Compare</strong> or <strong>Inspect</strong> on another run row above to view side-by-side metrics
+              and item-level diffs.
+            </p>
+          </div>
+        </div>
+      </div>
     {/if}
 
     {#if inspectedRunId && inspectedRunQuery.isPending}
@@ -1323,7 +1583,14 @@
     {:else if inspectedRunId && inspectedRunQuery.isError}
       <QueryError query={inspectedRunQuery} title="Could not load evaluation run details" />
     {:else if inspectedRun}
-      <div class="subcard stack" data-testid="eval-run-detail">
+      <div
+        class="subcard stack"
+        data-testid="eval-run-detail"
+        use:handoffFocusOnUnmount={{
+          container: () => panel,
+          target: [`[data-run-inspect="${inspectedRunId}"]`, '[data-runs-refresh]', '[data-eval-refresh]']
+        }}
+      >
         <div class="section-bar">
           <div class="run-heading">
             <strong>{datasetLabel(inspectedRun.dataset_id)}</strong>
@@ -1375,6 +1642,7 @@
             >
               Refresh run
             </Button>
+            <Button variant="quiet" onclick={closeRunDetail}>Close</Button>
           </div>
         </div>
         {#if runExport.hasErrors}
@@ -1390,9 +1658,15 @@
         {#if inspectedRun.error_message}
           <Callout tone="warning">{inspectedRun.error_message}</Callout>
         {/if}
-        {#if inspectedRun.results.length === 0}
+        {#if inspectedRunActive}
+          <div class="run-progress-banner" data-testid="eval-run-progress">
+            <span class={['polling-dot', !pollingPaused && 'polling-dot-active']} aria-hidden="true"></span>
+            <span>{activeRunProgressText(inspectedRun)}</span>
+          </div>
+        {/if}
+        {#if inspectedRun.results.length === 0 && !inspectedRunActive}
           <p class="section-help">No item results recorded yet.</p>
-        {:else}
+        {:else if inspectedRun.results.length > 0}
           <div class="results-list">
             {#each inspectedRun.results as res (res.id)}
               <div class="result-card stack">
@@ -1541,6 +1815,85 @@
   .row-actions {
     display: inline-flex;
     gap: calc(var(--space-tight) / 2);
+  }
+  .row-actions :global(.button[aria-pressed='true']) {
+    border-color: var(--border-selected);
+    background: var(--surface-selected);
+    color: var(--foreground);
+    font-weight: 600;
+  }
+  .runs-head-title {
+    display: flex;
+    align-items: center;
+    gap: var(--space-tight);
+    flex-wrap: wrap;
+  }
+  .runs-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--space-tight) / 2);
+  }
+  .polling-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.125rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+    line-height: 1.4;
+  }
+  .polling-dot {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: var(--radius-pill);
+    background: var(--foreground-muted);
+    flex: none;
+  }
+  .polling-dot-active {
+    background: var(--success);
+  }
+  .run-progress-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.625rem 0.875rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface);
+    color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
+  }
+  .compare-slot {
+    padding: var(--space-tight);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface);
+  }
+  .compare-slot-empty {
+    border-style: dashed;
+    justify-content: center;
+  }
+  .compare-metrics {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0;
+    font-size: var(--text-body-sm);
+  }
+  .compare-metrics > div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-tight);
+  }
+  .compare-metrics dt {
+    color: var(--foreground-muted);
+  }
+  .compare-metrics dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
   }
   .run-primary {
     display: flex;

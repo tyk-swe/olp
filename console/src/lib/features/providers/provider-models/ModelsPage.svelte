@@ -10,6 +10,7 @@
   import { providerQueries } from '#lib/domain/providers/api.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import ModelInventoryWorkspace from './ModelInventoryWorkspace.svelte';
   import RefreshProviderModelsDialog from './RefreshProviderModelsDialog.svelte';
@@ -97,6 +98,7 @@
       onchange={onProviderChange}
       placeholder="All providers"
       options={providerOptions}
+      error={providersQuery.isError ? errorMessage(providersQuery.error, 'Providers could not be loaded.') : undefined}
     />
   {/snippet}
 

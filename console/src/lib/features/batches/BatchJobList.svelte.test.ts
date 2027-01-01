@@ -108,3 +108,27 @@ it('announces batch job filter results in role="status" when filters are applied
   flushSync();
   expect(status()).toBe('2 batch jobs');
 });
+
+it('renders distinct empty-state copy when unfiltered versus filtered', () => {
+  const props = $state({
+    listState: makeListState(),
+    problem: null as string | null,
+    blocked: false,
+    query: queryResult([]),
+    onApply: () => {},
+    onClear: () => {}
+  });
+  const { target } = mountWithState(BatchJobList, props);
+
+  expect(target.textContent).toContain('No batch jobs yet');
+  expect(target.textContent).toContain('Submit a batch request through the gateway to monitor jobs here.');
+  expect(target.textContent).not.toContain('No matching batch jobs');
+  expect(target.textContent).not.toContain('Adjust or clear your filters');
+
+  props.listState = makeListState({ route: 'gpt-4o-batch' });
+  flushSync();
+
+  expect(target.textContent).toContain('No matching batch jobs');
+  expect(target.textContent).toContain('Adjust or clear your filters to view other batch jobs.');
+  expect(target.textContent).not.toContain('No batch jobs yet');
+});

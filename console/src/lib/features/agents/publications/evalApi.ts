@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/svelte-query';
+import { queryOptions, type QueryClient } from '@tanstack/svelte-query';
 import { apiClient } from '#lib/session/client.js';
 import type { components } from '#lib/management/schema.js';
 import { createHeaders, ensureOk, unwrap } from '#lib/management/http.js';
@@ -145,9 +145,15 @@ export const cancelEvalRun = async (runId: string, requestId: string) =>
 
 const evalRoot = ['prompt-evals'] as const;
 
+export const EVAL_RUN_POLL_INTERVAL_MS = 3_000;
+
+export function isEvalRunActive(status: string | null | undefined): boolean {
+  return status === 'queued' || status === 'running';
+}
+
 export const evalKeys = {
   root: evalRoot,
-  datasets: (projectId: string) => [...evalRoot, 'datasets', projectId] as const,
+  datasets: (projectId?: string) => [...evalRoot, 'datasets', projectId || 'all'] as const,
   datasetItems: (datasetId: string) => [...evalRoot, 'datasets', datasetId, 'items'] as const,
   runs: (promptId: string) => [...evalRoot, 'runs', promptId] as const,
   run: (runId: string) => [...evalRoot, 'run', runId] as const,
@@ -155,11 +161,13 @@ export const evalKeys = {
 };
 
 export const evalQueries = {
-  datasets: (projectId: string) =>
-    queryOptions({
-      queryKey: evalKeys.datasets(projectId),
-      queryFn: ({ signal }) => listEvalDatasets(projectId, signal)
-    }),
+  datasets: (projectId?: string) => {
+    const scope = projectId || undefined;
+    return queryOptions({
+      queryKey: evalKeys.datasets(scope),
+      queryFn: ({ signal }) => listEvalDatasets(scope, signal)
+    });
+  },
   datasetItems: (datasetId: string) =>
     queryOptions({
       queryKey: evalKeys.datasetItems(datasetId),
@@ -178,3 +186,25 @@ export const evalQueries = {
       queryFn: ({ signal }) => compareEvalRuns(runId, compareTo, 'all', signal)
     })
 };
+
+export function recordCreatedEvalDataset(
+  queryClient: QueryClient,
+  created: EvalDataset,
+  activeProjectId?: string
+): void {
+  const prependExisting = (prev: { items: EvalDataset[] } | undefined) =>
+    prev ? { items: [created, ...prev.items.filter((item) => item.id !== created.id)] } : prev;
+  const activeScope = activeProjectId || undefined;
+  const targetScope = created.project_id || activeScope;
+
+  const activeKey = evalKeys.datasets(activeScope);
+  queryClient.setQueryData<{ items: EvalDataset[] }>(activeKey, (prev) => ({
+    items: [created, ...(prev?.items.filter((item) => item.id !== created.id) ?? [])]
+  }));
+
+  const keysToSync = [evalKeys.datasets(), ...(targetScope ? [evalKeys.datasets(targetScope)] : [])];
+  for (const queryKey of keysToSync) {
+    queryClient.setQueryData<{ items: EvalDataset[] }>(queryKey, prependExisting);
+    void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: 'none' });
+  }
+}

@@ -635,3 +635,47 @@ func TestProfileChromeAutoWaiterCancelDoesNotAbortSharedDial(t *testing.T) {
 		t.Fatalf("shared dial opened %d connections, want 1", got)
 	}
 }
+
+func TestProfileChromeAutoH1FallbackNegotiatesHTTP11AgainstH2Server(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Proto", r.Proto)
+		_, _ = io.WriteString(w, "ok")
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	loopback := Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
+	tr, err := loopback.newFingerprintTransport(
+		FingerprintConfig{Profile: ProfileChromeAuto},
+		clientOptions{
+			connectionOptions:     &ConnectionOptions{TrustRootsPEM: serverTrustRootsPEM(t, srv)},
+			responseHeaderTimeout: 5 * time.Second,
+		},
+	)
+	if err != nil {
+		t.Fatalf("newFingerprintTransport: %v", err)
+	}
+	t.Cleanup(tr.CloseIdleConnections)
+
+	rt, ok := tr.base.(*chromeAutoRoundTripper)
+	if !ok {
+		t.Fatalf("transport base = %T, want *chromeAutoRoundTripper", tr.base)
+	}
+	// Simulate a host cached for HTTP/1.1 fallback when the upstream server advertises HTTP/2.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/v1/responses", nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	rt.markH1Host(hostPortForURL(req.URL))
+
+	resp, err := tr.client().Do(req)
+	if err != nil {
+		t.Fatalf("HTTP/1.1 fallback against H2-capable server failed: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if string(body) != "ok" || resp.Header.Get("X-Proto") != "HTTP/1.1" {
+		t.Fatalf("got body=%q proto=%q, want ok / HTTP/1.1", body, resp.Header.Get("X-Proto"))
+	}
+}

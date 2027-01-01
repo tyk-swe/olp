@@ -3,7 +3,9 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import KeyValueField from '#lib/components/KeyValueField.svelte';
-  import type { NativeEndpoint } from './nativeLifecycle';
+  import { nativeResourceByteLimit, type NativeEndpoint } from './nativeLifecycle';
+
+  const uploadLimitMiB = Math.floor(nativeResourceByteLimit / (1024 * 1024));
 
   let {
     endpoint,
@@ -62,7 +64,11 @@
     />
   {/if}
   {#key filePickerKey}
-    <FormField label={requiresMultipart ? 'Skill files' : 'Container file'} hint="4 MiB total." required>
+    <FormField
+      label={requiresMultipart ? 'Skill files' : 'Container file'}
+      hint={`${uploadLimitMiB} MiB total.`}
+      required
+    >
       {#snippet control(attributes)}
         <input
           {...attributes}

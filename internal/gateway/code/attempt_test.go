@@ -482,3 +482,81 @@ func TestInspectUpstreamStatusPreservesStreamAndClassifiesBoundedPrefix(t *testi
 		}
 	})
 }
+
+func TestExhaustedRecoveryAndRepeatObserveDeduplicateCooldownEscalation(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
+
+	t.Run("exhausted recovery followed by deliverNativeResponse observes cooldown once", func(t *testing.T) {
+		t.Parallel()
+		ledger := &fakeCodeLedger{}
+		attempt := codexAttempt(t, ledger, now)
+		attempt.adapter = code.AdapterCodex
+		attempt.forwarder.pacer = newCodexPacer()
+		attempt.permit.InitialRecovery = true
+		attempt.end.dispatched = true
+
+		body := `{"error":{"type":"usage_limit_reached","resets_in_seconds":600}}`
+		response := &http.Response{
+			StatusCode: http.StatusTooManyRequests,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}
+		attempt.response(t.Context(), response.StatusCode, response.Header)
+
+		// Exhausted ordinal (2 > InitialRecoveryAttempts=1) returns nil, nil and falls through to delivery.
+		recovery, err := attempt.recover(t.Context(), response, code.Route{InitialRecoveryAttempts: 1}, &sessions.Recovery{Number: 1}, false)
+		if err != nil || recovery != nil {
+			t.Fatalf("exhausted recover = (%+v, %v), want (nil, nil)", recovery, err)
+		}
+		writer := httptest.NewRecorder()
+		attempt.deliverNativeResponse(t.Context(), writer, response, "", nil)
+		if writer.Code != http.StatusTooManyRequests {
+			t.Fatalf("delivered status = %d, want 429", writer.Code)
+		}
+		if len(ledger.cooldowns) != 1 {
+			t.Fatalf("cooldown observations = %d, want 1", len(ledger.cooldowns))
+		}
+	})
+
+	t.Run("repeated observeCooldownClass on same Codex rate-limit attempt escalates once", func(t *testing.T) {
+		t.Parallel()
+		ledger := &fakeCodeLedger{}
+		attempt := codexAttempt(t, ledger, now)
+		attempt.adapter = code.AdapterCodex
+		attempt.forwarder.pacer = newCodexPacer()
+		attempt.end.dispatched = true
+
+		headers := http.Header{"Retry-After": []string{"10"}}
+		attempt.response(t.Context(), http.StatusTooManyRequests, headers)
+		obs := code.Observation{
+			Status:        http.StatusTooManyRequests,
+			RejectionBody: []byte(`{"error":{"type":"rate_limit_exceeded","code":"rate_limit_exceeded"}}`),
+			RetryAfter:    []string{"10"},
+		}
+		first, ok1 := attempt.observeCooldownClass(t.Context(), obs)
+		second, ok2 := attempt.observeCooldownClass(t.Context(), obs)
+		if !ok1 || !ok2 {
+			t.Fatalf("observeCooldownClass ok = (%v, %v), want (true, true)", ok1, ok2)
+		}
+		if !first.RetryAt.Equal(now.Add(10 * time.Second)) {
+			t.Fatalf("first RetryAt = %v, want unescalated %v", first.RetryAt, now.Add(10*time.Second))
+		}
+		if !second.RetryAt.Equal(first.RetryAt) {
+			t.Fatalf("cached second RetryAt = %v, want %v", second.RetryAt, first.RetryAt)
+		}
+		if len(ledger.cooldowns) != 1 {
+			t.Fatalf("ledger cooldown count = %d, want 1", len(ledger.cooldowns))
+		}
+		// Next independent failure on the same account should see streak=2 (20s), not streak=3 (40s).
+		next := attempt.forwarder.pacer.EscalateCooldown(attempt.permit.Account.ID, adapter.Classification{
+			Class:   code.CooldownRate,
+			Scope:   adapter.ScopeCredential,
+			RetryAt: now.Add(10 * time.Second),
+		}, now.Add(time.Second))
+		if got := next.RetryAt.Sub(now.Add(time.Second)); got != 20*time.Second {
+			t.Fatalf("subsequent escalation delta = %v, want 20s (proving prior attempt incremented streak once)", got)
+		}
+	})
+}

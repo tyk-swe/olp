@@ -300,50 +300,51 @@ func validResolvedPath(p string) bool {
 	return true
 }
 
+func escapePathSlice(items []any) ([]string, error) {
+	parts := make([]string, len(items))
+	for i, item := range items {
+		escaped, err := escapePathToken(stringifyScalar(item))
+		if err != nil {
+			return nil, err
+		}
+		parts[i] = escaped
+	}
+	return parts, nil
+}
+
+func escapePathMap(items map[string]any, kvSep, entrySep string) (string, error) {
+	keys := slices.Sorted(maps.Keys(items))
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		ek, err := escapePathToken(k)
+		if err != nil {
+			return "", err
+		}
+		ev, err := escapePathToken(stringifyScalar(items[k]))
+		if err != nil {
+			return "", err
+		}
+		parts[i] = ek + kvSep + ev
+	}
+	return strings.Join(parts, entrySep), nil
+}
+
 func serializePathParameter(name, style string, explode bool, val any) (string, error) {
 	switch style {
 	case "simple":
 		switch x := val.(type) {
 		case []any:
-			parts := make([]string, len(x))
-			for i, item := range x {
-				escaped, err := escapePathToken(stringifyScalar(item))
-				if err != nil {
-					return "", err
-				}
-				parts[i] = escaped
+			parts, err := escapePathSlice(x)
+			if err != nil {
+				return "", err
 			}
 			return strings.Join(parts, ","), nil
 		case map[string]any:
-			keys := slices.Sorted(maps.Keys(x))
+			kvSep := ","
 			if explode {
-				parts := make([]string, len(keys))
-				for i, k := range keys {
-					ek, err := escapePathToken(k)
-					if err != nil {
-						return "", err
-					}
-					ev, err := escapePathToken(stringifyScalar(x[k]))
-					if err != nil {
-						return "", err
-					}
-					parts[i] = ek + "=" + ev
-				}
-				return strings.Join(parts, ","), nil
+				kvSep = "="
 			}
-			parts := make([]string, 0, len(keys)*2)
-			for _, k := range keys {
-				ek, err := escapePathToken(k)
-				if err != nil {
-					return "", err
-				}
-				ev, err := escapePathToken(stringifyScalar(x[k]))
-				if err != nil {
-					return "", err
-				}
-				parts = append(parts, ek, ev)
-			}
-			return strings.Join(parts, ","), nil
+			return escapePathMap(x, kvSep, ",")
 		default:
 			return escapePathToken(stringifyScalar(val))
 		}
@@ -353,13 +354,9 @@ func serializePathParameter(name, style string, explode bool, val any) (string, 
 			if len(x) == 0 {
 				return ".", nil
 			}
-			parts := make([]string, len(x))
-			for i, item := range x {
-				escaped, err := escapePathToken(stringifyScalar(item))
-				if err != nil {
-					return "", err
-				}
-				parts[i] = escaped
+			parts, err := escapePathSlice(x)
+			if err != nil {
+				return "", err
 			}
 			sep := ","
 			if explode {
@@ -367,38 +364,18 @@ func serializePathParameter(name, style string, explode bool, val any) (string, 
 			}
 			return "." + strings.Join(parts, sep), nil
 		case map[string]any:
-			keys := slices.Sorted(maps.Keys(x))
-			if len(keys) == 0 {
+			if len(x) == 0 {
 				return ".", nil
 			}
+			kvSep, entrySep := ",", ","
 			if explode {
-				parts := make([]string, len(keys))
-				for i, k := range keys {
-					ek, err := escapePathToken(k)
-					if err != nil {
-						return "", err
-					}
-					ev, err := escapePathToken(stringifyScalar(x[k]))
-					if err != nil {
-						return "", err
-					}
-					parts[i] = ek + "=" + ev
-				}
-				return "." + strings.Join(parts, "."), nil
+				kvSep, entrySep = "=", "."
 			}
-			parts := make([]string, 0, len(keys)*2)
-			for _, k := range keys {
-				ek, err := escapePathToken(k)
-				if err != nil {
-					return "", err
-				}
-				ev, err := escapePathToken(stringifyScalar(x[k]))
-				if err != nil {
-					return "", err
-				}
-				parts = append(parts, ek, ev)
+			escaped, err := escapePathMap(x, kvSep, entrySep)
+			if err != nil {
+				return "", err
 			}
-			return "." + strings.Join(parts, ","), nil
+			return "." + escaped, nil
 		default:
 			escaped, err := escapePathToken(stringifyScalar(val))
 			if err != nil {
@@ -416,59 +393,31 @@ func serializePathParameter(name, style string, explode bool, val any) (string, 
 			if len(x) == 0 {
 				return ";" + escapedName, nil
 			}
-			if explode {
-				parts := make([]string, len(x))
-				for i, item := range x {
-					ev, err := escapePathToken(stringifyScalar(item))
-					if err != nil {
-						return "", err
-					}
-					parts[i] = ";" + escapedName + "=" + ev
-				}
-				return strings.Join(parts, ""), nil
+			parts, err := escapePathSlice(x)
+			if err != nil {
+				return "", err
 			}
-			parts := make([]string, len(x))
-			for i, item := range x {
-				ev, err := escapePathToken(stringifyScalar(item))
-				if err != nil {
-					return "", err
-				}
-				parts[i] = ev
+			if explode {
+				prefix := ";" + escapedName + "="
+				return prefix + strings.Join(parts, prefix), nil
 			}
 			return ";" + escapedName + "=" + strings.Join(parts, ","), nil
 		case map[string]any:
-			keys := slices.Sorted(maps.Keys(x))
-			if len(keys) == 0 {
+			if len(x) == 0 {
 				return ";" + escapedName, nil
 			}
 			if explode {
-				parts := make([]string, len(keys))
-				for i, k := range keys {
-					ek, err := escapePathToken(k)
-					if err != nil {
-						return "", err
-					}
-					ev, err := escapePathToken(stringifyScalar(x[k]))
-					if err != nil {
-						return "", err
-					}
-					parts[i] = ";" + ek + "=" + ev
-				}
-				return strings.Join(parts, ""), nil
-			}
-			parts := make([]string, 0, len(keys)*2)
-			for _, k := range keys {
-				ek, err := escapePathToken(k)
+				escaped, err := escapePathMap(x, "=", ";")
 				if err != nil {
 					return "", err
 				}
-				ev, err := escapePathToken(stringifyScalar(x[k]))
-				if err != nil {
-					return "", err
-				}
-				parts = append(parts, ek, ev)
+				return ";" + escaped, nil
 			}
-			return ";" + escapedName + "=" + strings.Join(parts, ","), nil
+			escaped, err := escapePathMap(x, ",", ",")
+			if err != nil {
+				return "", err
+			}
+			return ";" + escapedName + "=" + escaped, nil
 		default:
 			escaped, err := escapePathToken(stringifyScalar(val))
 			if err != nil {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/cloak"
 	"github.com/tyk-swe/olp/internal/code/wire"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
@@ -23,6 +24,9 @@ func (a *codeAttempt) headers(source http.Header) http.Header {
 			h.Set("X-Opencode-Session", session)
 		}
 	}
+	if profile := a.targetCloakProfile(); profile != "" && profile != cloak.ProfileNone {
+		h = cloak.SanitizeCrossClientHeaders(h, profile)
+	}
 	for name, values := range a.auth.Headers {
 		if strings.EqualFold(name, "Anthropic-Beta") {
 			for _, token := range values {
@@ -33,6 +37,9 @@ func (a *codeAttempt) headers(source http.Header) http.Header {
 			continue
 		}
 		h[http.CanonicalHeaderKey(name)] = append([]string(nil), values...)
+	}
+	if a.forwarder != nil {
+		a.forwarder.cloakEngine().FilterHeaderBetas(h, a.upstreamKey())
 	}
 	if a.identityOriginator != "" && !slices.ContainsFunc(h.Values("Originator"), func(value string) bool { return strings.TrimSpace(value) != "" }) {
 		h.Set("Originator", a.identityOriginator)

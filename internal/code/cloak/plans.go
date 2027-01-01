@@ -148,6 +148,10 @@ func suppressGoDefaultUserAgent(h http.Header) {
 	}
 }
 
+func (e *Engine) FilterHeaderBetas(h http.Header, upstreamKey string) {
+	e.filterHeaderBetas(h, upstreamKey)
+}
+
 func (e *Engine) filterHeaderBetas(h http.Header, upstreamKey string) {
 	if e == nil || e.betaGuard == nil || upstreamKey == "" {
 		return
