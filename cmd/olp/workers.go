@@ -100,8 +100,9 @@ func (r *running) codeWorkers() []func(context.Context) {
 	pool, core := r.stores.pool, r.core
 	allowanceReader := &allowance.Reader{
 		Pool: pool, Store: sessions.New(pool),
-		Authorizer: &accounts.Authorizer{Pool: pool, Credentials: core.rt, Plugins: core.pluginHost},
-		Egress:     core.policy,
+		Authorizer:        &accounts.Authorizer{Pool: pool, Credentials: core.rt, Plugins: core.pluginHost},
+		CredentialRefused: core.rt.CredentialRefused,
+		Egress:            core.policy,
 		NetworkSecret: func(ctx context.Context, providerID, credentialID string) ([]byte, error) {
 			return core.rt.NetworkSecret(ctx, nil, providerID, credentialID)
 		},

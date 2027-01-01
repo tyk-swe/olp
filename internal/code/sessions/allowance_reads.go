@@ -17,14 +17,24 @@ const freshActiveWindow = `EXISTS(SELECT 1
 	WHERE w->>'evidence'='active'
 	AND CASE WHEN w->>'observed_at' ~ '^\d{4}-\d{2}-\d{2}T' THEN (w->>'observed_at')::timestamptz > $1::timestamptz ELSE false END)`
 
+const dueAllowanceReadsQuery = `SELECT a.id::text,a.project_id::text,a.provider_id::text,a.credential_id::text,a.principal,a.name,a.enabled,a.models,a.etag::text,a.health,a.health_observed_at,a.unavailable_until,a.allowance,a.allowance_read_requested_at,a.allowance_read_at,p.configuration
+		FROM olp.code_accounts a
+		JOIN olp.providers p ON p.id=a.provider_id AND p.project_id=a.project_id
+		JOIN olp.provider_credentials c ON c.id=a.credential_id AND c.provider_id=a.provider_id
+		JOIN olp.provider_grants g ON g.credential_id=c.id
+		WHERE a.enabled AND p.state<>'disabled'
+		AND c.revoked_at IS NULL AND ` + LiveGrantCondition + `
+		AND a.health<>'deactivated'
+		AND NOT (a.health IN ('unavailable','quota_limited') AND NOT coalesce(a.unavailable_until<=$4::timestamptz,false))
+		AND NOT EXISTS(SELECT 1 FROM olp.code_account_cooldowns cd WHERE cd.account_id=a.id AND cd.model IS NULL AND cd.retry_at>$4::timestamptz)
+		AND p.configuration->>'kind'='plugin' AND p.configuration->>'auth_mode'='grant' AND p.configuration->>'profile_id'=ANY($3::text[])
+		AND ((a.allowance_read_requested_at IS NOT NULL AND (a.allowance_read_at IS NULL OR a.allowance_read_requested_at>a.allowance_read_at))
+			OR ((a.allowance_read_at IS NULL OR a.allowance_read_at<=$1::timestamptz) AND NOT ` + freshActiveWindow + `))
+		ORDER BY (a.allowance_read_requested_at IS NULL),a.allowance_read_requested_at,a.allowance_read_at NULLS FIRST,a.id LIMIT $2`
+
 func (s *Store) DueAllowanceReads(ctx context.Context, now time.Time, limit int, qualifiedProfileIDs []string) ([]allowance.DueAccount, error) {
 	freshSince := now.Add(-allowance.ReadFreshFor)
-	rows, err := s.pool.Query(ctx, `SELECT a.id::text,a.project_id::text,a.provider_id::text,a.credential_id::text,a.principal,a.name,a.enabled,a.models,a.etag::text,a.health,a.health_observed_at,a.unavailable_until,a.allowance,a.allowance_read_requested_at,a.allowance_read_at,p.configuration
-		FROM olp.code_accounts a JOIN olp.providers p ON p.id=a.provider_id AND p.project_id=a.project_id
-		WHERE a.enabled AND p.state<>'disabled' AND p.configuration->>'kind'='plugin' AND p.configuration->>'auth_mode'='grant' AND p.configuration->>'profile_id'=ANY($3::text[])
-		AND ((a.allowance_read_requested_at IS NOT NULL AND (a.allowance_read_at IS NULL OR a.allowance_read_requested_at>a.allowance_read_at))
-			OR ((a.allowance_read_at IS NULL OR a.allowance_read_at<=$1::timestamptz) AND NOT `+freshActiveWindow+`))
-		ORDER BY (a.allowance_read_requested_at IS NULL),a.allowance_read_requested_at,a.allowance_read_at NULLS FIRST,a.id LIMIT $2`, freshSince, limit, qualifiedProfileIDs)
+	rows, err := s.pool.Query(ctx, dueAllowanceReadsQuery, freshSince, limit, qualifiedProfileIDs, now)
 	if err != nil {
 		return nil, err
 	}

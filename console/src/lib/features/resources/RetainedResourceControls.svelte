@@ -35,6 +35,16 @@
   const controlAction = useAction<RetainedField>();
   let section = $state<HTMLElement>();
   const busy = $derived(controlAction.busy || stale);
+  let previousResourceId: string | undefined;
+  $effect(() => {
+    const currentId = resource.id;
+    if (previousResourceId !== undefined && currentId !== previousResourceId) {
+      hint = '';
+      evidence = '';
+      controlAction.reset();
+    }
+    previousResourceId = currentId;
+  });
   $effect(() => {
     working = controlAction.busy;
     return () => {

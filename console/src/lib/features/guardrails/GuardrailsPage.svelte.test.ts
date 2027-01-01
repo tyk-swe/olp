@@ -1066,3 +1066,229 @@ it('hides template actions for read-only users and disables provisioning when no
     expect(templateButtons.every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
   });
 });
+
+for (const editor of [
+  {
+    tab: 'policies',
+    path: 'guardrail-policies',
+    saveLabel: 'Save policy draft',
+    activateLabel: () => 'Activate revision',
+    noticeText: 'Unsaved changes. Save the policy draft to create a new revision before activating.'
+  },
+  {
+    tab: 'checks',
+    path: 'guardrails',
+    saveLabel: 'Save draft',
+    activateLabel: (revision: number) => `Activate revision ${revision}`,
+    noticeText: 'Unsaved changes. Save the draft to create a new revision before activating.'
+  }
+] as const) {
+  it(`gates ${editor.tab} revision activation while dirty and closes through Dialog on clean activation`, async () => {
+    const activations = vi.fn<(body: { revision_id: string }) => void>();
+    let current = { ...original, revision: 1, revision_id: 'rev-1', etag: 'etag-1' };
+    serve(
+      routes({
+        ...managerMembership,
+        [`GET /api/v1/${editor.path}`]: () => ({ items: [current] }),
+        [`GET /api/v1/${editor.path === 'guardrails' ? 'guardrail-policies' : 'guardrails'}`]: () => ({ items: [] }),
+        [`PUT /api/v1/${editor.path}/original`]: async (request) => {
+          const body = (await request.json()) as { name: string };
+          current = { ...current, name: body.name, revision: 2, revision_id: 'rev-2', etag: 'etag-2' };
+          return current;
+        },
+        [`POST /api/v1/${editor.path}/original/activate`]: async (request) => {
+          activations((await request.json()) as { revision_id: string });
+          return new Response(null, { status: 204 });
+        }
+      }),
+      ['read', 'configure']
+    );
+
+    const closeSpy = vi.spyOn(HTMLDialogElement.prototype, 'close');
+    onTestFinished(() => closeSpy.mockRestore());
+
+    const { target } = mountWithState(GuardrailsPage, { tab: editor.tab }, { attach: true });
+    await eventually(() => expect(findButton(target, 'Original')).toBeDefined());
+    clickButton(target, 'Original');
+
+    const dialog = target.querySelector<HTMLDialogElement>('dialog[open]')!;
+    expect(dialog).not.toBeNull();
+
+    // Clean state: activate button is enabled and no notice is shown
+    const activateBeforeEdit = findButton(dialog, editor.activateLabel(1))!;
+    expect(activateBeforeEdit.disabled).toBe(false);
+    expect(activateBeforeEdit.getAttribute('aria-describedby')).toBeNull();
+    expect(dialog.textContent).not.toContain(editor.noticeText);
+
+    // Edit name -> dirty state disables activate button and links inline notice via aria-describedby
+    const nameInput = dialog.querySelector<HTMLInputElement>('input')!;
+    setFieldValue(nameInput, 'Updated name');
+    flushSync();
+
+    const activateWhileDirty = findButton(dialog, editor.activateLabel(1))!;
+    expect(activateWhileDirty.disabled).toBe(true);
+    const describedBy = activateWhileDirty.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    const noticeEl = describedBy ? dialog.querySelector(`#${CSS.escape(describedBy)}`) : null;
+    expect(noticeEl?.textContent).toContain(editor.noticeText);
+    expect(noticeEl?.querySelector('.callout.warning')).not.toBeNull();
+    expect(activations).not.toHaveBeenCalled();
+
+    // Save draft -> clears dirty, hides notice, updates selected revision, re-enables activate button
+    submitForm(dialog);
+    await eventually(() => {
+      const activateAfterSave = findButton(dialog, editor.activateLabel(2));
+      expect(activateAfterSave).toBeDefined();
+      expect(activateAfterSave?.disabled).toBe(false);
+      expect(activateAfterSave?.getAttribute('aria-describedby')).toBeNull();
+      expect(dialog.textContent).not.toContain(editor.noticeText);
+    });
+
+    // Activating the clean revision sends rev-2 and closes through Dialog's close handler
+    clickButton(dialog, editor.activateLabel(2));
+    await eventually(() => {
+      expect(activations).toHaveBeenCalledExactlyOnceWith({ revision_id: 'rev-2' });
+      expect(closeSpy).toHaveBeenCalled();
+      expect(target.querySelector('dialog[open]')).toBeNull();
+    });
+  });
+}
+
+it('confirms before clearing policy entries when switching projects on a new policy draft', async () => {
+  const defA = {
+    ...original,
+    id: 'def-a',
+    name: 'Check A',
+    project_id: 'project-a',
+    revision: 1,
+    revision_id: 'rev-a'
+  };
+  const defB = {
+    ...original,
+    id: 'def-b',
+    name: 'Check B',
+    project_id: 'project-b',
+    revision: 1,
+    revision_id: 'rev-b'
+  };
+  serve(
+    routes({
+      'GET /api/v1/project-memberships': {
+        items: [
+          { id: 'project-a', name: 'Project A', role: 'manager' },
+          { id: 'project-b', name: 'Project B', role: 'manager' }
+        ]
+      },
+      'GET /api/v1/guardrails': () => ({ items: [defA, defB] }),
+      'GET /api/v1/guardrail-policies': () => ({ items: [] })
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(GuardrailsPage, { tab: 'policies' }, { attach: true });
+  await eventually(() => expect(findButton(target, 'New policy')?.disabled).toBe(false));
+  clickButton(target, 'New policy');
+
+  await eventually(() => {
+    const select = target.querySelector<HTMLSelectElement>('dialog[open] select');
+    expect(select?.options.length).toBe(3);
+  });
+
+  const policyDialog = target.querySelector<HTMLDialogElement>('dialog[open]')!;
+  const projectSelect = policyDialog.querySelector<HTMLSelectElement>('select')!;
+
+  // Switching projects when entries are empty updates immediately without ConfirmDialog
+  setFieldValue(projectSelect, 'project-a');
+  expect(projectSelect.value).toBe('project-a');
+  expect(target.querySelectorAll('dialog[open]')).toHaveLength(1);
+
+  setFieldValue(projectSelect, 'project-b');
+  expect(projectSelect.value).toBe('project-b');
+  expect(target.querySelectorAll('dialog[open]')).toHaveLength(1);
+
+  // Switch back to project-a and add an entry
+  setFieldValue(projectSelect, 'project-a');
+  clickButton(policyDialog, 'Add guardrail');
+  const entrySelect = policyDialog.querySelector<HTMLSelectElement>('li.entry select')!;
+  setFieldValue(entrySelect, 'def-a');
+  expect(entrySelect.value).toBe('def-a');
+
+  // Switching to project-b with entries opens ConfirmDialog; Cancel restores prior project and entries
+  setFieldValue(projectSelect, 'project-b');
+  await eventually(() => expect(target.querySelectorAll('dialog[open]')).toHaveLength(2));
+  const confirmDialog = [...target.querySelectorAll<HTMLDialogElement>('dialog[open]')][1];
+  expect(confirmDialog.textContent).toContain('Change project and clear guardrails?');
+  expect(projectSelect.value).toBe('project-a');
+
+  clickButton(confirmDialog, 'Cancel');
+  await eventually(() => expect(target.querySelectorAll('dialog[open]')).toHaveLength(1));
+  expect(projectSelect.value).toBe('project-a');
+  expect(policyDialog.querySelectorAll('li.entry')).toHaveLength(1);
+  expect(policyDialog.querySelector<HTMLSelectElement>('li.entry select')?.value).toBe('def-a');
+
+  // Switching again and confirming clears entries and applies the new project
+  setFieldValue(projectSelect, 'project-b');
+  await eventually(() => expect(target.querySelectorAll('dialog[open]')).toHaveLength(2));
+  const confirmAgain = [...target.querySelectorAll<HTMLDialogElement>('dialog[open]')][1];
+  clickButton(confirmAgain, 'Clear entries and switch');
+  await eventually(() => expect(target.querySelectorAll('dialog[open]')).toHaveLength(1));
+  expect(projectSelect.value).toBe('project-b');
+  expect(policyDialog.querySelectorAll('li.entry')).toHaveLength(0);
+});
+
+it('blocks policy submission when an entry references a guardrail outside the selected project', async () => {
+  const writes = vi.fn();
+  const defA = {
+    ...original,
+    id: 'def-a',
+    name: 'Check A',
+    project_id: 'project-a',
+    revision: 1,
+    revision_id: 'rev-a'
+  };
+  const defB = {
+    ...original,
+    id: 'def-b',
+    name: 'Check B',
+    project_id: 'project-b',
+    revision: 1,
+    revision_id: 'rev-b'
+  };
+  const mismatchedPolicy = {
+    ...original,
+    policy_id: 'mismatched',
+    name: 'Mismatched policy',
+    project_id: 'project-b',
+    entries: [
+      { guardrail_id: 'def-a', revision_id: 'rev-a', phase: 'input', action: 'block', monitor: false, mandatory: true }
+    ]
+  };
+  serve(
+    routes({
+      'GET /api/v1/project-memberships': {
+        items: [
+          { id: 'project-a', name: 'Project A', role: 'manager' },
+          { id: 'project-b', name: 'Project B', role: 'manager' }
+        ]
+      },
+      'GET /api/v1/guardrails': () => ({ items: [defA, defB] }),
+      'GET /api/v1/guardrail-policies': () => ({ items: [mismatchedPolicy] }),
+      'PUT /api/v1/guardrail-policies/mismatched': async (request) => {
+        writes(await request.json());
+        return mismatchedPolicy;
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(GuardrailsPage, { tab: 'policies' }, { attach: true });
+  await eventually(() => expect(findButton(target, 'Mismatched policy')).toBeDefined());
+  clickButton(target, 'Mismatched policy');
+
+  const dialog = target.querySelector<HTMLDialogElement>('dialog[open]')!;
+  submitForm(dialog);
+  await tick();
+
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('selected project');
+  expect(writes).not.toHaveBeenCalled();
+});
