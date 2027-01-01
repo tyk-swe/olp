@@ -45,13 +45,7 @@ func (p *codexPacer) ReserveDelay(accountID string, now time.Time) time.Duration
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.entries == nil {
-		p.entries = make(map[string]codexPaceEntry)
-	}
-	if len(p.entries) >= codexPacerMaxEntries {
-		p.evictLocked(now)
-	}
-	entry := p.entries[accountID]
+	entry := p.entryLocked(accountID, now)
 	if !entry.lastFailure.IsZero() && now.Sub(entry.lastFailure) > codexPacerDecayTTL {
 		entry.streak = 0
 		entry.lastFailure = time.Time{}
@@ -101,13 +95,7 @@ func (p *codexPacer) EscalateCooldown(accountID string, c codeadapter.Classifica
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.entries == nil {
-		p.entries = make(map[string]codexPaceEntry)
-	}
-	if len(p.entries) >= codexPacerMaxEntries {
-		p.evictLocked(now)
-	}
-	entry := p.entries[accountID]
+	entry := p.entryLocked(accountID, now)
 	if !entry.lastFailure.IsZero() && now.Sub(entry.lastFailure) <= codexPacerDecayTTL {
 		entry.streak++
 	} else {
@@ -129,6 +117,16 @@ func (p *codexPacer) EscalateCooldown(accountID string, c codeadapter.Classifica
 		c.EvictEdgePool = true
 	}
 	return c
+}
+
+func (p *codexPacer) entryLocked(accountID string, now time.Time) codexPaceEntry {
+	if p.entries == nil {
+		p.entries = make(map[string]codexPaceEntry)
+	}
+	if len(p.entries) >= codexPacerMaxEntries {
+		p.evictLocked(now)
+	}
+	return p.entries[accountID]
 }
 
 func (p *codexPacer) evictLocked(now time.Time) {
@@ -166,11 +164,19 @@ func codexPacingGap(accountID string, counter uint64, streak int) time.Duration 
 	return gap
 }
 
-func (f *Forwarder) paceCodex(ctx context.Context, attempt *codeAttempt) error {
+func (f *Forwarder) codexPacerAccount(attempt *codeAttempt) (string, bool) {
 	if f == nil || f.pacer == nil || attempt == nil || attempt.adapter != codemode.AdapterCodex || attempt.permit.Account.ID == "" {
+		return "", false
+	}
+	return attempt.permit.Account.ID, true
+}
+
+func (f *Forwarder) paceCodex(ctx context.Context, attempt *codeAttempt) error {
+	accountID, ok := f.codexPacerAccount(attempt)
+	if !ok {
 		return nil
 	}
-	delay := f.pacer.ReserveDelay(attempt.permit.Account.ID, f.clock().UTC())
+	delay := f.pacer.ReserveDelay(accountID, f.clock().UTC())
 	if delay <= 0 {
 		return nil
 	}
@@ -181,15 +187,17 @@ func (f *Forwarder) paceCodex(ctx context.Context, attempt *codeAttempt) error {
 }
 
 func (f *Forwarder) recordCodexSuccess(attempt *codeAttempt) {
-	if f == nil || f.pacer == nil || attempt == nil || attempt.adapter != codemode.AdapterCodex || attempt.permit.Account.ID == "" {
+	accountID, ok := f.codexPacerAccount(attempt)
+	if !ok {
 		return
 	}
-	f.pacer.RecordSuccess(attempt.permit.Account.ID, f.clock().UTC())
+	f.pacer.RecordSuccess(accountID, f.clock().UTC())
 }
 
 func (f *Forwarder) escalateCodexCooldown(attempt *codeAttempt, c codeadapter.Classification, now time.Time) codeadapter.Classification {
-	if f == nil || f.pacer == nil || attempt == nil || attempt.adapter != codemode.AdapterCodex || attempt.permit.Account.ID == "" {
+	accountID, ok := f.codexPacerAccount(attempt)
+	if !ok {
 		return c
 	}
-	return f.pacer.EscalateCooldown(attempt.permit.Account.ID, c, now)
+	return f.pacer.EscalateCooldown(accountID, c, now)
 }
