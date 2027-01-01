@@ -182,6 +182,8 @@ func equalAttributionPolicy(current, desired *attribution.Policy) bool {
 func ensureAttributionBudgetAccounts(ctx context.Context, tx pgx.Tx, project string, current, desired authority.AttributionBudgets) error {
 	for key, values := range desired {
 		for value, policy := range values {
+			// Rate-only entries need the account too: pending retained tokens
+			// are matched to an attribution boundary through it.
 			if err := ledger.EnsureAttributionBudget(ctx, tx, project, key, value); err != nil {
 				return err
 			}

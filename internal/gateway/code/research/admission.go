@@ -126,9 +126,13 @@ func (h *Handler) researchAuthority(r *http.Request, route code.Route, service s
 	if !current.AllowsEndUser(current.EndUserDigest) {
 		return current, account, code.Refuse(403, "code_permission_denied")
 	}
-	if _, failure = ingress.ParseAttribution(r, current); failure != nil {
+	labels, failure := ingress.ParseAttribution(r, current)
+	if failure != nil {
 		return current, account, code.Refuse(failure.Status, "code_invalid_attribution")
 	}
+	// The ledger's authority document carries no labels or label limits.
+	current = current.WithRequestContext(labels, current.EndUserDigest)
+	current.ProjectAttributionBudgets = authority.ProjectAttributionBudgets
 	return current, account, nil
 }
 

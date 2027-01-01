@@ -20,11 +20,19 @@ type callerBoundary struct {
 	isKey                  bool
 	tokenLimitMessage      string
 	onExceeded             func(*limits.ExceededError) *fault.Error
+	onThrottledExceeded    func(*limits.ExceededError) *fault.Error
 	outageKeyID            string
 	tokenFirst             bool
 	missingOwner           bool
 	missingSequentialOwner bool
 	endUserFailure         *fault.Error
+}
+
+func (b callerBoundary) throttledExceeded(ex *limits.ExceededError) *fault.Error {
+	if b.onThrottledExceeded != nil {
+		return b.onThrottledExceeded(ex)
+	}
+	return b.onExceeded(ex)
 }
 
 func (b *callerBoundary) setEnforcement(p keyauthority.AdmissionLimits) {

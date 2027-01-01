@@ -18,9 +18,9 @@ func (b AttributionBudgets) Normalized() (AttributionBudgets, error) {
 		}
 		return collectNormalized(values, func(value string, policy BudgetPolicy) (BudgetPolicy, error) {
 			if !attribution.ValidValue(value) || !policy.Limited() {
-				return BudgetPolicy{}, invalid("budgets", "Use machine-token values with at least one positive cost cap.")
+				return BudgetPolicy{}, invalid("budgets", "Use machine-token values with at least one positive cost cap or rate limit.")
 			}
-			normalized, err := policy.Normalized()
+			normalized, err := policy.NormalizedAttribution()
 			if err != nil {
 				return BudgetPolicy{}, err
 			}

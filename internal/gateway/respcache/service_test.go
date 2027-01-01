@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +21,9 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -684,6 +688,69 @@ func TestSemanticInputMatchesReferenceCanonicalOutput(t *testing.T) {
 				t.Fatalf("settings mismatch:\n got: %s\nwant: %s", gotSettings, wantSettings)
 			}
 		})
+	}
+}
+
+// exhaustedBudgetStore denies every cost hold and records each granted RPM limit.
+type exhaustedBudgetStore struct{ rpm []string }
+
+func (s *exhaustedBudgetStore) Do(_ context.Context, a ...string) (any, error) {
+	if !strings.HasSuffix(a[3], ":rate") {
+		return []any{int64(1), int64(0), string(limits.DimensionDailyCost), int64(2000), int64(1), int64(1)}, nil
+	}
+	s.rpm = append(s.rpm, a[5])
+	return []any{int64(2), int64(1), "ok", int64(0), int64(1), int64(0)}, nil
+}
+
+func (s *exhaustedBudgetStore) Pipeline(ctx context.Context, cmds ...[]string) ([]any, error) {
+	replies := make([]any, len(cmds))
+	for i, cmd := range cmds {
+		reply, err := s.Do(ctx, cmd...)
+		if err != nil {
+			return nil, err
+		}
+		replies[i] = reply
+	}
+	return replies, nil
+}
+
+func TestCacheMissThrottlesExhaustedAttributionBudget(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1000, 0)
+	store, req := exactCacheRequest(t, &now)
+	req.Authority.ProjectID = new("11111111-1111-4111-8111-111111111111")
+	// A semantic miss would dispatch an embedding ahead of the throttled RPM.
+	req.Route.Cache = &cachepolicy.Policy{Mode: "semantic", TTLSeconds: 60, EmbeddingRoute: "embed"}
+	req.Snapshot = (&routing.Snapshot{
+		Providers: map[string]routing.Provider{"p": {ID: "p", RevisionID: "rev"}},
+		Routes:    map[string]routing.Route{"embed": {ID: "embed", Slug: "embed", ProjectID: req.Authority.ProjectID}},
+	}).ReadOnly()
+	req.Authority.Policy.Scopes = []string{"inference"}
+	req.Embed = func(context.Context, *routing.Route, authority.Authority, []byte) ([]byte, events.AttemptFact, error) {
+		t.Error("embedding dispatched before the throttled rate admission")
+		return nil, events.AttemptFact{}, context.Canceled
+	}
+	req.Authority.Attribution = map[string]string{"feature": "batch"}
+	req.Authority.ProjectAttributionBudgets = authority.AttributionBudgets{"feature": {"batch": {
+		DailyCostLimit: new("50"), RequestsPerMinute: new(int64(120)), EnforcementMode: "throttle", ThrottlePercent: new(25),
+	}}}
+	rates := &exhaustedBudgetStore{}
+	runner, err := scripts.NewRunner(rates, "quota")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adm := quota.NewAdmission(admission.NewDurable(runner, nil), nil, nil, slog.New(slog.DiscardHandler))
+	s := New(store)
+	state, failure := s.Initialize(&req)
+	if failure != nil || state == nil {
+		t.Fatal(state, failure)
+	}
+	key := quota.KeyRequest{TTL: time.Minute, Cost: quota.CostReservation{Amount: "1", Charge: "1", RequestID: "22222222-2222-4222-8222-222222222222"}}
+	if _, failure := s.Admit(t.Context(), state, &req, req.Authority.LimitsFor(req.Named.Slug), key, adm); failure != nil {
+		t.Fatal(failure)
+	}
+	if !slices.Equal(rates.rpm, []string{"30"}) {
+		t.Fatalf("RPM reservations = %v, want one at the throttled limit", rates.rpm)
 	}
 }
 

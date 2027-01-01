@@ -480,7 +480,7 @@
             "$ref": "#/components/schemas/BudgetPolicy"
           }
         },
-        "description": "At most 64 project label/value pairs in total, each with at least one positive day/week/month/total cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend."
+        "description": "At most 64 project label/value pairs in total, each with at least one positive day/week/month/total cap or standalone rate/concurrency limit. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend."
       },
       "AttributionPolicy": {
         "type": "object",
@@ -594,8 +594,35 @@
       },
       "BudgetPolicy": {
         "type": "object",
-        "description": "Aggregate inference cost caps. Each configured boundary applies independently. Omitted or null dimensions are unlimited.",
+        "description": "Aggregate inference cost caps and, for attribution policies, optional standalone rate and concurrency limits. Each configured boundary applies independently. Omitted or null dimensions are unlimited.",
         "properties": {
+          "requests_per_minute": {
+            "format": "int32",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Optional standalone requests-per-minute cap (supported on project attribution policies)."
+          },
+          "tokens_per_minute": {
+            "format": "int64",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Optional standalone tokens-per-minute cap (supported on project attribution policies)."
+          },
+          "max_concurrency": {
+            "format": "int32",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Optional standalone concurrent requests cap (supported on project attribution policies)."
+          },
           "daily_cost_limit": {
             "type": [
               "string",
@@ -645,7 +672,7 @@
               "soft",
               "throttle"
             ],
-            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one fallback rate."
+            "description": "Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate."
           },
           "throttle_percent": {
             "$ref": "#/components/schemas/BudgetThrottlePercent"

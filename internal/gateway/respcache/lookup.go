@@ -325,7 +325,7 @@ func (s *Service) search(ctx context.Context, c *State, x *Request, addr address
 	if err != nil {
 		return searchResult{bypass: true, reason: usage.CacheLookupUnavailable}
 	}
-	if c.policy.Mode != "semantic" || exact.entry != nil {
+	if c.policy.Mode != "semantic" || exact.entry != nil || c.exactOnly {
 		return exact
 	}
 	vector, vectorSpace, err := s.embedding(ctx, x, c.policy.EmbeddingRoute, addr.query)

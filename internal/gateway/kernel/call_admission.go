@@ -40,6 +40,10 @@ func (s *Admission) reserveSystemBudgets(ctx context.Context, x *Run) *fault.Err
 			return failure
 		}
 	}
+	// Shadows and probes arrive unsized, and an attribution token rate needs a size.
+	if x.Input.estimate == 0 && applicable.TokenBudgeted() {
+		x.Input.estimate = requestEstimate(x)
+	}
 	var failure *fault.Error
 	x.Accounting.lease, failure = s.Quota.ReserveAggregateBudgets(ctx, applicable, time.Duration(x.Plan.Leg.Route.OverallTimeout)*time.Millisecond, s.plan.costReservation(x, applicable), x.Input.estimate, costChecked)
 	return failure

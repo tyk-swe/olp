@@ -79,6 +79,7 @@ func (f *Forwarder) prepareCode(req codeRequest, recovery *sessions.Recovery) (*
 	if failure != nil {
 		return nil, nil, codemode.Refuse(failure.Status, "code_"+failure.Code)
 	}
+	authority = authority.WithRequestContext(labels, authority.EndUserDigest)
 	lease, failure := f.admission.ReserveCodeRate(req.r.Context(), authority, req.initialRateEstimate(), codeGenerationTimeout+time.Minute, req.route.Slug)
 	if failure != nil {
 		return nil, nil, codemode.Refuse(failure.Status, "code_rate_limited")

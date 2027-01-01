@@ -2878,7 +2878,7 @@ type AlertFinding struct {
 // AlertFindingStatus Triage state of an in-app alert finding.
 type AlertFindingStatus string
 
-// AttributionBudgets At most 64 project label/value pairs in total, each with at least one positive day/week/month/total cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend.
+// AttributionBudgets At most 64 project label/value pairs in total, each with at least one positive day/week/month/total cap or standalone rate/concurrency limit. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend.
 type AttributionBudgets map[string]map[string]BudgetPolicy
 
 // AttributionPolicy Required labels accumulate across key and project boundaries. Pinned defaults fill omitted labels and cannot be overridden. Conflicting pins fail closed. Use at most 32 distinct required or pinned keys.
@@ -3029,7 +3029,7 @@ type BillingScope struct {
 	union json.RawMessage
 }
 
-// BudgetPolicy Aggregate inference cost caps. Each configured boundary applies independently. Omitted or null dimensions are unlimited.
+// BudgetPolicy Aggregate inference cost caps and, for attribution policies, optional standalone rate and concurrency limits. Each configured boundary applies independently. Omitted or null dimensions are unlimited.
 type BudgetPolicy struct {
 	// BudgetDuration Optional fixed interval for a recurring total budget, such as 1h, 10d, or 30d. Requires total_cost_limit.
 	BudgetDuration nullable.Nullable[string] `json:"budget_duration,omitempty"`
@@ -3038,9 +3038,15 @@ type BudgetPolicy struct {
 	CostBasis      *BudgetPolicyCostBasis    `json:"cost_basis,omitempty"`
 	DailyCostLimit nullable.Nullable[string] `json:"daily_cost_limit,omitempty"`
 
-	// EnforcementMode Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one fallback rate.
-	EnforcementMode  *BudgetPolicyEnforcementMode `json:"enforcement_mode,omitempty"`
-	MonthlyCostLimit nullable.Nullable[string]    `json:"monthly_cost_limit,omitempty"`
+	// EnforcementMode Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate.
+	EnforcementMode *BudgetPolicyEnforcementMode `json:"enforcement_mode,omitempty"`
+
+	// MaxConcurrency Optional standalone concurrent requests cap (supported on project attribution policies).
+	MaxConcurrency   nullable.Nullable[int32]  `json:"max_concurrency,omitempty"`
+	MonthlyCostLimit nullable.Nullable[string] `json:"monthly_cost_limit,omitempty"`
+
+	// RequestsPerMinute Optional standalone requests-per-minute cap (supported on project attribution policies).
+	RequestsPerMinute nullable.Nullable[int32] `json:"requests_per_minute,omitempty"`
 
 	// RolloverOverspend Carry overspend forward as opening spend in the next budget window. Requires a recurring budget.
 	RolloverOverspend *BudgetRolloverOverspend `json:"rollover_overspend,omitempty"`
@@ -3057,6 +3063,9 @@ type BudgetPolicy struct {
 	// ThrottleTokensPerMinute Fallback tokens per minute after budget exhaustion if no base token rate is configured. Only valid in throttle mode.
 	ThrottleTokensPerMinute nullable.Nullable[BudgetThrottleTokensPerMinute] `json:"throttle_tokens_per_minute,omitempty"`
 
+	// TokensPerMinute Optional standalone tokens-per-minute cap (supported on project attribution policies).
+	TokensPerMinute nullable.Nullable[int64] `json:"tokens_per_minute,omitempty"`
+
 	// TotalCostLimit Optional lifetime or custom-duration cost ceiling. Non-resetting unless budget_duration is also set or spend is explicitly reset.
 	TotalCostLimit nullable.Nullable[string] `json:"total_cost_limit,omitempty"`
 
@@ -3067,7 +3076,7 @@ type BudgetPolicy struct {
 // BudgetPolicyCostBasis Which amount the budget enforces: provider cost (default) or consumer charge.
 type BudgetPolicyCostBasis string
 
-// BudgetPolicyEnforcementMode Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one fallback rate.
+// BudgetPolicyEnforcementMode Hard rejects over-budget requests with HTTP 429 by default. Soft tracks spending without blocking. Throttle applies reduced request or token rates after exhaustion and requires throttle_percent and at least one base or fallback rate.
 type BudgetPolicyEnforcementMode string
 
 // BudgetRolloverOverspend Carry overspend forward as opening spend in the next budget window. Requires a recurring budget.
