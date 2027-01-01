@@ -167,9 +167,11 @@ func (c *openAPITransport) CallTool(ctx context.Context, name string, arguments 
 		Content: []ToolContent{{Type: "text", Text: text}},
 		IsError: isError,
 	}
-	trimmedResp := bytes.TrimSpace(raw)
-	if len(trimmedResp) > 0 && trimmedResp[0] == '{' && json.Valid(trimmedResp) {
-		result.StructuredContent = bytes.Clone(trimmedResp)
+	if !isError && isJSONMediaType(resp.Header.Get("Content-Type")) {
+		trimmedResp := bytes.TrimSpace(raw)
+		if len(trimmedResp) > 0 && trimmedResp[0] == '{' && json.Valid(trimmedResp) {
+			result.StructuredContent = bytes.Clone(trimmedResp)
+		}
 	}
 	return result, nil
 }
@@ -244,7 +246,10 @@ func buildRequestBody(op routing.CompiledMCPOpenAPIOperation, args map[string]an
 		payload = bodyObj
 	} else if bodyProperty := op.BodyProperty(); bodyProperty != "" {
 		val, ok := args[bodyProperty]
-		if !ok || val == nil {
+		if !ok {
+			return nil, "", nil
+		}
+		if val == nil && !isJSONMediaType(bodyMediaType) {
 			return nil, "", nil
 		}
 		payload = val
@@ -279,6 +284,14 @@ func buildRequestBody(op routing.CompiledMCPOpenAPIOperation, args map[string]an
 		}
 		return bytes.NewReader(encoded), bodyMediaType, nil
 	}
+}
+
+func isJSONMediaType(raw string) bool {
+	mediaType, _, err := mime.ParseMediaType(raw)
+	if err != nil {
+		return false
+	}
+	return mediaType == "application/json" || (strings.Contains(mediaType, "/") && strings.HasSuffix(mediaType, "+json"))
 }
 
 func escapePathToken(raw string) (string, error) {
