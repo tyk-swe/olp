@@ -171,19 +171,19 @@ func StringCursor(query url.Values) (*usage.Cursor, error) {
 
 // TraceCursor parses a timestamp + 32-character hex trace_id cursor.
 func TraceCursor(query url.Values) (*usage.Cursor, error) {
-	raw := Text(query, "cursor")
-	if raw == nil {
+	cursor, err := StringCursor(query)
+	if err != nil {
+		return nil, err
+	}
+	if cursor == nil {
 		return nil, nil
 	}
-	at, id, err := usage.DecodeStringCursor(*raw)
-	if err != nil {
-		return nil, problem.Fail(400, "invalid_cursor", "The cursor is invalid.")
-	}
-	decoded, err := hex.DecodeString(id)
+	decoded, err := hex.DecodeString(cursor.ID)
 	if err != nil || len(decoded) != 16 {
 		return nil, problem.Fail(400, "invalid_cursor", "The cursor is invalid.")
 	}
-	return &usage.Cursor{At: at, ID: strings.ToLower(id)}, nil
+	cursor.ID = strings.ToLower(cursor.ID)
+	return cursor, nil
 }
 
 func RevisionCursor(query url.Values) (*int, error) {

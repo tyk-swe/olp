@@ -4,9 +4,37 @@ import (
 	"errors"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/usage"
 )
+
+func TestTraceCursor(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 5, 1, 12, 30, 0, 0, time.UTC)
+
+	if got, err := TraceCursor(url.Values{}); err != nil || got != nil {
+		t.Fatalf("absent cursor = %v, %v, want absent", got, err)
+	}
+
+	for _, raw := range []string{
+		"not-a-cursor",
+		usage.EncodeStringCursor(at, "not-a-32-char-hex-trace-id"),
+		usage.EncodeStringCursor(at, "0123456789abcdef0123456789abcdef00"),
+	} {
+		got, err := TraceCursor(url.Values{"cursor": {raw}})
+		p, ok := errors.AsType[*problem.Problem](err)
+		if !ok || p.Status != 400 || p.Code != "invalid_cursor" || got != nil {
+			t.Fatalf("cursor %q = %v, %v, want 400 invalid_cursor", raw, got, err)
+		}
+	}
+
+	got, err := TraceCursor(url.Values{"cursor": {usage.EncodeStringCursor(at, "0123456789ABCDEF0123456789ABCDEF")}})
+	if err != nil || got == nil || !got.At.Equal(at) || got.ID != "0123456789abcdef0123456789abcdef" {
+		t.Fatalf("uppercase trace cursor = %+v, %v", got, err)
+	}
+}
 
 func TestRevisionCursor(t *testing.T) {
 	t.Parallel()
