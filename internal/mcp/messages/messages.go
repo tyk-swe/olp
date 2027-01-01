@@ -81,12 +81,14 @@ func Parse(raw []byte, limits oif.Limits) (Message, int) {
 		return Message{}, jsonrpc.CodeInvalidRequest
 	}
 	id, hasID := root.Lookup("id")
-	if hasID && !validID(id.Bytes()) {
-		return Message{}, jsonrpc.CodeInvalidRequest
-	}
 	method, hasMethod := root.Lookup("method")
 	params, hasParams := root.Lookup("params")
+	result, hasResult := root.Lookup("result")
+	failure, hasError := root.Lookup("error")
 	if hasMethod {
+		if hasResult || hasError || (hasID && !validID(id.Bytes())) {
+			return Message{}, jsonrpc.CodeInvalidRequest
+		}
 		name, ok := method.Text()
 		if !ok || name == "" {
 			return Message{}, jsonrpc.CodeInvalidRequest
@@ -104,9 +106,10 @@ func Parse(raw []byte, limits oif.Limits) (Message, int) {
 		}()
 		return Message{Kind: kind, ID: id.Bytes(), Method: name, Params: params.Bytes()}, 0
 	}
-	result, hasResult := root.Lookup("result")
-	failure, hasError := root.Lookup("error")
-	if !hasID || hasResult == hasError {
+	if !hasID || hasParams || hasResult == hasError {
+		return Message{}, jsonrpc.CodeInvalidRequest
+	}
+	if !validID(id.Bytes()) && (!hasError || id.Kind() != oif.Null) {
 		return Message{}, jsonrpc.CodeInvalidRequest
 	}
 	return Message{Kind: Response, ID: id.Bytes(), Result: result.Bytes(), Error: failure.Bytes()}, 0
