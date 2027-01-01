@@ -1,18 +1,33 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import Button from '#lib/components/Button.svelte';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import EntityLink from '#lib/components/EntityLink.svelte';
-  import { apiKeyKeys, getApiKey } from '#lib/domain/api-keys/api.js';
-  import { useRouteLookup } from '#lib/domain/routes/lookup.svelte.js';
+  import InputField from '#lib/components/InputField.svelte';
+  import KeyValueField from '#lib/components/KeyValueField.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
+  import { apiKeyKeys, getApiKey } from '#lib/domain/api-keys/api.js';
+  import { requestKeys } from '#lib/domain/requests/api.js';
+  import { useRouteLookup } from '#lib/domain/routes/lookup.svelte.js';
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
-  import type { RequestDetail } from '#lib/features/usage/history/api.js';
+  import {
+    deleteFeedback,
+    updateFeedback,
+    type RequestDetail,
+    type RequestFeedbackEntry,
+    type UpdateFeedbackRequest
+  } from '#lib/features/usage/history/api.js';
+  import { buildFeedbackMetadata, splitFeedbackMetadata } from '#lib/features/usage/history/feedbackMetadata.js';
+  import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
 
   let { data }: { data: RequestDetail } = $props();
 
   const role = useRole();
+  const queryClient = useQueryClient();
   const routeLookup = useRouteLookup(() => data.route);
   const keyLookup = createQuery(() => {
     const keyId = data.api_key_id?.trim() ?? '';
@@ -25,6 +40,113 @@
 
   const resolvedRoute = $derived(routeLookup.data ?? null);
   const resolvedKey = $derived(keyLookup.data ?? null);
+  const canEditFeedback = $derived(role.allows('PATCH /api/v1/feedback/{feedback_id}'));
+  const canDeleteFeedback = $derived(role.allows('DELETE /api/v1/feedback/{feedback_id}'));
+
+  let editingId = $state<string | null>(null);
+  let editScore = $state('');
+  let editWeight = $state('');
+  let editComment = $state('');
+  let editTagsJson = $state('');
+  // What the form was opened with. Only fields changed from it are sent, so a
+  // save does not revert another reviewer's edit to the rest.
+  let editOriginal = { value: 0, weight: 0, comment: '', tagsJson: '' };
+  let feedbackActionError = $state('');
+  let deletingEntry = $state<RequestFeedbackEntry | null>(null);
+
+  // Derived so that a refetch of the same request does not discard an open edit.
+  const requestId = $derived(data.id);
+
+  $effect(() => {
+    void requestId;
+    editingId = null;
+    deletingEntry = null;
+    feedbackActionError = '';
+  });
+
+  async function refreshFeedbackQueries() {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: requestKeys.detail(data.id) }),
+      queryClient.invalidateQueries({ queryKey: ['requests', 'page'] })
+    ]);
+  }
+
+  const updateMutation = createMutation(() => ({
+    mutationFn: ({ id, body }: { id: string; body: UpdateFeedbackRequest }) => updateFeedback(id, body),
+    onSuccess: async (_result, { id }) => {
+      feedbackActionError = '';
+      if (editingId === id) editingId = null;
+      await refreshFeedbackQueries();
+    },
+    onError: (err) => {
+      feedbackActionError = errorMessage(err, 'Feedback could not be updated.');
+    }
+  }));
+
+  const deleteMutation = createMutation(() => ({
+    mutationFn: (id: string) => deleteFeedback(id),
+    onSuccess: async (_result, deletedId) => {
+      feedbackActionError = '';
+      if (editingId === deletedId) editingId = null;
+      await refreshFeedbackQueries();
+    },
+    onError: (err) => {
+      feedbackActionError = errorMessage(err, 'Feedback could not be deleted.');
+    }
+  }));
+
+  function formatFeedbackValue(value: number): string {
+    return value > 0 ? `+${value}` : `${value}`;
+  }
+
+  function startEdit(entry: RequestFeedbackEntry) {
+    if (deleteMutation.isPending) return;
+    const { comment, tagsJson } = splitFeedbackMetadata(entry.metadata);
+    editingId = entry.id;
+    editScore = String(entry.value);
+    editWeight = String(entry.weight);
+    editComment = comment;
+    editTagsJson = tagsJson;
+    editOriginal = { value: entry.value, weight: entry.weight, comment, tagsJson };
+    feedbackActionError = '';
+  }
+
+  function cancelEdit() {
+    editingId = null;
+    feedbackActionError = '';
+  }
+
+  function submitEdit(event: SubmitEvent, entry: RequestFeedbackEntry) {
+    event.preventDefault();
+    if (updateMutation.isPending) return;
+    const value = Number(editScore.trim());
+    const weight = Number(editWeight.trim());
+    if (!editScore.trim() || !Number.isFinite(value) || value < -10 || value > 10) {
+      feedbackActionError = 'Score must be a number from -10 to 10.';
+      return;
+    }
+    if (!editWeight.trim() || !Number.isFinite(weight) || weight < 0 || weight > 1) {
+      feedbackActionError = 'Weight must be a number from 0 to 1.';
+      return;
+    }
+    const body: UpdateFeedbackRequest = {};
+    if (value !== editOriginal.value) body.value = value;
+    if (weight !== editOriginal.weight) body.weight = weight;
+    if (editComment.trim() !== editOriginal.comment || editTagsJson !== editOriginal.tagsJson) {
+      const built = buildFeedbackMetadata(editComment, editTagsJson);
+      if (!built.ok) {
+        feedbackActionError = built.error;
+        return;
+      }
+      body.metadata = built.metadata ?? {};
+    }
+    if (Object.keys(body).length === 0) {
+      cancelEdit();
+      return;
+    }
+    feedbackActionError = '';
+    updateMutation.mutate({ id: entry.id, body });
+  }
 </script>
 
 <section class="metric-grid" aria-label="Request summary">
@@ -263,20 +385,141 @@
   {#if data.feedback?.length}
     <div class="policy-decisions">
       <h3>Feedback</h3>
-      <ul>
+      {#if feedbackActionError}
+        <p class="feedback-error" role="alert">{feedbackActionError}</p>
+      {/if}
+      <ul class="feedback-list">
         {#each data.feedback as entry (entry.id)}
-          <li>
-            <StatusBadge
-              tone={entry.value > 0 ? 'success' : entry.value < 0 ? 'danger' : 'neutral'}
-              label={entry.value > 0 ? `+${entry.value}` : `${entry.value}`}
-            />
-            · weight {entry.weight} · {entry.source} · {formatDate(entry.created_at)}
+          {@const meta = splitFeedbackMetadata(entry.metadata)}
+          <li class="feedback-row">
+            <div class="feedback-row-header">
+              <div class="feedback-row-summary">
+                <StatusBadge
+                  tone={entry.value > 0 ? 'success' : entry.value < 0 ? 'danger' : 'neutral'}
+                  label={formatFeedbackValue(entry.value)}
+                />
+                <span>· weight {entry.weight} · {entry.source} · {formatDate(entry.created_at)}</span>
+              </div>
+              {#if (canEditFeedback || canDeleteFeedback) && editingId !== entry.id}
+                <div class="feedback-row-actions">
+                  {#if canEditFeedback}
+                    <Button
+                      small
+                      variant="quiet"
+                      aria-label={`Edit feedback ${formatFeedbackValue(entry.value)}`}
+                      onclick={() => startEdit(entry)}
+                    >
+                      Edit
+                    </Button>
+                  {/if}
+                  {#if canDeleteFeedback}
+                    <Button
+                      small
+                      variant="quiet"
+                      aria-label={`Delete feedback ${formatFeedbackValue(entry.value)}`}
+                      busy={deleteMutation.isPending && deleteMutation.variables === entry.id}
+                      disabled={updateMutation.isPending}
+                      onclick={() => {
+                        feedbackActionError = '';
+                        deletingEntry = entry;
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  {/if}
+                </div>
+              {/if}
+            </div>
+            {#if editingId === entry.id}
+              <form
+                class="feedback-edit-form"
+                onsubmit={(event) => submitEdit(event, entry)}
+                aria-label="Edit feedback entry"
+              >
+                <div class="feedback-edit-fields">
+                  <InputField
+                    label="Score (-10 to 10)"
+                    name="edit_feedback_value"
+                    class="mono"
+                    inputmode="decimal"
+                    bind:value={editScore}
+                  />
+                  <InputField
+                    label="Weight (0 to 1)"
+                    name="edit_feedback_weight"
+                    class="mono"
+                    inputmode="decimal"
+                    bind:value={editWeight}
+                  />
+                </div>
+                <TextareaField
+                  label="Comment (optional)"
+                  name="edit_feedback_comment"
+                  rows={2}
+                  placeholder="Explain what worked or failed..."
+                  bind:value={editComment}
+                />
+                <KeyValueField
+                  label="Tags (optional)"
+                  keyPlaceholder="category"
+                  valuePlaceholder="hallucination"
+                  showJson={false}
+                  bind:value={editTagsJson}
+                />
+                <div class="feedback-edit-actions">
+                  <Button
+                    small
+                    type="submit"
+                    srContext={`feedback ${formatFeedbackValue(entry.value)}`}
+                    busy={updateMutation.isPending}
+                  >
+                    Save changes
+                  </Button>
+                  <Button
+                    small
+                    srContext={`editing feedback ${formatFeedbackValue(entry.value)}`}
+                    onclick={cancelEdit}
+                    disabled={updateMutation.isPending}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            {:else}
+              {#if meta.comment}
+                <p class="feedback-comment">{meta.comment}</p>
+              {/if}
+              {#if meta.tags.length > 0}
+                <ul class="feedback-tags" aria-label="Feedback tags">
+                  {#each meta.tags as tag (tag.key)}
+                    <li class="feedback-tag mono">{tag.key}: {tag.value}</li>
+                  {/each}
+                </ul>
+              {/if}
+            {/if}
           </li>
         {/each}
       </ul>
     </div>
   {/if}
 </section>
+
+{#if deletingEntry}
+  {@const entryToDelete = deletingEntry}
+  <ConfirmDialog
+    title="Delete feedback?"
+    body={`Permanently remove the ${formatFeedbackValue(entryToDelete.value)} feedback entry from ${entryToDelete.source}.`}
+    confirmLabel="Delete feedback"
+    danger
+    disabled={deleteMutation.isPending}
+    onSettle={(confirmed) => {
+      if (confirmed) deleteMutation.mutate(entryToDelete.id);
+    }}
+    onClose={() => {
+      deletingEntry = null;
+    }}
+  />
+{/if}
 
 <style>
   small.unpriced {
@@ -326,5 +569,79 @@
     align-items: center;
     min-width: var(--target-min);
     min-height: var(--target-min);
+  }
+  .feedback-error {
+    margin: var(--space-tight) 0 0;
+    color: var(--danger);
+    font-size: var(--text-caption);
+  }
+  .feedback-list {
+    list-style: none;
+    padding: 0;
+    margin: var(--space-tight) 0 0;
+    display: grid;
+    gap: var(--space-tight);
+  }
+  .feedback-row {
+    margin-top: 0;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-card);
+  }
+  .feedback-row-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-tight);
+  }
+  .feedback-row-summary {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .feedback-row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .feedback-comment {
+    margin: 0.375rem 0 0;
+    white-space: pre-wrap;
+    font-size: var(--text-body-sm);
+  }
+  .feedback-tags {
+    list-style: none;
+    padding: 0;
+    margin: 0.375rem 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+  .feedback-tag {
+    margin-top: 0;
+    padding: 0.125rem 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface-subtle);
+    font-size: var(--text-caption);
+    color: var(--foreground-muted);
+  }
+  .feedback-edit-form {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border-hairline);
+  }
+  .feedback-edit-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    gap: 0.5rem;
+  }
+  .feedback-edit-actions {
+    display: flex;
+    gap: 0.375rem;
   }
 </style>

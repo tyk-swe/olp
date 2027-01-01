@@ -5823,6 +5823,15 @@
           "type": "string"
         }
       },
+      "FeedbackIdPath": {
+        "name": "feedback_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
       "RequestIdPath": {
         "name": "request_id",
         "in": "path",

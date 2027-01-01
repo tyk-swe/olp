@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -112,5 +113,87 @@ func TestMapRequestNotFound(t *testing.T) {
 	other := errors.New("connection reset")
 	if got := mapRequestNotFound(other, "The request does not exist."); !errors.Is(got, other) {
 		t.Fatalf("non-no-rows error = %v, want %v", got, other)
+	}
+}
+
+type fakeRow struct {
+	scan func(dest ...any) error
+}
+
+func (r fakeRow) Scan(dest ...any) error { return r.scan(dest...) }
+
+type fakeQueryer struct {
+	queryRow func(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func (q fakeQueryer) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return nil, errors.New("unexpected Query call")
+}
+
+func (q fakeQueryer) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	return q.queryRow(ctx, sql, args...)
+}
+
+func TestUpdateAndDeleteFeedbackValidation(t *testing.T) {
+	api := &API{}
+	principal := authz.Principal{AllProjects: true}
+
+	// Invalid feedback_id UUID returns 400.
+	for _, method := range []string{http.MethodPatch, http.MethodPut, http.MethodDelete} {
+		req := httptest.NewRequest(method, "/api/v1/feedback/not-a-uuid", strings.NewReader(`{"value":1}`))
+		req.SetPathValue("feedback_id", "not-a-uuid")
+		var err error
+		if method == http.MethodDelete {
+			_, err = api.deleteFeedback(req, principal)
+		} else {
+			_, err = api.updateFeedback(req, principal)
+		}
+		if p := usageProblem(t, err); p.Status != http.StatusBadRequest {
+			t.Fatalf("%s invalid feedback_id gave %d %s, want 400", method, p.Status, p.Code)
+		}
+	}
+
+	// Empty JSON object for PATCH/PUT returns 400 invalid_feedback.
+	for _, method := range []string{http.MethodPatch, http.MethodPut} {
+		req := httptest.NewRequest(method, "/api/v1/feedback/123e4567-e89b-12d3-a456-426614174000", strings.NewReader(`{}`))
+		req.SetPathValue("feedback_id", "123e4567-e89b-12d3-a456-426614174000")
+		_, err := api.updateFeedback(req, principal)
+		if p := usageProblem(t, err); p.Status != http.StatusBadRequest || p.Code != "invalid_feedback" {
+			t.Fatalf("%s empty body gave %d %s, want 400 invalid_feedback", method, p.Status, p.Code)
+		}
+	}
+}
+
+func TestAuthorizeRequestProjectForFeedback(t *testing.T) {
+	projectA := "11111111-1111-1111-1111-111111111111"
+	projectB := "22222222-2222-2222-2222-222222222222"
+	keyID := "33333333-3333-3333-3333-333333333333"
+
+	q := fakeQueryer{
+		queryRow: func(_ context.Context, _ string, _ ...any) pgx.Row {
+			return fakeRow{scan: func(dest ...any) error {
+				*(dest[0].(**string)) = &projectB
+				return nil
+			}}
+		},
+	}
+
+	scoped := authz.Principal{
+		Projects: map[string]string{projectA: authz.RoleViewer},
+	}
+	_, err := authorizeRequestProject(t.Context(), q, scoped, &keyID, "The feedback entry does not exist.")
+	if p := usageProblem(t, err); p.Status != http.StatusNotFound || p.Code != "not_found" || p.Detail != "The feedback entry does not exist." {
+		t.Fatalf("unauthorized project gave %d %s %q, want 404 not_found", p.Status, p.Code, p.Detail)
+	}
+
+	allowed := authz.Principal{
+		Projects: map[string]string{projectB: authz.RoleViewer},
+	}
+	gotProject, err := authorizeRequestProject(t.Context(), q, allowed, &keyID, "The feedback entry does not exist.")
+	if err != nil {
+		t.Fatalf("authorized project error: %v", err)
+	}
+	if gotProject == nil || *gotProject != projectB {
+		t.Fatalf("got project = %v, want %s", gotProject, projectB)
 	}
 }

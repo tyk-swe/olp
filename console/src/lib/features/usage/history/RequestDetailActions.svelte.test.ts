@@ -233,4 +233,78 @@ describe('RequestDetailActions feedback controls', () => {
 
     expect(findButton(target, 'Save to dataset')).toBeUndefined();
   });
+
+  it('submits optional comment and key-value tags in metadata from the weighted feedback form', async () => {
+    const received: Array<{ value: number; weight?: number; source?: string; metadata?: Record<string, unknown> }> = [];
+    serve(
+      routes({
+        'GET /api/v1/routes': () => json({ items: [] }),
+        'POST /api/v1/requests/123e4567-e89b-12d3-a456-426614174000/feedback': async (request: Request) => {
+          const body = (await request.json()) as {
+            value: number;
+            weight?: number;
+            source?: string;
+            metadata?: Record<string, unknown>;
+          };
+          received.push(body);
+          return json(
+            {
+              id: 'fb-2',
+              request_id: sampleDetail.id,
+              value: body.value,
+              weight: body.weight ?? 1,
+              source: body.source ?? 'console',
+              metadata: body.metadata ?? {},
+              created_at: '2026-01-01T12:02:00Z'
+            },
+            201
+          );
+        }
+      }),
+      ['read', 'usage']
+    );
+
+    const { target, value: component } = mountState(
+      ({ target }) => mount(RequestDetailActions, { target, props: { data: sampleDetail }, context: getAllContexts() }),
+      { attach: true }
+    );
+    onTestFinished(() => unmount(component));
+
+    clickButton(target, 'Score');
+    const scoreInput = target.querySelector<HTMLInputElement>('input[name="feedback_value"]');
+    const weightInput = target.querySelector<HTMLInputElement>('input[name="feedback_weight"]');
+    const commentInput = target.querySelector<HTMLTextAreaElement>('textarea[name="feedback_comment"]');
+    expect(scoreInput).not.toBeNull();
+    expect(weightInput).not.toBeNull();
+    expect(commentInput).not.toBeNull();
+
+    scoreInput!.value = '-2';
+    scoreInput!.dispatchEvent(new Event('input', { bubbles: true }));
+    weightInput!.value = '0.75';
+    weightInput!.dispatchEvent(new Event('input', { bubbles: true }));
+    commentInput!.value = 'Cited an outdated refund policy';
+    commentInput!.dispatchEvent(new Event('input', { bubbles: true }));
+
+    clickButton(target, 'Add field');
+    const keyInput = target.querySelector<HTMLInputElement>('input[placeholder="category"]');
+    const valInput = target.querySelector<HTMLInputElement>('input[placeholder="hallucination"]');
+    expect(keyInput).not.toBeNull();
+    expect(valInput).not.toBeNull();
+    keyInput!.value = 'category';
+    keyInput!.dispatchEvent(new Event('input', { bubbles: true }));
+    valInput!.value = 'policy_error';
+    valInput!.dispatchEvent(new Event('input', { bubbles: true }));
+
+    clickButton(target, 'Save score');
+    await eventually(() => {
+      expect(received).toHaveLength(1);
+      expect(target.textContent).toContain('Saved score -2');
+    });
+    expect(received[0]).toEqual({
+      value: -2,
+      weight: 0.75,
+      source: 'console',
+      metadata: { category: 'policy_error', text: 'Cited an outdated refund policy' }
+    });
+  });
 });

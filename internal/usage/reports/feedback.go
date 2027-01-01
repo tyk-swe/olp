@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -49,6 +51,19 @@ type CreateFeedbackInput struct {
 	Metadata json.RawMessage
 }
 
+// UpdateFeedbackInput holds unvalidated feedback mutation parameters.
+type UpdateFeedbackInput struct {
+	Value    *float64
+	Weight   *float64
+	Source   *string
+	Metadata json.RawMessage
+}
+
+// HasAnyField reports whether at least one mutable feedback field was provided.
+func (in UpdateFeedbackInput) HasAnyField() bool {
+	return in.Value != nil || in.Weight != nil || in.Source != nil || len(bytes.TrimSpace(in.Metadata)) > 0
+}
+
 // ValidatedFeedback holds normalized feedback values ready for persistence.
 type ValidatedFeedback struct {
 	Value    float64
@@ -57,48 +72,139 @@ type ValidatedFeedback struct {
 	Metadata json.RawMessage
 }
 
+func validateFeedbackValue(v *float64) (float64, error) {
+	if v == nil || math.IsNaN(*v) || math.IsInf(*v, 0) {
+		return 0, problem.Fail(http.StatusBadRequest, "invalid_feedback", "Provide a numeric value from -10 to 10.")
+	}
+	if *v < FeedbackMinValue || *v > FeedbackMaxValue {
+		return 0, problem.Fail(http.StatusUnprocessableEntity, "invalid_feedback", "Feedback value must be between -10 and 10.")
+	}
+	return *v, nil
+}
+
+func validateFeedbackWeight(w float64) (float64, error) {
+	if math.IsNaN(w) || math.IsInf(w, 0) || w < FeedbackMinWeight || w > FeedbackMaxWeight {
+		return 0, problem.Fail(http.StatusUnprocessableEntity, "invalid_feedback", "Feedback weight must be between 0 and 1.")
+	}
+	return w, nil
+}
+
+func validateFeedbackSource(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || utf8.RuneCountInString(trimmed) > FeedbackMaxSourceLength || strings.ContainsFunc(trimmed, unicode.IsControl) {
+		return "", problem.Fail(http.StatusUnprocessableEntity, "invalid_feedback", "Feedback source must be 1 to 64 printable characters.")
+	}
+	return trimmed, nil
+}
+
+func validateFeedbackMetadata(raw json.RawMessage) (json.RawMessage, error) {
+	trimmedMeta := bytes.TrimSpace(raw)
+	if len(trimmedMeta) == 0 || bytes.Equal(trimmedMeta, []byte("null")) {
+		return json.RawMessage(`{}`), nil
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(trimmedMeta, &obj); err != nil || obj == nil {
+		return nil, problem.Fail(http.StatusUnprocessableEntity, "invalid_feedback", "Feedback metadata must be a JSON object.")
+	}
+	var compacted bytes.Buffer
+	if err := json.Compact(&compacted, trimmedMeta); err != nil {
+		return nil, problem.Fail(http.StatusUnprocessableEntity, "invalid_feedback", "Feedback metadata must be valid JSON.")
+	}
+	if compacted.Len() > FeedbackMaxMetadataBytes {
+		return nil, errFeedbackMetadataTooLarge()
+	}
+	return compacted.Bytes(), nil
+}
+
+func errFeedbackMetadataTooLarge() error {
+	return problem.Fail(http.StatusUnprocessableEntity, "invalid_feedback", "Feedback metadata must be at most 8192 bytes.")
+}
+
+// feedbackWriteError reports the database's metadata limit, which measures the
+// jsonb text form and so is stricter than the compact-JSON check, as invalid input.
+func feedbackWriteError(op string, err error) error {
+	if database.IsCheckViolation(err, "request_feedback_metadata_check") {
+		return errFeedbackMetadataTooLarge()
+	}
+	return fmt.Errorf("%s request feedback: %w", op, err)
+}
+
 // Validate checks bounds on value, weight, source, and metadata.
 func (in CreateFeedbackInput) Validate() (ValidatedFeedback, error) {
-	if in.Value == nil || math.IsNaN(*in.Value) || math.IsInf(*in.Value, 0) {
-		return ValidatedFeedback{}, problem.Fail(http.StatusBadRequest, "invalid_feedback", "Provide a numeric value from -10 to 10.")
-	}
-	if *in.Value < FeedbackMinValue || *in.Value > FeedbackMaxValue {
-		return ValidatedFeedback{}, problem.Fail(http.StatusUnprocessableEntity, "invalid_feedback", "Feedback value must be between -10 and 10.")
+	value, err := validateFeedbackValue(in.Value)
+	if err != nil {
+		return ValidatedFeedback{}, err
 	}
 	weight := FeedbackDefaultWeight
 	if in.Weight != nil {
-		if math.IsNaN(*in.Weight) || math.IsInf(*in.Weight, 0) || *in.Weight < FeedbackMinWeight || *in.Weight > FeedbackMaxWeight {
-			return ValidatedFeedback{}, problem.Fail(http.StatusUnprocessableEntity, "invalid_feedback", "Feedback weight must be between 0 and 1.")
+		weight, err = validateFeedbackWeight(*in.Weight)
+		if err != nil {
+			return ValidatedFeedback{}, err
 		}
-		weight = *in.Weight
 	}
 	source := FeedbackDefaultSource
 	if in.Source != nil {
-		trimmed := strings.TrimSpace(*in.Source)
-		if trimmed != "" {
-			if utf8.RuneCountInString(trimmed) > FeedbackMaxSourceLength || strings.ContainsFunc(trimmed, unicode.IsControl) {
-				return ValidatedFeedback{}, problem.Fail(http.StatusUnprocessableEntity, "invalid_feedback", "Feedback source must be 1 to 64 printable characters.")
+		if strings.TrimSpace(*in.Source) != "" {
+			source, err = validateFeedbackSource(*in.Source)
+			if err != nil {
+				return ValidatedFeedback{}, err
 			}
-			source = trimmed
 		}
 	}
-	metadata := json.RawMessage(`{}`)
-	if trimmedMeta := bytes.TrimSpace(in.Metadata); len(trimmedMeta) > 0 && !bytes.Equal(trimmedMeta, []byte("null")) {
-		var obj map[string]any
-		if err := json.Unmarshal(trimmedMeta, &obj); err != nil || obj == nil {
-			return ValidatedFeedback{}, problem.Fail(http.StatusUnprocessableEntity, "invalid_feedback", "Feedback metadata must be a JSON object.")
-		}
-		var compacted bytes.Buffer
-		if err := json.Compact(&compacted, trimmedMeta); err != nil {
-			return ValidatedFeedback{}, problem.Fail(http.StatusUnprocessableEntity, "invalid_feedback", "Feedback metadata must be valid JSON.")
-		}
-		if compacted.Len() > FeedbackMaxMetadataBytes {
-			return ValidatedFeedback{}, problem.Fail(http.StatusUnprocessableEntity, "invalid_feedback", "Feedback metadata must be at most 8192 bytes.")
-		}
-		metadata = compacted.Bytes()
+	metadata, err := validateFeedbackMetadata(in.Metadata)
+	if err != nil {
+		return ValidatedFeedback{}, err
 	}
 	return ValidatedFeedback{
-		Value:    *in.Value,
+		Value:    value,
+		Weight:   weight,
+		Source:   source,
+		Metadata: metadata,
+	}, nil
+}
+
+// Validate checks bounds on provided fields and preserves omitted fields from existing.
+func (in UpdateFeedbackInput) Validate(existing FeedbackEntry) (ValidatedFeedback, error) {
+	if !in.HasAnyField() {
+		return ValidatedFeedback{}, problem.Fail(http.StatusBadRequest, "invalid_feedback", "Provide at least one feedback field to update.")
+	}
+	value := existing.Value
+	if in.Value != nil {
+		var err error
+		value, err = validateFeedbackValue(in.Value)
+		if err != nil {
+			return ValidatedFeedback{}, err
+		}
+	}
+	weight := existing.Weight
+	if in.Weight != nil {
+		var err error
+		weight, err = validateFeedbackWeight(*in.Weight)
+		if err != nil {
+			return ValidatedFeedback{}, err
+		}
+	}
+	source := existing.Source
+	if in.Source != nil {
+		var err error
+		source, err = validateFeedbackSource(*in.Source)
+		if err != nil {
+			return ValidatedFeedback{}, err
+		}
+	}
+	metadata := existing.Metadata
+	if len(bytes.TrimSpace(metadata)) == 0 {
+		metadata = json.RawMessage(`{}`)
+	}
+	if len(bytes.TrimSpace(in.Metadata)) > 0 {
+		var err error
+		metadata, err = validateFeedbackMetadata(in.Metadata)
+		if err != nil {
+			return ValidatedFeedback{}, err
+		}
+	}
+	return ValidatedFeedback{
+		Value:    value,
 		Weight:   weight,
 		Source:   source,
 		Metadata: metadata,
@@ -162,7 +268,7 @@ func InsertFeedback(ctx context.Context, q database.Queryer, target FeedbackTarg
 		id, target.RequestID, target.StartedAt, target.TraceID, fb.Value, fb.Weight, fb.Source, string(fb.Metadata), createdBy,
 	).Scan(&entry.ID, &entry.RequestID, &entry.TraceID, &entry.Value, &entry.Weight, &entry.Source, &rawMeta, &entry.CreatedBy, &entry.CreatedAt)
 	if err != nil {
-		return FeedbackEntry{}, fmt.Errorf("insert request feedback: %w", err)
+		return FeedbackEntry{}, feedbackWriteError("insert", err)
 	}
 	if len(rawMeta) == 0 {
 		entry.Metadata = json.RawMessage(`{}`)
@@ -205,4 +311,86 @@ func ReadRequestFeedback(ctx context.Context, q database.Queryer, requestID stri
 		return nil, fmt.Errorf("read request feedback: %w", err)
 	}
 	return entries, nil
+}
+
+// FeedbackRecord pairs a persisted feedback entry with its parent request's API key ID
+// so callers can authorize project-scoped mutations.
+type FeedbackRecord struct {
+	Entry    FeedbackEntry
+	APIKeyID *string
+}
+
+// LookupFeedbackByID loads one feedback entry and its owning request's api_key_id,
+// locking the feedback row for update when called inside a transaction.
+func LookupFeedbackByID(ctx context.Context, q database.Queryer, feedbackID string) (FeedbackRecord, error) {
+	var rec FeedbackRecord
+	var rawMeta []byte
+	err := q.QueryRow(ctx,
+		`SELECT rf.id::text, rf.request_id::text, encode(rf.trace_id, 'hex'), rf.value, rf.weight, rf.source, rf.metadata, rf.created_by::text, rf.created_at, r.api_key_id::text
+		   FROM olp.request_feedback rf
+		   JOIN olp.requests r ON r.id = rf.request_id AND r.started_at = rf.request_started_at
+		  WHERE rf.id = $1
+		  FOR UPDATE OF rf`,
+		feedbackID,
+	).Scan(
+		&rec.Entry.ID,
+		&rec.Entry.RequestID,
+		&rec.Entry.TraceID,
+		&rec.Entry.Value,
+		&rec.Entry.Weight,
+		&rec.Entry.Source,
+		&rawMeta,
+		&rec.Entry.CreatedBy,
+		&rec.Entry.CreatedAt,
+		&rec.APIKeyID,
+	)
+	if err != nil {
+		return FeedbackRecord{}, err
+	}
+	if len(rawMeta) == 0 {
+		rec.Entry.Metadata = json.RawMessage(`{}`)
+	} else {
+		rec.Entry.Metadata = json.RawMessage(rawMeta)
+	}
+	rec.Entry.CreatedAt = rec.Entry.CreatedAt.UTC()
+	return rec, nil
+}
+
+// UpdateFeedback updates value, weight, source, and metadata on an existing feedback row in place.
+func UpdateFeedback(ctx context.Context, q database.Queryer, feedbackID string, fb ValidatedFeedback) (FeedbackEntry, error) {
+	var entry FeedbackEntry
+	var rawMeta []byte
+	err := q.QueryRow(ctx,
+		`UPDATE olp.request_feedback
+		    SET value = $2, weight = $3, source = $4, metadata = $5::jsonb
+		  WHERE id = $1
+		  RETURNING id::text, request_id::text, encode(trace_id, 'hex'), value, weight, source, metadata, created_by::text, created_at`,
+		feedbackID, fb.Value, fb.Weight, fb.Source, string(fb.Metadata),
+	).Scan(&entry.ID, &entry.RequestID, &entry.TraceID, &entry.Value, &entry.Weight, &entry.Source, &rawMeta, &entry.CreatedBy, &entry.CreatedAt)
+	if err != nil {
+		return FeedbackEntry{}, feedbackWriteError("update", err)
+	}
+	if len(rawMeta) == 0 {
+		entry.Metadata = json.RawMessage(`{}`)
+	} else {
+		entry.Metadata = json.RawMessage(rawMeta)
+	}
+	entry.CreatedAt = entry.CreatedAt.UTC()
+	return entry, nil
+}
+
+// DeleteFeedback removes a feedback entry by ID from olp.request_feedback.
+func DeleteFeedback(ctx context.Context, q database.Queryer, feedbackID string) error {
+	var deletedID string
+	err := q.QueryRow(ctx,
+		`DELETE FROM olp.request_feedback WHERE id = $1 RETURNING id::text`,
+		feedbackID,
+	).Scan(&deletedID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return pgx.ErrNoRows
+		}
+		return fmt.Errorf("delete request feedback: %w", err)
+	}
+	return nil
 }
