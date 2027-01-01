@@ -79,7 +79,7 @@ func cohereDefaults() map[string]operations.Field {
 }
 
 func requestedCohereTypes(value oif.Value) ([]string, error) {
-	if value.Kind() == oif.Absent {
+	if operations.Optional(value) {
 		return []string{"float"}, nil
 	}
 	if value.Kind() != oif.Array || len(value.Elements()) == 0 || len(value.Elements()) > len(cohereEmbeddingTypes) {
@@ -173,7 +173,7 @@ func liftCohereRequest(source oif.Request) (Request, error) {
 	if len(types) > 1 {
 		r.format = Format{Layout: "native-typed", DType: "native"}
 	}
-	if dimension := operations.Member(root, "output_dimension"); dimension.Kind() != oif.Absent {
+	if dimension := operations.Member(root, "output_dimension"); !operations.Optional(dimension) {
 		n, ok := operations.Int(dimension)
 		if !ok || n < 1 {
 			return r, operations.Invalid("output_dimension", "Use a supported Embed v4 native output dimension.")
@@ -181,19 +181,21 @@ func liftCohereRequest(source oif.Request) (Request, error) {
 		r.format.LogicalDimensions, r.format.DimensionsKnown = n, true
 	}
 	for _, name := range []string{"max_tokens", "priority", "truncate"} {
-		if value, present := root.Lookup(name); present {
+		if value, present := root.Lookup(name); present && !operations.Optional(value) {
 			if err := cohereDefaults()[name].Validate(value); err != nil {
 				return r, err
 			}
 		}
 	}
 	var selected oif.Value
+	var selectedName string
 	for _, name := range []string{"texts", "images", "inputs"} {
-		if value, present := root.Lookup(name); present {
-			if selected.Kind() != oif.Absent {
+		if value, present := root.Lookup(name); present && !operations.Optional(value) {
+			if selectedName != "" {
 				return r, operations.Invalid(name, "Choose exactly one native Cohere input collection.")
 			}
 			selected = value
+			selectedName = name
 		}
 	}
 	if selected.Kind() != oif.Array || len(selected.Elements()) == 0 {
@@ -202,13 +204,13 @@ func liftCohereRequest(source oif.Request) (Request, error) {
 	r.inputs = len(selected.Elements())
 	var imageBytes int64
 	for _, item := range selected.Elements() {
-		switch {
-		case operations.Member(root, "texts").Kind() != oif.Absent:
+		switch selectedName {
+		case "texts":
 			if item.Kind() != oif.String {
 				return r, operations.Invalid("texts", "Native text inputs must be strings.")
 			}
 			r.estimate += estimate.HeuristicBytesTokens(len(operations.String(item)))
-		case operations.Member(root, "images").Kind() != oif.Absent:
+		case "images":
 			n, err := cohereImage(item)
 			if err != nil {
 				return r, err
@@ -333,7 +335,7 @@ func cohereInputText(request oif.Request) ([]operations.Text, error) {
 			return nil, operations.Error("policy_conflict", "/native_extension", "input_policy_coverage", "The text policy cannot inspect an unknown native Cohere embedding control.")
 		}
 	}
-	if operations.Member(root, "images").Kind() != oif.Absent {
+	if !operations.Optional(operations.Member(root, "images")) {
 		return nil, operations.Error("policy_conflict", "/images", "media_policy_coverage", "The text policy cannot inspect native image bytes.")
 	}
 	out := []operations.Text{}

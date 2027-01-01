@@ -97,7 +97,7 @@ func liftRequest(source oif.Request, id string) (Request, error) {
 			}
 		}
 		for _, name := range []string{"max_tokens_per_doc", "priority"} {
-			if value, present := root.Lookup(name); present {
+			if value, present := root.Lookup(name); present && !operations.Optional(value) {
 				n, ok := operations.Int(value)
 				if !ok || n < 0 || name == "max_tokens_per_doc" && n == 0 || name == "priority" && n > 999 {
 					return r, operations.Invalid(name, "Use a supported native Cohere rerank v2 integer control.")
@@ -154,7 +154,7 @@ func liftRequest(source oif.Request, id string) (Request, error) {
 		}
 		r.top = value
 	}
-	if value, present := root.Lookup(returnName); present {
+	if value, present := root.Lookup(returnName); present && !operations.Optional(value) {
 		if value.Kind() != oif.Boolean {
 			return r, operations.Invalid(returnName, "Use a native boolean control.")
 		}

@@ -277,3 +277,184 @@ func TestEmbeddingEncodingFormatValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestNativeEmbeddingOptionalNullFields(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name       string
+		id         string
+		raw        string
+		wantErr    bool
+		wantField  string
+		wantFormat *Format
+	}{
+		{
+			name: "cohere all optional fields null with texts",
+			id:   "cohere-embed-v2",
+			raw:  `{"model":"embed-v4","input_type":"search_query","texts":["hello"],"embedding_types":null,"output_dimension":null,"max_tokens":null,"priority":null,"truncate":null,"images":null,"inputs":null}`,
+			wantFormat: &Format{
+				Layout:           "dense",
+				DType:            "float",
+				Encoding:         "array",
+				BitsPerDimension: 32,
+			},
+		},
+		{
+			name: "cohere texts null with valid images",
+			id:   "cohere-embed-v2",
+			raw:  `{"model":"embed-v4","input_type":"image","texts":null,"images":["data:image/png;base64,YQ=="],"inputs":null}`,
+		},
+		{
+			name:      "cohere texts null with invalid image URI still validates images",
+			id:        "cohere-embed-v2",
+			raw:       `{"model":"embed-v4","input_type":"image","texts":null,"images":["not-a-data-uri"]}`,
+			wantErr:   true,
+			wantField: "images",
+		},
+		{
+			name: "cohere texts and images null with valid inputs",
+			id:   "cohere-embed-v2",
+			raw:  `{"model":"embed-v4","input_type":"search_query","texts":null,"images":null,"inputs":[{"content":[{"type":"text","text":"hello"}]}]}`,
+		},
+		{
+			name:      "cohere all input collections null rejected",
+			id:        "cohere-embed-v2",
+			raw:       `{"model":"embed-v4","input_type":"search_query","texts":null,"images":null,"inputs":null}`,
+			wantErr:   true,
+			wantField: "texts",
+		},
+		{
+			name:      "cohere multiple non-null input collections rejected",
+			id:        "cohere-embed-v2",
+			raw:       `{"model":"embed-v4","input_type":"search_query","texts":["hello"],"images":["data:image/png;base64,YQ=="]}`,
+			wantErr:   true,
+			wantField: "images",
+		},
+		{
+			name:      "cohere foreign alias null still rejected",
+			id:        "cohere-embed-v2",
+			raw:       `{"model":"embed-v4","input_type":"search_query","texts":["hello"],"dimensions":null}`,
+			wantErr:   true,
+			wantField: "dimensions",
+		},
+		{
+			name:      "cohere invalid non-null embedding_types rejected",
+			id:        "cohere-embed-v2",
+			raw:       `{"model":"embed-v4","input_type":"search_query","texts":["hello"],"embedding_types":123}`,
+			wantErr:   true,
+			wantField: "embedding_types",
+		},
+		{
+			name:      "cohere invalid non-null output_dimension rejected",
+			id:        "cohere-embed-v2",
+			raw:       `{"model":"embed-v4","input_type":"search_query","texts":["hello"],"output_dimension":0}`,
+			wantErr:   true,
+			wantField: "output_dimension",
+		},
+		{
+			name:      "cohere invalid non-null max_tokens rejected",
+			id:        "cohere-embed-v2",
+			raw:       `{"model":"embed-v4","input_type":"search_query","texts":["hello"],"max_tokens":0}`,
+			wantErr:   true,
+			wantField: "max_tokens",
+		},
+		{
+			name:      "cohere invalid non-null priority rejected",
+			id:        "cohere-embed-v2",
+			raw:       `{"model":"embed-v4","input_type":"search_query","texts":["hello"],"priority":1000}`,
+			wantErr:   true,
+			wantField: "priority",
+		},
+		{
+			name:      "cohere invalid non-null truncate rejected",
+			id:        "cohere-embed-v2",
+			raw:       `{"model":"embed-v4","input_type":"search_query","texts":["hello"],"truncate":"INVALID"}`,
+			wantErr:   true,
+			wantField: "truncate",
+		},
+		{
+			name: "voyage null output_dtype and truncation preserve float32 default",
+			id:   "voyage-embeddings",
+			raw:  `{"model":"voyage-3","input":"hello","output_dtype":null,"truncation":null}`,
+			wantFormat: &Format{
+				Layout:           "dense",
+				DType:            "float32",
+				Encoding:         "array",
+				BitsPerDimension: 32,
+			},
+		},
+		{
+			name:      "voyage invalid non-null output_dtype rejected",
+			id:        "voyage-embeddings",
+			raw:       `{"model":"voyage-3","input":"hello","output_dtype":"float16"}`,
+			wantErr:   true,
+			wantField: "output_dtype",
+		},
+		{
+			name:      "voyage invalid non-null truncation rejected",
+			id:        "voyage-embeddings",
+			raw:       `{"model":"voyage-3","input":"hello","truncation":"true"}`,
+			wantErr:   true,
+			wantField: "truncation",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := codec(t, tc.id)
+			view, err := d.Request(requestFor(t, d, tc.raw))
+			if tc.wantErr {
+				var failure *oif.Incompatibility
+				if !errors.As(err, &failure) || failure.Code != "unsupported_parameter" || failure.Field != tc.wantField {
+					t.Fatalf("expected unsupported_parameter on %q, got %#v", tc.wantField, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected valid request, got %v", err)
+			}
+			if tc.wantFormat != nil {
+				req, ok := view.(Request)
+				if !ok {
+					t.Fatalf("expected embeddings.Request view, got %T", view)
+				}
+				if req.Format() != *tc.wantFormat {
+					t.Fatalf("got format %+v, want %+v", req.Format(), *tc.wantFormat)
+				}
+			}
+		})
+	}
+}
+
+func TestCohereInputTextAllowsNullImages(t *testing.T) {
+	t.Parallel()
+	d := codec(t, "cohere-embed-v2")
+	req := requestFor(t, d, `{"model":"embed-v4","input_type":"search_query","texts":["hello","world"],"images":null,"inputs":null}`)
+	if _, err := d.Request(req); err != nil {
+		t.Fatalf("expected valid request, got %v", err)
+	}
+	texts, err := d.InputText(req)
+	if err != nil {
+		t.Fatalf("expected cohereInputText to succeed with images:null, got %v", err)
+	}
+	want := []operations.Text{
+		{Pointer: "/texts/0", Value: "hello"},
+		{Pointer: "/texts/1", Value: "world"},
+	}
+	if !slices.Equal(texts, want) {
+		t.Fatalf("got texts %+v, want %+v", texts, want)
+	}
+}
+
+func TestValidateEmbeddingMappingOutputDTypeNull(t *testing.T) {
+	t.Parallel()
+	d := codec(t, "voyage-embeddings")
+	src := codec(t, "openai-embeddings")
+	sourceReq := requestFor(t, src, `{"model":"m","input":"x"}`)
+
+	if err := validateEmbeddingMapping(sourceReq, requestFor(t, d, `{"model":"m","input":"x","output_dtype":null,"input_type":null}`)); err != nil {
+		t.Fatalf("expected null output_dtype to be accepted, got %v", err)
+	}
+	checkFailure(t, validateEmbeddingMapping(sourceReq, requestFor(t, d, `{"model":"m","input":"x","output_dtype":"int8"}`)), "target_capability")
+}

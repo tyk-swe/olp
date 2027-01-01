@@ -64,7 +64,7 @@ func validateEmbeddingMapping(_ oif.Request, effective oif.Request) error {
 	root := effective.Document().Root()
 	dtype := operations.Member(root, "output_dtype")
 	task := operations.Member(root, "input_type")
-	if dtype.Kind() != oif.Absent && dtype.Raw() != `"float"` || task.Kind() != oif.Absent && task.Kind() != oif.Null {
+	if !operations.Optional(dtype) && dtype.Raw() != `"float"` || !operations.Optional(task) {
 		return operations.Error("target_capability", "/defaults", "embedding_contract", "The target defaults change vector dtype or input task outside this qualified mapping.")
 	}
 	return nil

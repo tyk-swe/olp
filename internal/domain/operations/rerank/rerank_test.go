@@ -1,6 +1,7 @@
 package rerank
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -131,5 +132,134 @@ func TestLiftResultEnforcesCandidateIdentityEchoAndUsage(t *testing.T) {
 		"rerank",
 	); err != nil || lifted.usage != nil {
 		t.Fatalf("liftResult partial usage / filtered candidates: %+v %v", lifted, err)
+	}
+}
+
+func TestLiftRequestOptionalNullControls(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name                string
+		dialect             string
+		raw                 string
+		wantErr             bool
+		wantField           string
+		wantReturnDocuments bool
+	}{
+		{
+			name:    "cohere-rerank-v2 null max_tokens_per_doc priority and top_n",
+			dialect: "cohere-rerank-v2",
+			raw:     `{"model":"rerank-v3.5","query":"cats","documents":["a","b"],"top_n":null,"max_tokens_per_doc":null,"priority":null}`,
+		},
+		{
+			name:    "rerank null return_documents leaves returnDocuments false",
+			dialect: "rerank",
+			raw:     `{"model":"rank-1","query":"cats","documents":["a"],"top_n":null,"return_documents":null}`,
+		},
+		{
+			name:    "voyage-rerank null return_documents top_k and truncation",
+			dialect: "voyage-rerank",
+			raw:     `{"model":"rerank-2","query":"cats","documents":["a"],"top_k":null,"return_documents":null,"truncation":null}`,
+		},
+		{
+			name:    "tei-rerank null return_text raw_scores and truncate",
+			dialect: "tei-rerank",
+			raw:     `{"query":"cats","texts":["a"],"return_text":null,"raw_scores":null,"truncate":null}`,
+		},
+		{
+			name:                "rerank true return_documents sets returnDocuments true",
+			dialect:             "rerank",
+			raw:                 `{"model":"rank-1","query":"cats","documents":["a"],"return_documents":true}`,
+			wantReturnDocuments: true,
+		},
+		{
+			name:      "cohere-rerank-v2 foreign alias return_documents null rejected",
+			dialect:   "cohere-rerank-v2",
+			raw:       `{"model":"rerank-v3.5","query":"cats","documents":["a"],"return_documents":null}`,
+			wantErr:   true,
+			wantField: "return_documents",
+		},
+		{
+			name:      "voyage-rerank foreign alias top_n null rejected",
+			dialect:   "voyage-rerank",
+			raw:       `{"model":"rerank-2","query":"cats","documents":["a"],"top_n":null}`,
+			wantErr:   true,
+			wantField: "top_n",
+		},
+		{
+			name:      "rerank foreign alias top_k null rejected",
+			dialect:   "rerank",
+			raw:       `{"model":"rank-1","query":"cats","documents":["a"],"top_k":null}`,
+			wantErr:   true,
+			wantField: "top_k",
+		},
+		{
+			name:      "tei-rerank foreign alias return_documents null rejected",
+			dialect:   "tei-rerank",
+			raw:       `{"query":"cats","texts":["a"],"return_documents":null}`,
+			wantErr:   true,
+			wantField: "return_documents",
+		},
+		{
+			name:      "cohere-rerank-v2 invalid non-null max_tokens_per_doc zero rejected",
+			dialect:   "cohere-rerank-v2",
+			raw:       `{"model":"rerank-v3.5","query":"cats","documents":["a"],"max_tokens_per_doc":0}`,
+			wantErr:   true,
+			wantField: "max_tokens_per_doc",
+		},
+		{
+			name:      "cohere-rerank-v2 invalid non-null max_tokens_per_doc string rejected",
+			dialect:   "cohere-rerank-v2",
+			raw:       `{"model":"rerank-v3.5","query":"cats","documents":["a"],"max_tokens_per_doc":"10"}`,
+			wantErr:   true,
+			wantField: "max_tokens_per_doc",
+		},
+		{
+			name:      "cohere-rerank-v2 invalid non-null priority out of range rejected",
+			dialect:   "cohere-rerank-v2",
+			raw:       `{"model":"rerank-v3.5","query":"cats","documents":["a"],"priority":1000}`,
+			wantErr:   true,
+			wantField: "priority",
+		},
+		{
+			name:      "rerank invalid non-null return_documents string rejected",
+			dialect:   "rerank",
+			raw:       `{"model":"rank-1","query":"cats","documents":["a"],"return_documents":"true"}`,
+			wantErr:   true,
+			wantField: "return_documents",
+		},
+		{
+			name:      "voyage-rerank invalid non-null return_documents number rejected",
+			dialect:   "voyage-rerank",
+			raw:       `{"model":"rerank-2","query":"cats","documents":["a"],"return_documents":1}`,
+			wantErr:   true,
+			wantField: "return_documents",
+		},
+		{
+			name:      "tei-rerank invalid non-null return_text string rejected",
+			dialect:   "tei-rerank",
+			raw:       `{"query":"cats","texts":["a"],"return_text":"false"}`,
+			wantErr:   true,
+			wantField: "return_text",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			lifted, err := liftRequest(rerankRequest(t, tc.dialect, tc.raw), tc.dialect)
+			if tc.wantErr {
+				var failure *oif.Incompatibility
+				if !errors.As(err, &failure) || failure.Code != "unsupported_parameter" || failure.Field != tc.wantField {
+					t.Fatalf("expected unsupported_parameter on %q, got %#v", tc.wantField, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected valid request, got %v", err)
+			}
+			if lifted.returnDocuments != tc.wantReturnDocuments {
+				t.Fatalf("got returnDocuments=%v, want %v", lifted.returnDocuments, tc.wantReturnDocuments)
+			}
+		})
 	}
 }

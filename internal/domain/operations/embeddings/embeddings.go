@@ -211,7 +211,7 @@ func liftOpenAIOrVoyageRequest(r *Request, root, input oif.Value, id string) ([]
 		return nil, operations.Invalid("input", "Voyage accepts at most 1000 input texts.")
 	}
 	if id == "voyage-embeddings" {
-		if dtype, present := root.Lookup("output_dtype"); present {
+		if dtype, present := root.Lookup("output_dtype"); present && !operations.Optional(dtype) {
 			switch operations.String(dtype) {
 			case "float":
 			case "int8", "uint8":
@@ -232,7 +232,7 @@ func liftOpenAIOrVoyageRequest(r *Request, root, input oif.Value, id string) ([]
 		if v, present := root.Lookup("input_type"); present && !operations.Optional(v) && !slices.Contains(voyageInputTypes(), operations.String(v)) {
 			return nil, operations.Invalid("input_type", "Use query, document or native null.")
 		}
-		if v, present := root.Lookup("truncation"); present && v.Kind() != oif.Boolean {
+		if v, present := root.Lookup("truncation"); present && !operations.Optional(v) && v.Kind() != oif.Boolean {
 			return nil, operations.Invalid("truncation", "Use a native boolean truncation setting.")
 		}
 	}
