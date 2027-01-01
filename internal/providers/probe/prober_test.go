@@ -2,7 +2,9 @@ package probe
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
@@ -10,6 +12,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/aws/smithy-go/eventstream"
@@ -550,4 +553,312 @@ func TestSageMakerAndVendorStatusErrorClassification(t *testing.T) {
 			}
 		})
 	}
+}
+
+type stubNetworkSecrets struct {
+	mu     sync.Mutex
+	calls  int
+	secret []byte
+	err    error
+}
+
+func (s *stubNetworkSecrets) NetworkSecret(_ context.Context, _, _ string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls++
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.secret, nil
+}
+
+func grantPluginTarget(t *testing.T, profileID, endpoint string, netOpts *egress.ConnectionOptions) Target {
+	t.Helper()
+	stored, err := json.Marshal(connection.Configuration{
+		Identity: config.Identity[*string]{
+			Kind:            connectors.KindPlugin,
+			AuthMode:        connectors.AuthGrant,
+			ProfileID:       profileID,
+			ProfileRevision: "rev-1",
+			Endpoint:        new(endpoint),
+		},
+		Options: connection.Options{Network: netOpts},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := connection.Load(stored, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Target{ProviderID: "provider-grant-1", Connection: prepared}
+}
+
+func testServerTrustRootsPEM(t *testing.T, srv *httptest.Server) string {
+	t.Helper()
+	cert := srv.Certificate()
+	if cert == nil {
+		t.Fatal("test server has no certificate")
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}))
+}
+
+func TestProberClientEmptyCredentialGuardrail(t *testing.T) {
+	t.Parallel()
+
+	p := prober(loopback)
+
+	t.Run("rejects nil and empty credential on AuthGrant provider", func(t *testing.T) {
+		t.Parallel()
+		for _, cred := range [][]byte{nil, {}} {
+			target := grantPluginTarget(t, "codex-subscription", "https://example.test/v1", nil)
+			target.Credential = cred
+			if _, err := p.Client(t.Context(), target); err == nil {
+				t.Fatalf("Client(cred=%v) error = nil, want error", cred)
+			}
+		}
+	})
+
+	t.Run("rejects nil and empty credential on credential-bearing provider", func(t *testing.T) {
+		t.Parallel()
+		for _, cred := range [][]byte{nil, {}} {
+			target := upstreamConnection(t, connectors.KindOpenAI, "https://example.test/v1")
+			target.Credential = cred
+			if _, err := p.Client(t.Context(), target); err == nil {
+				t.Fatalf("Client(cred=%v) error = nil, want error", cred)
+			}
+		}
+	})
+
+	t.Run("allows nil credential on AuthNone provider", func(t *testing.T) {
+		t.Parallel()
+		stored, err := json.Marshal(connection.Configuration{
+			Identity: config.Identity[*string]{
+				Kind:            connectors.KindOpenAICompatible,
+				AuthMode:        connectors.AuthNone,
+				ProfileID:       "compatible-chat",
+				ProfileRevision: connectors.ProfileRevision,
+				Endpoint:        new("http://127.0.0.1:8080/v1"),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		prepared, err := connection.Load(stored, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client, err := p.Client(t.Context(), Target{ProviderID: "provider-none", Connection: prepared})
+		if err != nil {
+			t.Fatalf("Client(AuthNone, nil) error = %v", err)
+		}
+		if client == nil {
+			t.Fatal("Client(AuthNone, nil) returned nil client")
+		}
+	})
+
+	t.Run("allows nil credential on ambient-identity provider", func(t *testing.T) {
+		t.Parallel()
+		stored, err := json.Marshal(connection.Configuration{
+			Identity: config.Identity[*string]{
+				Kind:            connectors.KindBedrock,
+				AuthMode:        connectors.AuthDefaultChain,
+				ProfileID:       "bedrock-converse",
+				ProfileRevision: connectors.ProfileRevision,
+				CloudRegion:     new("us-east-1"),
+				Endpoint:        new("https://bedrock-runtime.us-east-1.amazonaws.com"),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		prepared, err := connection.Load(stored, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client, err := p.Client(t.Context(), Target{ProviderID: "provider-bedrock", Connection: prepared})
+		if err != nil {
+			t.Fatalf("Client(AuthDefaultChain, nil) error = %v", err)
+		}
+		if client == nil {
+			t.Fatal("Client(AuthDefaultChain, nil) returned nil client")
+		}
+	})
+}
+
+func TestProberEphemeralClientIsolationAndFingerprint(t *testing.T) {
+	t.Parallel()
+
+	type observedReq struct {
+		remoteAddr string
+		proto      string
+		didResume  bool
+	}
+
+	for _, tc := range []struct {
+		name      string
+		profileID string
+		wantProto string
+	}{
+		{name: "codex chrome fingerprint", profileID: "codex-subscription", wantProto: "HTTP/2.0"},
+		{name: "claude node tls fingerprint", profileID: "claude-subscription", wantProto: "HTTP/1.1"},
+		{name: "antigravity default connection client", profileID: "antigravity-subscription", wantProto: "HTTP/2.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var mu sync.Mutex
+			var seen []observedReq
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				seen = append(seen, observedReq{
+					remoteAddr: r.RemoteAddr,
+					proto:      r.Proto,
+					didResume:  r.TLS != nil && r.TLS.DidResume,
+				})
+				mu.Unlock()
+				_, _ = io.WriteString(w, "ok")
+			}))
+			srv.EnableHTTP2 = true
+			srv.StartTLS()
+			t.Cleanup(srv.Close)
+
+			netOpts := &egress.ConnectionOptions{TrustRootsPEM: testServerTrustRootsPEM(t, srv)}
+			target := grantPluginTarget(t, tc.profileID, srv.URL, netOpts)
+			p := prober(loopback)
+
+			// Seed a pooled client for a credential-bearing probe to ensure ephemeral calls cause zero cache churn.
+			pooledTarget := target
+			pooledTarget.Credential = []byte("existing-slot-credential")
+			pooledBefore, err := p.Client(t.Context(), pooledTarget)
+			if err != nil {
+				t.Fatalf("pooled Client() error = %v", err)
+			}
+
+			c1, err := p.EphemeralClient(t.Context(), target, "enrollment-1")
+			if err != nil {
+				t.Fatalf("EphemeralClient(1) error = %v", err)
+			}
+			defer c1.CloseIdleConnections()
+
+			c2, err := p.EphemeralClient(t.Context(), target, "enrollment-2")
+			if err != nil {
+				t.Fatalf("EphemeralClient(2) error = %v", err)
+			}
+			defer c2.CloseIdleConnections()
+
+			if c1 == c2 {
+				t.Fatal("EphemeralClient returned identical *http.Client instances for distinct operations")
+			}
+			if c1.Transport == c2.Transport {
+				t.Fatal("EphemeralClient returned identical RoundTripper instances for distinct operations")
+			}
+
+			// Verify pooled client is untouched after ephemeral calls.
+			pooledAfter, err := p.Client(t.Context(), pooledTarget)
+			if err != nil {
+				t.Fatalf("pooled Client() after ephemeral error = %v", err)
+			}
+			if pooledBefore != pooledAfter {
+				t.Fatal("pooled client changed after EphemeralClient calls")
+			}
+
+			for i, client := range []*http.Client{c1, c2} {
+				resp, err := client.Get(srv.URL + "/oauth/token")
+				if err != nil {
+					t.Fatalf("client %d GET failed: %v", i+1, err)
+				}
+				_, _ = io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+			}
+
+			mu.Lock()
+			got := slices.Clone(seen)
+			mu.Unlock()
+			if len(got) != 2 {
+				t.Fatalf("observed %d requests, want 2", len(got))
+			}
+			if got[0].proto != tc.wantProto || got[1].proto != tc.wantProto {
+				t.Fatalf("negotiated protocols = (%q, %q), want %q", got[0].proto, got[1].proto, tc.wantProto)
+			}
+			if got[0].remoteAddr == got[1].remoteAddr {
+				t.Fatalf("distinct ephemeral clients reused TCP socket %q", got[0].remoteAddr)
+			}
+			if got[1].didResume {
+				t.Fatal("second ephemeral client resumed a TLS session from the first client")
+			}
+		})
+	}
+}
+
+func TestProberEphemeralClientValidationAndSecrets(t *testing.T) {
+	t.Parallel()
+
+	t.Run("requires non-empty scope key", func(t *testing.T) {
+		t.Parallel()
+		p := prober(loopback)
+		for _, profileID := range []string{"codex-subscription", "antigravity-subscription"} {
+			target := grantPluginTarget(t, profileID, "https://example.test/v1", nil)
+			for _, badScope := range []string{"", "   ", " padded "} {
+				if _, err := p.EphemeralClient(t.Context(), target, badScope); err == nil {
+					t.Fatalf("EphemeralClient(%q, %q) error = nil, want error", profileID, badScope)
+				}
+			}
+		}
+	})
+
+	t.Run("resolves stored network secrets and rejects missing ProviderID", func(t *testing.T) {
+		t.Parallel()
+		store := &stubNetworkSecrets{secret: []byte(`{"proxy_username":"proxy-user","proxy_password":"proxy-password"}`)}
+		p := New(&loopback, func(string) string { return "" }, nil, store)
+		netOpts := &egress.ConnectionOptions{
+			ProxyURL:     "http://127.0.0.1:3128",
+			CredentialID: "11111111-1111-1111-1111-111111111111",
+		}
+		target := grantPluginTarget(t, "codex-subscription", "https://example.test/v1", netOpts)
+
+		client, err := p.EphemeralClient(t.Context(), target, "enrollment-secret-test")
+		if err != nil {
+			t.Fatalf("EphemeralClient() error = %v", err)
+		}
+		client.CloseIdleConnections()
+		if store.calls != 1 {
+			t.Fatalf("NetworkSecret calls = %d, want 1", store.calls)
+		}
+
+		target.ProviderID = ""
+		if _, err := p.EphemeralClient(t.Context(), target, "enrollment-secret-test"); err == nil {
+			t.Fatal("EphemeralClient() with empty ProviderID error = nil, want error")
+		}
+	})
+
+	t.Run("concurrent ephemeral calls return distinct clients", func(t *testing.T) {
+		t.Parallel()
+		p := prober(loopback)
+		target := grantPluginTarget(t, "codex-subscription", "https://example.test/v1", nil)
+
+		const n = 8
+		clients := make([]*http.Client, n)
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				clients[idx], errs[idx] = p.EphemeralClient(t.Context(), target, "concurrent-"+string(rune('a'+idx)))
+			}(i)
+		}
+		wg.Wait()
+		for i := range n {
+			if errs[i] != nil {
+				t.Fatalf("EphemeralClient(%d) error = %v", i, errs[i])
+			}
+			defer clients[i].CloseIdleConnections()
+			for j := i + 1; j < n; j++ {
+				if clients[i] == clients[j] || clients[i].Transport == clients[j].Transport {
+					t.Fatalf("concurrent ephemeral clients %d and %d shared client/transport", i, j)
+				}
+			}
+		}
+	})
 }

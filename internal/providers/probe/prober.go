@@ -76,18 +76,30 @@ func Budget(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithDeadline(ctx, deadline.Add(-max(reserve, 0)))
 }
 
+func (p *Prober) networkSecret(ctx context.Context, t Target, document connection.Configuration) ([]byte, error) {
+	if document.Options.Network == nil || document.Options.Network.CredentialID == "" {
+		return nil, nil
+	}
+	if t.ProviderID == "" {
+		return nil, errors.New("provider identity is required for stored network credentials")
+	}
+	if p.secrets == nil {
+		return nil, errors.New("network credential store is unavailable")
+	}
+	return p.secrets.NetworkSecret(ctx, t.ProviderID, document.Options.Network.CredentialID)
+}
+
 func (p *Prober) Client(ctx context.Context, t Target) (*http.Client, error) {
+	if p.egress == nil {
+		return nil, errors.New("egress policy is unavailable")
+	}
 	document := t.Connection.Document()
-	var secret []byte
-	if document.Options.Network != nil && document.Options.Network.CredentialID != "" {
-		if t.ProviderID == "" {
-			return nil, errors.New("provider identity is required for stored network credentials")
-		}
-		read, err := p.secrets.NetworkSecret(ctx, t.ProviderID, document.Options.Network.CredentialID)
-		if err != nil {
-			return nil, err
-		}
-		secret = read
+	if len(t.Credential) == 0 && document.CredentialRequired() {
+		return nil, errors.New("credential is required for pooled probe client")
+	}
+	secret, err := p.networkSecret(ctx, t, document)
+	if err != nil {
+		return nil, err
 	}
 	identity := cmp.Or(t.ProviderID, "stateless")
 	digest := sha256.Sum256(t.Credential)
@@ -104,6 +116,36 @@ func (p *Prober) Client(ctx context.Context, t Target) (*http.Client, error) {
 		}
 	}
 	return p.connections.ClientScoped(scope, *p.egress, document.Options.Network, secret, Timeout)
+}
+
+// EphemeralClient builds a dedicated unpooled HTTP client for one-shot
+// operations such as OAuth enrollment, device polling, and credential import.
+// Callers must pass a non-empty operation scope key and call
+// client.CloseIdleConnections() when finished.
+func (p *Prober) EphemeralClient(ctx context.Context, t Target, scopeKey string) (*http.Client, error) {
+	if p.egress == nil {
+		return nil, errors.New("egress policy is unavailable")
+	}
+	if scopeKey == "" || strings.TrimSpace(scopeKey) != scopeKey {
+		return nil, errors.New("ephemeral client scope key is required")
+	}
+	document := t.Connection.Document()
+	secret, err := p.networkSecret(ctx, t, document)
+	if err != nil {
+		return nil, err
+	}
+	if document.Kind == connectors.KindPlugin && document.AuthMode == connectors.AuthGrant {
+		if profile := grants.FingerprintProfile(document.ProfileID); profile != egress.ProfileDefault {
+			return p.egress.FingerprintClient(
+				scopeKey,
+				egress.FingerprintConfig{Profile: profile},
+				egress.WithConnectionOptions(document.Options.Network),
+				egress.WithNetworkSecret(secret),
+				egress.WithResponseHeaderTimeout(Timeout),
+			)
+		}
+	}
+	return p.egress.ConnectionClient(document.Options.Network, secret, Timeout)
 }
 
 type request struct {
