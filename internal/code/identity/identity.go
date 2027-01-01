@@ -23,6 +23,9 @@ const (
 	AntigravityVersion    = "2.40.0"
 	AntigravityChangelist = "1042482837"
 	AntigravityUserAgent  = "antigravity/hub/" + AntigravityVersion + " (aidev_client; os_type=darwin; arch=arm64; cl=" + AntigravityChangelist + ")"
+
+	KimiClientVersion = "2.10.1"
+	KimiUserAgent     = "kimi-code-cli/" + KimiClientVersion
 )
 
 var codexTUIUserAgents = []string{
