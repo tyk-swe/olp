@@ -3159,6 +3159,13 @@
           "name": {
             "type": "string"
           },
+          "organization_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "role": {
             "enum": [
               "manager",

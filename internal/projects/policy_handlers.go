@@ -2,6 +2,7 @@ package projects
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -157,6 +158,25 @@ func (s *Server) putProjectSelfServiceKeysPolicy(r *http.Request, _ authz.Princi
 	return UpdateProjectPolicy(s.access, r, id, "project.self_service_keys_policy.update",
 		func(tx pgx.Tx, cur Policies) (Policies, error) {
 			if normalized != nil {
+				// A disabled policy issues no keys, so organization ceilings
+				// must not block turning self-service off.
+				if normalized.Enabled {
+					var orgGuardrails *authority.KeyGuardrailsPolicy
+					err := tx.QueryRow(
+						r.Context(),
+						`SELECT o.key_guardrails_policy
+					 FROM olp.projects p
+					 JOIN olp.organizations o ON o.id = p.organization_id
+					 WHERE p.id = $1`,
+						id,
+					).Scan(&orgGuardrails)
+					if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+						return Policies{}, err
+					}
+					if err := orgGuardrails.ValidateSelfServicePolicy(normalized); err != nil {
+						return Policies{}, err
+					}
+				}
 				if err := CheckLimitTemplates(r.Context(), tx, &id, normalized.DefaultLimitTemplate); err != nil {
 					return Policies{}, err
 				}

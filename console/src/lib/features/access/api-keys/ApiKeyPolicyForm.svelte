@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import Advanced from '#lib/components/Advanced.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import DateTimeField from '#lib/components/DateTimeField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -24,6 +25,14 @@
 
   import { createQuery } from '@tanstack/svelte-query';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
+  import {
+    getOrganizationKeyGuardrailsPolicy,
+    organizationKeys,
+    type KeyGuardrailsPolicy
+  } from '#lib/domain/organizations/api.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
+  import { hasActiveKeyGuardrails } from '#lib/features/access/organizations/keyGuardrailsDraft.js';
   import ApiKeyOverlaps from './ApiKeyOverlaps.svelte';
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
 
@@ -72,6 +81,7 @@
   } = $props();
 
   const canManage = $derived(permissionToManage && !editing?.workload_issuer_id);
+  const access = useRole();
 
   let form = $state(createApiKeyFormState());
   let dirty = $state(false);
@@ -80,6 +90,7 @@
   let routeLimitRowErrors = $state<Record<string, NamedLimitRowError>>({});
   let modelLimitRowErrors = $state<Record<string, NamedLimitRowError>>({});
   const groups = createQuery(budgetGroupQueries.all);
+  const memberships = createQuery(projectQueries.memberships);
 
   const routeScopeItems = [
     { value: 'all', label: 'All routes in scope' },
@@ -87,6 +98,53 @@
   ] as const;
 
   const formProject = $derived(editing ? (editing.project_id ?? null) : form.projectId || null);
+  const projectOrganizationId = $derived(
+    formProject ? (memberships.data?.find((m) => m.id === formProject)?.organization_id ?? null) : null
+  );
+  const orgGuardrailsQuery = createQuery(() => ({
+    queryKey: organizationKeys.keyGuardrailsPolicy(projectOrganizationId ?? ''),
+    enabled:
+      Boolean(projectOrganizationId) &&
+      access.allows('GET /api/v1/organizations/{organization_id}/key-guardrails-policy'),
+    retry: false,
+    queryFn: ({ signal }) => getOrganizationKeyGuardrailsPolicy(projectOrganizationId ?? '', signal)
+  }));
+  const orgGuardrails = $derived<KeyGuardrailsPolicy | null>(
+    orgGuardrailsQuery.data?.policy && hasActiveKeyGuardrails(orgGuardrailsQuery.data.policy)
+      ? orgGuardrailsQuery.data.policy
+      : null
+  );
+  const orgGuardrailsSummary = $derived.by(() => {
+    const g = orgGuardrails;
+    if (!g) return [] as string[];
+    const items: string[] = [];
+    if (g.daily_cost_limit) items.push(`daily cost ≤ ${g.daily_cost_limit}`);
+    if (g.weekly_cost_limit) items.push(`weekly cost ≤ ${g.weekly_cost_limit}`);
+    if (g.monthly_cost_limit) items.push(`monthly cost ≤ ${g.monthly_cost_limit}`);
+    if (g.total_cost_limit) items.push(`total cost ≤ ${g.total_cost_limit}`);
+    if (g.max_requests_per_minute) items.push(`RPM ≤ ${g.max_requests_per_minute}`);
+    if (g.max_tokens_per_minute) items.push(`TPM ≤ ${g.max_tokens_per_minute}`);
+    if (g.max_concurrency) items.push(`concurrency ≤ ${g.max_concurrency}`);
+    if (g.max_expiry_days) items.push(`expiry ≤ ${g.max_expiry_days}d`);
+    else if (g.require_expiry) items.push('expiry required');
+    if (g.max_rotation_interval_days) items.push(`rotation ≤ ${g.max_rotation_interval_days}d`);
+    if (g.forbid_allow_all_routes) items.push('all-routes disabled');
+    if (g.required_attribution_keys?.length) {
+      items.push(`required attribution: ${g.required_attribution_keys.join(', ')}`);
+    }
+    if (g.name_pattern) items.push(`name matches ${g.name_pattern}`);
+    return items;
+  });
+  const expiryHint = $derived.by(() => {
+    if (!orgGuardrails) return undefined;
+    if (orgGuardrails.max_expiry_days) {
+      return editing
+        ? `Required · at most ${orgGuardrails.max_expiry_days} days from now.`
+        : `At most ${orgGuardrails.max_expiry_days} days (defaults to ${orgGuardrails.max_expiry_days} days if omitted).`;
+    }
+    if (orgGuardrails.require_expiry) return 'Required by organization guardrails.';
+    return undefined;
+  });
   const matchingGroups = $derived((groups.data ?? []).filter((group) => group.project_id === formProject));
   const alerts = useInlineAlerts({
     subjectKind: () => 'api_key',
@@ -185,17 +243,31 @@
 <FormErrorSummary message={submitError || alerts.error} focus />
 
 <p class="sr-only" role="status">{busy ? 'Saving key policy…' : ''}</p>
+{#if orgGuardrails && orgGuardrailsSummary.length}
+  <Callout tone="info" title="Organization key guardrails active">
+    {orgGuardrailsSummary.join(' · ')}. Omitted optional fields use organization defaults on create.
+  </Callout>
+{/if}
 <form class="card key-form" aria-busy={Boolean(busy)} onsubmit={submit} oninput={touch} onchange={touch} novalidate>
   <fieldset class="fields" disabled={Boolean(busy) || !canManage}>
     <section aria-labelledby="identity-heading">
       <h2 id="identity-heading">Basics</h2>
       <div class="form-grid">
-        <InputField label="Key name" bind:value={form.name} disabled={!canManage} error={errors.name} />
+        <InputField
+          label="Key name"
+          bind:value={form.name}
+          disabled={!canManage}
+          error={errors.name}
+          hint={orgGuardrails?.name_pattern ? `Must match pattern: ${orgGuardrails.name_pattern}` : undefined}
+        />
         <DateTimeField
-          label="Expires at (optional)"
+          label={orgGuardrails?.require_expiry || orgGuardrails?.max_expiry_days
+            ? 'Expires at'
+            : 'Expires at (optional)'}
           bind:value={form.expiresAt}
           disabled={!canManage}
           error={errors.expiresAt}
+          hint={expiryHint}
         />
         {#if !editing}<ProjectScopeField
             id="key-project"
@@ -228,9 +300,11 @@
         <FormField
           label="Routes"
           error={errors.allowedRoutes}
-          hint={form.allowAllRoutes
-            ? 'All current and future routes in scope are allowed.'
-            : 'Search and select allowed routes.'}
+          hint={orgGuardrails?.forbid_allow_all_routes
+            ? 'Organization guardrails require explicit route or route group selection.'
+            : form.allowAllRoutes
+              ? 'All current and future routes in scope are allowed.'
+              : 'Search and select allowed routes.'}
         >
           {#snippet control(attributes)}
             <EntityPicker
@@ -284,7 +358,7 @@
           <StatusBadge label="Soft cap" tone="warning" />
         {/if}
       </div>
-      <ApiKeyRateFields bind:form {errors} {canManage} {groups} {matchingGroups} />
+      <ApiKeyRateFields bind:form {errors} {canManage} {groups} {matchingGroups} {orgGuardrails} isCreate={!editing} />
       <Advanced label="Templates, scoped limits & alerts" defer={false}>
         {#snippet badge()}
           {#if scopedAndAlertsCount > 0}
@@ -364,7 +438,7 @@
     {#if errors.advanced}
       <FormErrorSummary message={errors.advanced} />
     {/if}
-    <ApiKeyScopeFields bind:form {errors} {canManage} projectId={formProject ?? ''} {toggle} {touch} />
+    <ApiKeyScopeFields bind:form {errors} {canManage} projectId={formProject ?? ''} {orgGuardrails} {toggle} {touch} />
     {#if routingOverride}
       {@render routingOverride()}
     {/if}

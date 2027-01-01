@@ -12,6 +12,7 @@
   import PolicyFields from '../end-users/PolicyFields.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { PolicyField, ApiKeyFormState, EndUserSource } from './apiKeyPolicy.js';
+  import type { KeyGuardrailsPolicy } from '#lib/domain/organizations/api.js';
   import type { components } from '#lib/management/schema.js';
 
   let {
@@ -19,6 +20,7 @@
     errors,
     canManage,
     projectId = '',
+    orgGuardrails = null,
     toggle,
     touch
   }: {
@@ -26,6 +28,7 @@
     errors: FieldErrors<PolicyField>;
     canManage: boolean;
     projectId?: string;
+    orgGuardrails?: KeyGuardrailsPolicy | null;
     toggle: (list: string[], value: string, checked: boolean) => string[];
     touch: () => void;
   } = $props();
@@ -128,7 +131,9 @@
     error={errors.rotationIntervalDays}
     placeholder="No scheduled reminder"
     disabled={!canManage}
-    hint="1–3650 days."
+    hint={orgGuardrails?.max_rotation_interval_days
+      ? `1–${orgGuardrails.max_rotation_interval_days} days (organization maximum).`
+      : '1–3650 days.'}
   />
   <fieldset class="checks">
     <legend>Response metadata</legend>
@@ -143,6 +148,13 @@
 </Advanced>
 
 <Advanced label="Attribution & Metadata" defer={false}>
+  {#if orgGuardrails?.required_attribution_keys?.length}
+    <p class="section-help">
+      Organization guardrails require attribution keys: <strong>
+        {orgGuardrails.required_attribution_keys.join(', ')}
+      </strong>.
+    </p>
+  {/if}
   <AttributionFields bind:form={form.attributionPolicy} disabled={!canManage} />
   <fieldset class="checks">
     <legend>{FIELDS.allowedAttributionKeys.label}</legend>

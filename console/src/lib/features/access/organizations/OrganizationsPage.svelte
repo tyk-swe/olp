@@ -21,6 +21,7 @@
   import { projectKeys } from '#lib/domain/projects/api.js';
   import { type Organization, organizationKeys, organizationQueries } from '#lib/domain/organizations/api.js';
   import AggregateBudgetPanel from '#lib/features/budgets/AggregateBudgetPanel.svelte';
+  import KeyGuardrailsPanel from './KeyGuardrailsPanel.svelte';
   import * as api from './api';
 
   const write = useAction();
@@ -182,6 +183,7 @@
       </form>{/if}
     {#key selected}
       <AggregateBudgetPanel organizationId={selected} {editable} />
+      <KeyGuardrailsPanel organizationId={selected} {editable} />
       <section class="card stack-card" aria-labelledby="organization-members">
         <h2 id="organization-members">Organization members</h2>
         <MemberList

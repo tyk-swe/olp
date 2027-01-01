@@ -6,6 +6,7 @@
   import Skeleton from '#lib/components/Skeleton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { type listBudgetGroups } from '#lib/domain/budget-groups/api.js';
+  import type { KeyGuardrailsPolicy } from '#lib/domain/organizations/api.js';
   import BudgetBehaviorFields from '#lib/features/budgets/BudgetBehaviorFields.svelte';
 
   import RunLimits from '#lib/features/budgets/RunLimits.svelte';
@@ -18,14 +19,31 @@
     errors,
     canManage,
     groups,
-    matchingGroups
+    matchingGroups,
+    orgGuardrails = null,
+    isCreate = false
   }: {
     form: ApiKeyFormState;
     errors: FieldErrors<PolicyField>;
     canManage: boolean;
     groups: { isPending: boolean; data?: Awaited<ReturnType<typeof listBudgetGroups>> };
     matchingGroups: Awaited<ReturnType<typeof listBudgetGroups>>;
+    orgGuardrails?: KeyGuardrailsPolicy | null;
+    isCreate?: boolean;
   } = $props();
+
+  function costHint(def?: string | null, max?: string | null, base?: string): string | undefined {
+    const parts: string[] = [];
+    if (isCreate && def) parts.push(`Org default: ${def}`);
+    if (max) parts.push(`Org max: ${max}`);
+    if (base) parts.push(base);
+    return parts.length ? parts.join(' · ') : undefined;
+  }
+
+  function rateHint(max?: number | null): string | undefined {
+    if (!max) return undefined;
+    return isCreate ? `Org max: ${max} (applied if omitted)` : `Org max: ${max}`;
+  }
 
   const hasTotalBudget = $derived(Boolean(form.totalCostLimit.trim()));
   const additionalLimitCount = $derived(
@@ -60,12 +78,14 @@
     oninput={(event) => (form.requestsPerMinute = event.currentTarget.value)}
     disabled={!canManage}
     error={errors.requestsPerMinute}
+    hint={rateHint(orgGuardrails?.max_requests_per_minute)}
   />
   <InputField
     label="Monthly cost budget"
     error={errors.monthlyCostLimit}
     inputmode="decimal"
-    placeholder="100.00"
+    placeholder={orgGuardrails?.default_monthly_cost_limit ?? '100.00'}
+    hint={costHint(orgGuardrails?.default_monthly_cost_limit, orgGuardrails?.monthly_cost_limit)}
     bind:value={form.monthlyCostLimit}
     disabled={!canManage}
   />
@@ -95,6 +115,7 @@
       oninput={(event) => (form.tokensPerMinute = event.currentTarget.value)}
       disabled={!canManage}
       error={errors.tokensPerMinute}
+      hint={rateHint(orgGuardrails?.max_tokens_per_minute)}
     />
     <InputField
       label="Concurrent requests"
@@ -105,6 +126,7 @@
       oninput={(event) => (form.maxConcurrency = event.currentTarget.value)}
       disabled={!canManage}
       error={errors.maxConcurrency}
+      hint={rateHint(orgGuardrails?.max_concurrency)}
     />
   </div>
   <div class="form-grid recurring-budgets">
@@ -112,7 +134,8 @@
       label="Daily cost budget"
       error={errors.dailyCostLimit}
       inputmode="decimal"
-      placeholder="10.00"
+      placeholder={orgGuardrails?.default_daily_cost_limit ?? '10.00'}
+      hint={costHint(orgGuardrails?.default_daily_cost_limit, orgGuardrails?.daily_cost_limit)}
       bind:value={form.dailyCostLimit}
       disabled={!canManage}
     />
@@ -120,7 +143,8 @@
       label="Weekly cost budget"
       error={errors.weeklyCostLimit}
       inputmode="decimal"
-      placeholder="100.00"
+      placeholder={orgGuardrails?.default_weekly_cost_limit ?? '100.00'}
+      hint={costHint(orgGuardrails?.default_weekly_cost_limit, orgGuardrails?.weekly_cost_limit)}
       bind:value={form.weeklyCostLimit}
       disabled={!canManage}
     />
@@ -130,8 +154,12 @@
       label="Total / lifetime cost budget"
       error={errors.totalCostLimit}
       inputmode="decimal"
-      placeholder="500.00"
-      hint="Non-resetting lifetime cap unless a budget duration is set."
+      placeholder={orgGuardrails?.default_total_cost_limit ?? '500.00'}
+      hint={costHint(
+        orgGuardrails?.default_total_cost_limit,
+        orgGuardrails?.total_cost_limit,
+        'Non-resetting lifetime cap unless a budget duration is set.'
+      )}
       value={form.totalCostLimit}
       oninput={(event) => {
         form.totalCostLimit = event.currentTarget.value;

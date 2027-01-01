@@ -95,3 +95,16 @@ export async function renameProject(organization_id: string, project_id: string,
     })
   );
 }
+
+export async function putOrganizationKeyGuardrailsPolicy(
+  organization_id: string,
+  etag: string,
+  policy: components['schemas']['KeyGuardrailsPolicy'] | null
+) {
+  return unwrap(
+    await apiClient.PUT('/api/v1/organizations/{organization_id}/key-guardrails-policy', {
+      params: { path: { organization_id }, header: ifMatch(etag) },
+      body: { policy }
+    })
+  );
+}

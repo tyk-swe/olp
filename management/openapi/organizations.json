@@ -1021,10 +1021,280 @@
           }
         }
       }
+    },
+    "/api/v1/organizations/{organization_id}/key-guardrails-policy": {
+      "get": {
+        "operationId": "get_organization_key_guardrails_policy",
+        "tags": [
+          "organizations"
+        ],
+        "summary": "Read organization API key guardrails",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/OrganizationIdPath"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The organization key guardrails policy and concurrency token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationKeyGuardrailsPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_organization_key_guardrails_policy",
+        "tags": [
+          "organizations"
+        ],
+        "summary": "Configure organization API key guardrails",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/OrganizationIdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "manage_organization"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "manage_organization"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "policy"
+                ],
+                "properties": {
+                  "policy": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/KeyGuardrailsPolicy"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The organization key guardrails policy and concurrency token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationKeyGuardrailsPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          },
+          "428": {
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "KeyGuardrailsPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "daily_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "weekly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "monthly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_daily_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_weekly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_monthly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_total_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_requests_per_minute": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "max_tokens_per_minute": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "max_concurrency": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "max_expiry_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 3650
+          },
+          "require_expiry": {
+            "type": "boolean"
+          },
+          "max_rotation_interval_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 3650
+          },
+          "forbid_allow_all_routes": {
+            "type": "boolean"
+          },
+          "required_attribution_keys": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string"
+            }
+          },
+          "name_pattern": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 256
+          }
+        }
+      },
+      "OrganizationKeyGuardrailsPolicy": {
+        "type": "object",
+        "required": [
+          "policy",
+          "etag"
+        ],
+        "properties": {
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeyGuardrailsPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "etag": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "Organization": {
         "type": "object",
         "required": [
