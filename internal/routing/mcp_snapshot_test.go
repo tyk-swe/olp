@@ -524,8 +524,8 @@ func BenchmarkOpenAPIToolset(b *testing.B) {
 func TestSnapshotOpenAPICompiledHandleSharingAndIsolation(t *testing.T) {
 	// Verify nil-safety on compiled handle and zero-value operation.
 	var nilCompiled *CompiledMCPOpenAPIBinding
-	if nilCompiled.SpecURL() != "" || nilCompiled.BaseURL() != "" || nilCompiled.OperationCount() != 0 {
-		t.Fatal("nil CompiledMCPOpenAPIBinding returned non-empty metadata")
+	if nilCompiled.OperationCount() != 0 {
+		t.Fatal("nil CompiledMCPOpenAPIBinding returned non-zero operation count")
 	}
 	if _, ok := nilCompiled.LookupOperation("op"); ok {
 		t.Fatal("nil CompiledMCPOpenAPIBinding resolved an operation")
@@ -534,8 +534,11 @@ func TestSnapshotOpenAPICompiledHandleSharingAndIsolation(t *testing.T) {
 		t.Fatal("nil CompiledMCPOpenAPIBinding yielded an operation")
 	}
 	var zeroOp CompiledMCPOpenAPIOperation
-	if zeroOp.ToolName() != "" || zeroOp.Method() != "" || zeroOp.Path() != "" || zeroOp.InputSchema() != nil || zeroOp.Parameters() != nil || zeroOp.ParameterCount() != 0 {
+	if zeroOp.ToolName() != "" || zeroOp.Method() != "" || zeroOp.Path() != "" || zeroOp.InputSchema() != nil {
 		t.Fatal("zero CompiledMCPOpenAPIOperation returned non-zero values")
+	}
+	for range zeroOp.ParametersSeq() {
+		t.Fatal("zero CompiledMCPOpenAPIOperation yielded a parameter")
 	}
 
 	snap, targetAlias := openAPIBenchmarkSnapshot(4)
@@ -561,8 +564,8 @@ func TestSnapshotOpenAPICompiledHandleSharingAndIsolation(t *testing.T) {
 			t.Fatalf("tool %d did not share compiled OpenAPI handle pointer with tool 0", i)
 		}
 	}
-	if handle.SpecURL() != "https://api.example.test/openapi.json" || handle.BaseURL() != "https://api.example.test" || handle.OperationCount() != 4 {
-		t.Fatalf("unexpected compiled handle metadata: spec=%q base=%q count=%d", handle.SpecURL(), handle.BaseURL(), handle.OperationCount())
+	if handle.OperationCount() != 4 {
+		t.Fatalf("unexpected compiled handle operation count: %d, want 4", handle.OperationCount())
 	}
 
 	// Mutating returned MCPToolsetTool fields and accessor copies must not corrupt the snapshot.
@@ -583,9 +586,6 @@ func TestSnapshotOpenAPICompiledHandleSharingAndIsolation(t *testing.T) {
 	}
 	schemaCopy := op.InputSchema()
 	schemaCopy[0] = '['
-	paramsCopy := op.Parameters()
-	paramsCopy[0].Name = "mutated"
-	*paramsCopy[1].Explode = true
 	mappingCopy := op.MappingOperation()
 	mappingCopy.Parameters[0].Name = "mutated-mapping"
 	*mappingCopy.Parameters[1].Explode = true
@@ -604,22 +604,22 @@ func TestSnapshotOpenAPICompiledHandleSharingAndIsolation(t *testing.T) {
 	if freshOp.InputSchema()[0] != '{' {
 		t.Fatal("CompiledMCPOpenAPIOperation.InputSchema exposed mutable backing bytes")
 	}
-	freshParams := freshOp.Parameters()
-	if freshParams[0].Name != "id" || freshParams[1].Explode == nil || *freshParams[1].Explode {
-		t.Fatalf("CompiledMCPOpenAPIOperation.Parameters exposed mutable state: %+v", freshParams)
+	freshMapping := freshOp.MappingOperation()
+	if len(freshMapping.Parameters) != 2 || freshMapping.Parameters[0].Name != "id" || freshMapping.Parameters[1].Explode == nil || *freshMapping.Parameters[1].Explode {
+		t.Fatalf("CompiledMCPOpenAPIOperation.MappingOperation exposed mutable state: %+v", freshMapping.Parameters)
 	}
-	var seqCount int
+	var seqNames []string
 	for p := range freshOp.ParametersSeq() {
-		seqCount++
+		seqNames = append(seqNames, p.Name())
 		if p.Name() == "tag" {
-			explodeVal, explodeSet := p.Explode()
-			if !explodeSet || explodeVal {
-				t.Fatalf("ParametersSeq Explode = (%v, %v), want (false, true)", explodeVal, explodeSet)
+			style, explode := p.EffectiveStyle()
+			if style != "form" || explode {
+				t.Fatalf("ParametersSeq EffectiveStyle = (%q, %v), want (%q, false)", style, explode, "form")
 			}
 		}
 	}
-	if seqCount != 2 {
-		t.Fatalf("ParametersSeq yielded %d params, want 2", seqCount)
+	if len(seqNames) != 2 || seqNames[0] != "id" || seqNames[1] != "tag" {
+		t.Fatalf("ParametersSeq yielded %v, want [id tag]", seqNames)
 	}
 }
 

@@ -318,10 +318,6 @@ func (p CompiledMCPOpenAPIParameter) PropertyName() string { return p.propertyNa
 func (p CompiledMCPOpenAPIParameter) Name() string         { return p.name }
 func (p CompiledMCPOpenAPIParameter) In() string           { return p.in }
 func (p CompiledMCPOpenAPIParameter) Required() bool       { return p.required }
-func (p CompiledMCPOpenAPIParameter) Style() string        { return p.style }
-func (p CompiledMCPOpenAPIParameter) Explode() (bool, bool) {
-	return p.explodeVal, p.explodeSet
-}
 func (p CompiledMCPOpenAPIParameter) EffectiveStyle() (string, bool) {
 	style := p.style
 	if style == "" {
@@ -344,13 +340,6 @@ func (o CompiledMCPOpenAPIOperation) ToolName() string {
 		return ""
 	}
 	return o.op.ToolName
-}
-
-func (o CompiledMCPOpenAPIOperation) OperationID() string {
-	if o.op == nil {
-		return ""
-	}
-	return o.op.OperationID
 }
 
 func (o CompiledMCPOpenAPIOperation) Method() string {
@@ -406,21 +395,6 @@ func (o CompiledMCPOpenAPIOperation) BodyIsRoot() bool {
 		return false
 	}
 	return o.op.BodyIsRoot
-}
-
-func (o CompiledMCPOpenAPIOperation) ParameterCount() int {
-	if o.op == nil {
-		return 0
-	}
-	return len(o.op.Parameters)
-}
-
-// Parameters returns a defensive deep copy of the operation's parameters.
-func (o CompiledMCPOpenAPIOperation) Parameters() []MCPOpenAPIParameter {
-	if o.op == nil {
-		return nil
-	}
-	return CloneOpenAPIParameters(o.op.Parameters)
 }
 
 // ParametersSeq iterates over the operation's parameters in read-only form
@@ -525,20 +499,6 @@ func compileMCPOpenAPIBinding(b *MCPOpenAPIBinding) *CompiledMCPOpenAPIBinding {
 		operations: ops,
 		opsByName:  opsByName,
 	}
-}
-
-func (b *CompiledMCPOpenAPIBinding) SpecURL() string {
-	if b == nil {
-		return ""
-	}
-	return b.specURL
-}
-
-func (b *CompiledMCPOpenAPIBinding) BaseURL() string {
-	if b == nil {
-		return ""
-	}
-	return b.baseURL
 }
 
 func (b *CompiledMCPOpenAPIBinding) OperationCount() int {
