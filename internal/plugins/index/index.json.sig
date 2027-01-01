@@ -2,7 +2,7 @@
   "signatures": [
     {
       "key_id": "dev-2026a",
-      "signature": "toggPFDzOHVTRcpiFCa5WGZBnRgpYCNdgrOGC+u8F5A46QUzhu9JbAjnAvmoOEmiULjGwbtDAiZv1NThYNHJAg=="
+      "signature": "rS+HUo4CuzklLmNtVLydF9/p+KcU5KH+uvXuk8hCJ+uHMCzXuIGt34ZwEXAxvGUblrBvarbL4I9W6HAAWvUtAw=="
     }
   ]
 }

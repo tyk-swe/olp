@@ -200,7 +200,7 @@ func newChromeAutoRoundTripper(prep preparedConnection, cfg FingerprintConfig, s
 				return httpwire.NewOrderedRequestConn(pre, cfg.HeaderOrder), nil
 			}
 		}
-		uconn, err := dialUTLS(ctx, prep, network, address, sessions, utls.HelloChrome_Auto, nil)
+		uconn, err := dialUTLS(ctx, prep, network, address, sessions, utls.HelloCustom, chromeHTTP1ClientHelloSpec)
 		if err != nil {
 			return nil, err
 		}

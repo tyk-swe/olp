@@ -1,6 +1,9 @@
 package cloak
 
 import (
+	"bytes"
+	"encoding/json"
+	"slices"
 	"testing"
 )
 
@@ -220,6 +223,143 @@ func TestFindCCHDigitsOffset(t *testing.T) {
 			}
 			if got := tc.body[offset : offset+claudeCCHLength]; got != tc.wantDigits {
 				t.Fatalf("findCCHDigitsOffset(%q) digits = %q, want %q", tc.body, got, tc.wantDigits)
+			}
+		})
+	}
+}
+
+func TestNormalizeCCHInputTopLevelOnly(t *testing.T) {
+	t.Parallel()
+
+	input := `{"model":"claude-sonnet-4-6","max_tokens":4096,"fallbacks":["claude-haiku-4-5"],"fallback_credit_token":"top-secret","tools":[{"name":"run","input_schema":{"type":"object","properties":{"model":{"type":"string","default":"nested-model"},"max_tokens":{"type":"integer"},"fallbacks":{"type":"array"},"fallback_credit_token":{"type":"string"}}}}],"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"tu_1","name":"run","input":{"model":"inner-model","max_tokens":128,"fallbacks":["inner-fb"],"fallback_credit_token":"inner-tok","items":[{"model":"arr-model","max_tokens":64,"fallbacks":["arr-fb"],"fallback_credit_token":"arr-tok"}]}}]}]}`
+
+	normalized, err := normalizeCCHInput([]byte(input))
+	if err != nil {
+		t.Fatalf("normalizeCCHInput error: %v", err)
+	}
+
+	var parsed map[string]any
+	if err := json.Unmarshal(normalized, &parsed); err != nil {
+		t.Fatalf("normalized JSON invalid: %v\n%s", err, normalized)
+	}
+	if parsed["model"] != "" {
+		t.Fatalf("top-level model = %#v, want empty string", parsed["model"])
+	}
+	for _, key := range []string{"max_tokens", "fallbacks", "fallback_credit_token"} {
+		if _, exists := parsed[key]; exists {
+			t.Fatalf("top-level %q should be stripped, got %s", key, normalized)
+		}
+	}
+
+	// Verify nested tool schema properties and tool_use inputs (including nested arrays of objects) are preserved verbatim.
+	wantSubstrings := []string{
+		`"properties":{"model":{"type":"string","default":"nested-model"},"max_tokens":{"type":"integer"},"fallbacks":{"type":"array"},"fallback_credit_token":{"type":"string"}}`,
+		`"input":{"model":"inner-model","max_tokens":128,"fallbacks":["inner-fb"],"fallback_credit_token":"inner-tok","items":[{"model":"arr-model","max_tokens":64,"fallbacks":["arr-fb"],"fallback_credit_token":"arr-tok"}]}`,
+	}
+	for _, sub := range wantSubstrings {
+		if !bytes.Contains(normalized, []byte(sub)) {
+			t.Fatalf("normalized output missing nested substring %s\ngot: %s", sub, normalized)
+		}
+	}
+}
+
+func TestSignClaudeBodyCCHPreservesNestedKeys(t *testing.T) {
+	t.Parallel()
+
+	billing := `x-anthropic-billing-header: cc_version=2.1.321.abc; cc_entrypoint=cli; cch=00000;`
+	extractCCH := func(body []byte) string {
+		t.Helper()
+		offset, ok := findCCHDigitsOffset(body)
+		if !ok {
+			t.Fatalf("missing cch in %s", body)
+		}
+		return string(body[offset : offset+claudeCCHLength])
+	}
+
+	base := `{"model":"claude-sonnet-4-6","max_tokens":1024,"fallbacks":["a"],"fallback_credit_token":"tok1","system":[{"type":"text","text":"` + billing + `"}],"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"tu_1","name":"call","input":{"model":"gpt-5","max_tokens":200,"fallbacks":["b"],"fallback_credit_token":"nested-tok"}}]}]}`
+	topLevelChanged := `{"model":"claude-opus-4-6","max_tokens":8192,"fallbacks":["z"],"fallback_credit_token":"tok2","system":[{"type":"text","text":"` + billing + `"}],"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"tu_1","name":"call","input":{"model":"gpt-5","max_tokens":200,"fallbacks":["b"],"fallback_credit_token":"nested-tok"}}]}]}`
+
+	signedBase, err := signClaudeBodyCCH([]byte(base))
+	if err != nil {
+		t.Fatalf("signClaudeBodyCCH(base) error: %v", err)
+	}
+	signedTopChanged, err := signClaudeBodyCCH([]byte(topLevelChanged))
+	if err != nil {
+		t.Fatalf("signClaudeBodyCCH(topLevelChanged) error: %v", err)
+	}
+	baseDigest := extractCCH(signedBase)
+	if got := extractCCH(signedTopChanged); got != baseDigest {
+		t.Fatalf("changing top-level excluded/model keys changed cch: %q vs %q", got, baseDigest)
+	}
+
+	nestedVariants := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "nested model changed",
+			body: string(bytes.Replace([]byte(base), []byte(`"gpt-5"`), []byte(`"gpt-5-mini"`), 1)),
+		},
+		{
+			name: "nested max_tokens changed",
+			body: string(bytes.Replace([]byte(base), []byte(`"max_tokens":200`), []byte(`"max_tokens":201`), 1)),
+		},
+		{
+			name: "nested fallbacks changed",
+			body: string(bytes.Replace([]byte(base), []byte(`"fallbacks":["b"]`), []byte(`"fallbacks":["c"]`), 1)),
+		},
+		{
+			name: "nested fallback_credit_token changed",
+			body: string(bytes.Replace([]byte(base), []byte(`"nested-tok"`), []byte(`"nested-tok-2"`), 1)),
+		},
+	}
+	for _, tc := range nestedVariants {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			signed, err := signClaudeBodyCCH([]byte(tc.body))
+			if err != nil {
+				t.Fatalf("signClaudeBodyCCH error: %v", err)
+			}
+			if got := extractCCH(signed); got == baseDigest {
+				t.Fatalf("%s did not affect cch digest (%q)", tc.name, got)
+			}
+		})
+	}
+}
+
+func TestClaudeWireHeaderOrderIncludesXClaudeHeaders(t *testing.T) {
+	t.Parallel()
+
+	xClaudeHeaders := []string{
+		"x-claude-1p-request-class",
+		"x-claude-code-prompt-id",
+		"x-claude-code-request-class",
+		"x-claude-code-sandy-plover",
+	}
+	trailingHeaders := []string{"Connection", "Host", "Accept-Encoding", "Content-Length"}
+
+	for _, target := range []string{"/v1/messages", "/v1/messages/count_tokens"} {
+		t.Run(target, func(t *testing.T) {
+			t.Parallel()
+			order := claudeWireHeaderOrder("POST", target)
+			firstTrailing := len(order)
+			for _, h := range trailingHeaders {
+				idx := slices.Index(order, h)
+				if idx < 0 {
+					t.Fatalf("%s missing trailing header %q in %v", target, h, order)
+				}
+				if idx < firstTrailing {
+					firstTrailing = idx
+				}
+			}
+			for _, h := range xClaudeHeaders {
+				idx := slices.Index(order, h)
+				if idx < 0 {
+					t.Fatalf("%s missing header %q in %v", target, h, order)
+				}
+				if idx >= firstTrailing {
+					t.Fatalf("%s placed %q at index %d, want before trailing headers at %d", target, h, idx, firstTrailing)
+				}
 			}
 		})
 	}
