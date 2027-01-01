@@ -101,7 +101,7 @@ func normalizeCCHInput(body []byte) ([]byte, error) {
 		return nil, fmt.Errorf("invalid JSON body")
 	}
 	s := cchScanner{body: body}
-	if err := s.parseValue(true); err != nil {
+	if err := s.parseValue(0); err != nil {
 		return nil, err
 	}
 	s.skipWS()
@@ -121,16 +121,16 @@ func normalizeCCHInput(body []byte) ([]byte, error) {
 	return append(out, body[last:]...), nil
 }
 
-func (s *cchScanner) parseValue(collect bool) error {
+func (s *cchScanner) parseValue(depth int) error {
 	s.skipWS()
 	if s.pos >= len(s.body) {
 		return fmt.Errorf("missing JSON value at %d", s.pos)
 	}
 	switch s.body[s.pos] {
 	case '{':
-		return s.parseObject(collect)
+		return s.parseObject(depth + 1)
 	case '[':
-		return s.parseArray(collect)
+		return s.parseArray(depth + 1)
 	case '"':
 		_, _, err := s.scanString()
 		return err
@@ -139,12 +139,13 @@ func (s *cchScanner) parseValue(collect bool) error {
 	}
 }
 
-func (s *cchScanner) parseObject(collect bool) error {
+func (s *cchScanner) parseObject(depth int) error {
 	s.pos++
 	s.skipWS()
 	if s.consume('}') {
 		return nil
 	}
+	collect := depth == 1
 	var members []cchMember
 	commaBefore := -1
 	for {
@@ -167,7 +168,7 @@ func (s *cchScanner) parseObject(collect bool) error {
 				return errStr
 			}
 			s.addEdit(vs+1, ve-1)
-		} else if err := s.parseValue(collect && !excluded); err != nil {
+		} else if err := s.parseValue(depth); err != nil {
 			return err
 		}
 		mEnd := s.pos
@@ -176,7 +177,9 @@ func (s *cchScanner) parseObject(collect bool) error {
 		if s.consume(',') {
 			commaAfter = s.pos - 1
 		}
-		members = append(members, cchMember{mStart, mEnd, commaBefore, commaAfter, excluded})
+		if collect {
+			members = append(members, cchMember{mStart, mEnd, commaBefore, commaAfter, excluded})
+		}
 		if commaAfter >= 0 {
 			commaBefore = commaAfter
 			continue
@@ -192,14 +195,14 @@ func (s *cchScanner) parseObject(collect bool) error {
 	return nil
 }
 
-func (s *cchScanner) parseArray(collect bool) error {
+func (s *cchScanner) parseArray(depth int) error {
 	s.pos++
 	s.skipWS()
 	if s.consume(']') {
 		return nil
 	}
 	for {
-		if err := s.parseValue(collect); err != nil {
+		if err := s.parseValue(depth); err != nil {
 			return err
 		}
 		s.skipWS()
@@ -307,7 +310,7 @@ func (s *cchScanner) skipLiteral() error {
 }
 
 func (s *cchScanner) skipValue() error {
-	return s.parseValue(false)
+	return s.parseValue(2)
 }
 
 func (s *cchScanner) addEdit(start, end int) {

@@ -82,7 +82,7 @@ func (a Adapter) ExchangeGrant(ctx context.Context, exchange abi.GrantExchange) 
 	if err != nil {
 		return abi.Grant{}, authorizationFailure(err)
 	}
-	return a.grant(ctx, token, refreshAuthorization{ClientID: state.ClientID, ClientSecret: input.Secret, Token: token.RefreshToken})
+	return a.grant(ctx, token, refreshAuthorization{ClientID: state.ClientID, ClientSecret: input.Secret, Token: token.RefreshToken}, nil)
 }
 
 func (a Adapter) RefreshGrant(ctx context.Context, refresh abi.GrantRefresh) (abi.Grant, error) {
@@ -96,7 +96,7 @@ func (a Adapter) RefreshGrant(ctx context.Context, refresh abi.GrantRefresh) (ab
 	if err != nil {
 		return abi.Grant{}, authorizationFailure(err)
 	}
-	grant, err := a.grant(ctx, token, refreshAuthorization{ClientID: authorization.ClientID, ClientSecret: authorization.ClientSecret, Token: token.RefreshToken})
+	grant, err := a.grant(ctx, token, refreshAuthorization{ClientID: authorization.ClientID, ClientSecret: authorization.ClientSecret, Token: token.RefreshToken}, refresh.Facts)
 	if err != nil {
 		return abi.Grant{}, err
 	}
@@ -106,17 +106,20 @@ func (a Adapter) RefreshGrant(ctx context.Context, refresh abi.GrantRefresh) (ab
 	return grant, nil
 }
 
-func (a Adapter) grant(ctx context.Context, token *oauth2.Token, authorization refreshAuthorization) (abi.Grant, error) {
+func (a Adapter) grant(ctx context.Context, token *oauth2.Token, authorization refreshAuthorization, existingFacts map[string]string) (abi.Grant, error) {
 	if !credential(token.AccessToken) || !strings.EqualFold(token.TokenType, "Bearer") || !credential(authorization.Token) || token.Expiry.IsZero() || !token.Expiry.After(time.Now()) {
 		return abi.Grant{}, invalid()
-	}
-	identity, err := a.identity(ctx, token.AccessToken)
-	if err != nil {
-		return abi.Grant{}, err
 	}
 	encoded, err := json.Marshal(authorization)
 	if err != nil || len(encoded) > 16<<10 {
 		return abi.Grant{}, invalid()
+	}
+	identity, err := a.identityForSubject(ctx, token.AccessToken, existingFacts["subject"])
+	if err != nil {
+		if existingPrincipal := Principal(existingFacts["subject"], existingFacts["project_id"]); existingPrincipal != "" && isTransientError(err) {
+			return abi.Grant{AccessToken: token.AccessToken, RefreshToken: string(encoded), ExpiresIn: int64(time.Until(token.Expiry).Seconds()), Principal: existingPrincipal, Facts: maps.Clone(existingFacts)}, nil
+		}
+		return abi.Grant{}, err
 	}
 	return abi.Grant{AccessToken: token.AccessToken, RefreshToken: string(encoded), ExpiresIn: int64(time.Until(token.Expiry).Seconds()), Principal: identity.principal, Facts: identity.facts}, nil
 }
@@ -129,6 +132,10 @@ type verifiedIdentity struct {
 const loadCodeAssistBody = `{"metadata":{"ideType":"ANTIGRAVITY"},"mode":"FULL_ELIGIBILITY_CHECK"}`
 
 func (a Adapter) identity(ctx context.Context, accessToken string) (verifiedIdentity, error) {
+	return a.identityForSubject(ctx, accessToken, "")
+}
+
+func (a Adapter) identityForSubject(ctx context.Context, accessToken, expectedSubject string) (verifiedIdentity, error) {
 	profile, err := a.fetchJSON(ctx, abi.HTTPRequest{
 		Method: http.MethodGet,
 		URL:    UserInfoEndpoint,
@@ -142,6 +149,12 @@ func (a Adapter) identity(ctx context.Context, accessToken string) (verifiedIden
 	}
 	subjectValue, _ := profile.Root().Lookup("sub")
 	subject, _ := subjectValue.Text()
+	if subjectValue.Kind() != oif.String || !identifier(subject) {
+		return verifiedIdentity{}, invalid()
+	}
+	if expectedSubject != "" && subject != expectedSubject {
+		return verifiedIdentity{}, &abi.Error{Code: abi.CodeInvalidGrant, Message: "The refreshed authorization names a different subject. Enroll again."}
+	}
 	project, err := a.fetchJSON(ctx, abi.HTTPRequest{
 		Method: http.MethodPost,
 		URL:    ProjectEndpoint,
@@ -175,7 +188,19 @@ func projectIdentifier(value oif.Value) string {
 
 func (a Adapter) fetchJSON(ctx context.Context, request abi.HTTPRequest) (oif.Document, error) {
 	response, err := a.Fetch(ctx, request)
-	if err != nil || response.Status != http.StatusOK || len(response.Body) > 64<<10 {
+	if err != nil {
+		return oif.Document{}, &abi.Error{Code: abi.CodeHTTPFailed, Message: "The authorization request did not complete."}
+	}
+	if response.Status != http.StatusOK {
+		if response.Status == http.StatusUnauthorized {
+			return oif.Document{}, &abi.Error{Code: abi.CodeInvalidGrant, Message: "The authorization server refused the grant. Enroll again."}
+		}
+		if response.Status == http.StatusTooManyRequests || (response.Status >= 500 && response.Status <= 599) || isCloudflareAuthChallenge(response.Status, response.Header, response.Body) {
+			return oif.Document{}, &abi.Error{Code: abi.CodeSlowDown, Message: "The authorization endpoint is temporarily unavailable; backing off."}
+		}
+		return oif.Document{}, invalid()
+	}
+	if len(response.Body) > 64<<10 {
 		return oif.Document{}, invalid()
 	}
 	document, err := oif.ParseJSON(response.Body, oif.Limits{})
@@ -207,7 +232,14 @@ func (t tokenTransport) RoundTrip(request *http.Request) (*http.Response, error)
 	if err != nil {
 		return nil, &abi.Error{Code: abi.CodeHTTPFailed, Message: "The authorization request did not complete."}
 	}
-	return &http.Response{StatusCode: response.Status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(string(response.Body)))}, nil
+	respHeader := http.Header(response.Header).Clone()
+	if respHeader == nil {
+		respHeader = http.Header{}
+	}
+	if respHeader.Get("Content-Type") == "" {
+		respHeader.Set("Content-Type", "application/json")
+	}
+	return &http.Response{StatusCode: response.Status, Header: respHeader, Body: io.NopCloser(strings.NewReader(string(response.Body)))}, nil
 }
 
 func clientID(value string) bool {
@@ -224,8 +256,46 @@ func authorizationFailure(err error) error {
 		case "invalid_grant", "invalid_client", "unauthorized_client", "invalid_rapt", "token_revoked", "refresh_token_revoked", "refresh_token_expired":
 			return &abi.Error{Code: abi.CodeInvalidGrant, Message: "The authorization server refused the grant. Enroll again."}
 		}
+		if refusal.Response != nil {
+			status := refusal.Response.StatusCode
+			if status == http.StatusUnauthorized {
+				return &abi.Error{Code: abi.CodeInvalidGrant, Message: "The authorization server refused the grant. Enroll again."}
+			}
+			if status == http.StatusTooManyRequests || (status >= 500 && status <= 599) || isCloudflareAuthChallenge(status, refusal.Response.Header, refusal.Body) {
+				return &abi.Error{Code: abi.CodeSlowDown, Message: "The authorization endpoint is temporarily unavailable; backing off."}
+			}
+		}
 	}
 	return &abi.Error{Code: abi.CodeHTTPFailed, Message: "The authorization request did not complete."}
+}
+
+func isTransientError(err error) bool {
+	reported, ok := errors.AsType[*abi.Error](err)
+	return ok && (reported.Code == abi.CodeSlowDown || reported.Code == abi.CodeHTTPFailed)
+}
+
+func isCloudflareAuthChallenge(status int, headers map[string][]string, body []byte) bool {
+	if status != http.StatusForbidden && status != http.StatusTooManyRequests {
+		return false
+	}
+	for name, values := range headers {
+		if strings.EqualFold(name, "Cf-Mitigated") && len(values) == 1 && strings.TrimSpace(values[0]) != "" {
+			return true
+		}
+	}
+	lower := strings.ToLower(string(body))
+	if strings.Contains(lower, "challenge-platform") ||
+		strings.Contains(lower, "__cf_chl_") ||
+		strings.Contains(lower, "cf-browser-verification") {
+		return true
+	}
+	if strings.Contains(lower, "cloudflare") && (strings.Contains(lower, "just a moment") ||
+		strings.Contains(lower, "attention required") ||
+		strings.Contains(lower, "enable javascript and cookies") ||
+		(status == http.StatusTooManyRequests && strings.Contains(lower, "error 1015"))) {
+		return true
+	}
+	return false
 }
 
 func invalid() error {

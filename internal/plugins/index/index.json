@@ -1,6 +1,6 @@
 {
   "api_version": "openllmproxy.dev/plugin-index/v1",
-  "published_at": "2027-01-01T11:29:50Z",
+  "published_at": "2027-01-01T13:28:09Z",
   "plugins": [
     {
       "name": "codex",
@@ -12,9 +12,9 @@
       "releases": [
         {
           "version": "0.1.0",
-          "digest": "9f0ae4c73661132173ed74a553a7c76ea45d2a76fdaa5cd0e9a4dc40507254af",
+          "digest": "8661e2b8055d43518743983f3adc4bf8de5b14973a85ec085d8e6acbb03afabe",
           "abi_version": 2,
-          "size_bytes": 5387754,
+          "size_bytes": 5388056,
           "origins": [
             "https://auth.openai.com",
             "https://chatgpt.com"
@@ -22,8 +22,23 @@
           "profiles": [
             "codex-subscription"
           ],
-          "commit": "4cbdb42646b392a1f3f49076de9f6be31f07ef43",
-          "reviewed_at": "2027-01-01T11:29:50Z"
+          "commit": "d2c6a37a8dd4dbb2cf504c5a4e36c2634b6fa9b2",
+          "reviewed_at": "2027-01-01T13:28:09Z"
+        },
+        {
+          "version": "0.1.0",
+          "digest": "c14e3838c6650b57c0cb2ce8eab3f688eb7358a01e8981359221baa8825393f4",
+          "abi_version": 2,
+          "size_bytes": 5388031,
+          "origins": [
+            "https://auth.openai.com",
+            "https://chatgpt.com"
+          ],
+          "profiles": [
+            "codex-subscription"
+          ],
+          "commit": "b48df5e1aad52354c043cbea9ee6f3415a4e7dc9",
+          "reviewed_at": "2027-01-01T11:27:50Z"
         },
         {
           "version": "0.1.0",

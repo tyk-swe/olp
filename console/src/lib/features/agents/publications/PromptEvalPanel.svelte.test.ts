@@ -1,7 +1,8 @@
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
+import { EVAL_RUN_POLL_INTERVAL_MS } from './evalApi.js';
 import PromptEvalPanel from './PromptEvalPanel.svelte';
 import type { RevisionSummary } from './publicationApi.js';
 import { formatRevisionLabel } from './revisionFormat.js';
@@ -107,7 +108,9 @@ it('submits the JSON schema and positive cost cap only to a route in the prompt 
   expect(requests).toHaveLength(0);
   setFieldValue(target.querySelector<HTMLTextAreaElement>('[aria-label="Grader 1 JSON schema"]')!, '{"type":"object"}');
   clickButton(target, 'Run evaluation');
-  await eventually(() => expect(target.textContent).toContain('No item results recorded yet.'));
+  await eventually(() =>
+    expect(target.querySelector('[data-testid="eval-run-progress"]')?.textContent).toContain('Evaluation is queued')
+  );
   expect(requests).toEqual([
     expect.objectContaining({
       prompt_id: 'prompt',
@@ -1169,4 +1172,338 @@ it('exports eval run results as CSV and JSONL and surfaces export errors cleanly
     URL.createObjectURL = origCreate;
     URL.revokeObjectURL = origRevoke;
   }
+});
+
+it('toggles Inspect and Compare off, disables Compare on the inspected run, supports guided single-run comparison, and restores focus on dismiss', async () => {
+  const runA = {
+    id: '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    dataset_id: 'ds-support',
+    revision_id: 'revision-a',
+    route_slug: 'support',
+    status: 'completed',
+    total_items: 10,
+    completed_items: 10,
+    passed_items: 9,
+    estimated_cost_usd: 0.0123,
+    mean_latency_ms: 420,
+    created_at: '2026-12-27T10:15:00Z'
+  };
+  const runB = {
+    id: '22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    dataset_id: 'ds-support',
+    revision_id: 'revision-b',
+    route_slug: 'support',
+    status: 'completed',
+    total_items: 10,
+    completed_items: 10,
+    passed_items: 7,
+    estimated_cost_usd: 0.0156,
+    mean_latency_ms: 510,
+    created_at: '2026-12-26T09:00:00Z'
+  };
+
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'project' }] },
+      'GET /api/v1/evals/datasets': { items: [{ id: 'ds-support', name: 'Support Golden Set', item_count: 10 }] },
+      'GET /api/v1/evals/runs': { items: [runA, runB] },
+      'GET /api/v1/evals/runs/*/diff': {
+        baseline: runA,
+        candidate: runB,
+        summary: {
+          total_items: 0,
+          shared_items: 0,
+          regressed: 0,
+          improved: 0,
+          unchanged: 0,
+          changed: 0,
+          baseline_only: 0,
+          candidate_only: 0,
+          unmatched: 0,
+          cost_delta_usd: 0.0033
+        },
+        items: []
+      },
+      'GET /api/v1/evals/runs/*': (_req, [id]) => (id === runA.id ? { ...runA, results: [] } : { ...runB, results: [] })
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(
+    PromptEvalPanel,
+    { publication: basePublication, revisions: twoRevisions, canManage: true },
+    { attach: true }
+  );
+
+  await eventually(() => expect(target.querySelectorAll('tbody tr')).toHaveLength(2));
+  const rows = target.querySelectorAll('tbody tr');
+  const inspectA = findButton(rows[0], 'Inspect')!;
+  const compareA = findButton(rows[0], 'Compare')!;
+  const compareB = findButton(rows[1], 'Compare')!;
+
+  // 1. Clicking Compare with no run inspected opens guided single-run comparison immediately.
+  compareA.click();
+  await eventually(() => {
+    const comparison = target.querySelector('[data-testid="eval-run-comparison"]');
+    expect(comparison).not.toBeNull();
+    expect(comparison?.textContent).toContain('Run A · Support Golden Set');
+    expect(comparison?.querySelector('[data-testid="eval-comparison-empty-slot"]')).not.toBeNull();
+  });
+  expect(compareA.getAttribute('aria-pressed')).toBe('true');
+
+  // Clicking the pressed Compare button toggles it off.
+  compareA.click();
+  await eventually(() => expect(target.querySelector('[data-testid="eval-run-comparison"]')).toBeNull());
+  expect(compareA.getAttribute('aria-pressed')).toBe('false');
+
+  // 2. Starting from Compare on Run A, clicking Compare on Run B fills Run B and renders side-by-side comparison.
+  compareA.click();
+  await eventually(() => expect(target.querySelector('[data-testid="eval-comparison-empty-slot"]')).not.toBeNull());
+  compareB.click();
+  await eventually(() => {
+    const comparison = target.querySelector('[data-testid="eval-run-comparison"]');
+    expect(comparison?.querySelector('[data-testid="eval-comparison-empty-slot"]')).toBeNull();
+    expect(comparison?.textContent).toContain('Run A · Support Golden Set');
+    expect(comparison?.textContent).toContain('Run B · Support Golden Set');
+    expect(target.querySelector('[data-testid="eval-run-detail"]')).not.toBeNull();
+  });
+  expect(inspectA.getAttribute('aria-pressed')).toBe('true');
+  expect(compareA.disabled).toBe(true);
+  expect(compareB.getAttribute('aria-pressed')).toBe('true');
+
+  // 3. Clear comparison dismisses the comparison card and restores focus to Run B's Compare button.
+  const clearBtn = findButton(target.querySelector('[data-testid="eval-run-comparison"]')!, 'Clear comparison')!;
+  clearBtn.focus();
+  clearBtn.click();
+  await eventually(() => expect(target.querySelector('[data-testid="eval-run-comparison"]')).toBeNull());
+  await eventually(() => expect(document.activeElement).toBe(compareB));
+  expect(compareB.getAttribute('aria-pressed')).toBe('false');
+
+  // 4. Close button dismisses the detail card and restores focus to Run A's Inspect button.
+  const closeBtn = findButton(target.querySelector('[data-testid="eval-run-detail"]')!, 'Close')!;
+  closeBtn.focus();
+  closeBtn.click();
+  await eventually(() => expect(target.querySelector('[data-testid="eval-run-detail"]')).toBeNull());
+  await eventually(() => expect(document.activeElement).toBe(inspectA));
+  expect(inspectA.getAttribute('aria-pressed')).toBe('false');
+  expect(compareA.disabled).toBe(false);
+
+  // 5. Clicking Inspect twice toggles the detail card open and then closed.
+  inspectA.click();
+  await eventually(() => expect(target.querySelector('[data-testid="eval-run-detail"]')).not.toBeNull());
+  expect(inspectA.getAttribute('aria-pressed')).toBe('true');
+  expect(compareA.disabled).toBe(true);
+
+  inspectA.click();
+  await eventually(() => expect(target.querySelector('[data-testid="eval-run-detail"]')).toBeNull());
+  expect(inspectA.getAttribute('aria-pressed')).toBe('false');
+  expect(compareA.disabled).toBe(false);
+});
+
+it('auto-polls queued and running evaluations, pauses/resumes on demand, resets pause on launch, and stops when complete', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  const baseRun = {
+    id: 'run-live-1111',
+    dataset_id: 'cases',
+    revision_id: 'revision-a',
+    route_slug: 'support',
+    total_items: 2,
+    completed_items: 0,
+    passed_items: 0,
+    estimated_cost_usd: 0
+  };
+
+  let runPollStep = 0;
+  let listCalls = 0;
+  let detailCalls = 0;
+  let launchedRunCount = 0;
+
+  serve(
+    routes({
+      'GET /api/v1/routes': { items: [{ slug: 'support', state: 'active', project_id: 'project' }] },
+      'GET /api/v1/evals/datasets': { items: [{ id: 'cases', name: 'Cases', item_count: 2 }] },
+      'GET /api/v1/evals/runs': () => {
+        listCalls += 1;
+        if (launchedRunCount === 0) {
+          return { items: [] };
+        }
+        const currentId = `run-live-${launchedRunCount}`;
+        if (runPollStep === 0) {
+          return { items: [{ ...baseRun, id: currentId, status: 'queued' }] };
+        }
+        if (runPollStep === 1) {
+          return {
+            items: [
+              {
+                ...baseRun,
+                id: currentId,
+                status: 'running',
+                completed_items: 1,
+                passed_items: 1,
+                estimated_cost_usd: 0.002
+              }
+            ]
+          };
+        }
+        return {
+          items: [
+            {
+              ...baseRun,
+              id: currentId,
+              status: 'completed',
+              completed_items: 2,
+              passed_items: 2,
+              estimated_cost_usd: 0.004
+            }
+          ]
+        };
+      },
+      'POST /api/v1/evals/runs': () => {
+        launchedRunCount += 1;
+        runPollStep = 0;
+        return { ...baseRun, id: `run-live-${launchedRunCount}`, status: 'queued' };
+      },
+      'GET /api/v1/evals/runs/*': (_req, [id]) => {
+        detailCalls += 1;
+        if (runPollStep === 0) {
+          return { ...baseRun, id, status: 'queued', results: [] };
+        }
+        if (runPollStep === 1) {
+          return {
+            ...baseRun,
+            id,
+            status: 'running',
+            completed_items: 1,
+            passed_items: 1,
+            estimated_cost_usd: 0.002,
+            results: [
+              {
+                id: 'res-1',
+                status: 'passed',
+                latency_ms: 120,
+                expected_output: 'ok',
+                output_text: 'ok',
+                grader_results: []
+              }
+            ]
+          };
+        }
+        return {
+          ...baseRun,
+          id,
+          status: 'completed',
+          completed_items: 2,
+          passed_items: 2,
+          estimated_cost_usd: 0.004,
+          results: [
+            {
+              id: 'res-1',
+              status: 'passed',
+              latency_ms: 120,
+              expected_output: 'ok',
+              output_text: 'ok',
+              grader_results: []
+            },
+            {
+              id: 'res-2',
+              status: 'passed',
+              latency_ms: 110,
+              expected_output: 'done',
+              output_text: 'done',
+              grader_results: []
+            }
+          ]
+        };
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(
+    PromptEvalPanel,
+    { publication: basePublication, revisions: twoRevisions, canManage: true },
+    { attach: true }
+  );
+
+  await eventually(() => expect(findButton(target, 'Run evaluation')?.disabled).toBe(false));
+  expect(target.querySelector('[data-testid="eval-polling-status"]')).toBeNull();
+  expect(findButton(target, 'Pause')).toBeUndefined();
+
+  // Launch a queued run: auto-polling indicator and live queued progress banner appear immediately.
+  clickButton(target, 'Run evaluation');
+  await eventually(() => {
+    expect(target.querySelector('[data-testid="eval-polling-status"]')?.textContent).toContain(
+      'Auto-refreshing every 3s'
+    );
+    expect(target.querySelector('[data-testid="eval-run-progress"]')?.textContent).toContain('Evaluation is queued');
+  });
+  expect(detailCalls).toBe(1);
+
+  // Advance 3s: both runs list and inspected run detail update automatically to running with 1 result.
+  runPollStep = 1;
+  await vi.advanceTimersByTimeAsync(EVAL_RUN_POLL_INTERVAL_MS);
+  await eventually(() => {
+    expect(target.querySelector('[data-testid="eval-run-progress"]')?.textContent).toContain(
+      'Evaluation is running — 1 of 2 items completed.'
+    );
+    expect(target.querySelectorAll('[data-testid="eval-run-detail"] .result-card')).toHaveLength(1);
+  });
+  const listCallsBeforePause = listCalls;
+  const detailCallsBeforePause = detailCalls;
+
+  // Clicking Pause halts interval fetches and shows paused copy without aria-pressed.
+  const pauseBtn = findButton(target, 'Pause')!;
+  expect(pauseBtn.hasAttribute('aria-pressed')).toBe(false);
+  pauseBtn.click();
+  await eventually(() => {
+    expect(target.querySelector('[data-testid="eval-polling-status"]')?.textContent).toContain('Auto-refresh paused');
+    expect(findButton(target, 'Resume')).toBeDefined();
+  });
+
+  await vi.advanceTimersByTimeAsync(EVAL_RUN_POLL_INTERVAL_MS * 2);
+  expect(listCalls).toBe(listCallsBeforePause);
+  expect(detailCalls).toBe(detailCallsBeforePause);
+
+  // Manual Refresh run still fetches while paused.
+  clickButton(target.querySelector('[data-testid="eval-run-detail"]')!, 'Refresh run');
+  await eventually(() => expect(detailCalls).toBe(detailCallsBeforePause + 1));
+
+  // Clicking Resume restarts polling; when run completes, polling stops and focus moves from Pause to Refresh.
+  clickButton(target, 'Resume');
+  const resumedPauseBtn = findButton(target, 'Pause')!;
+  const runsRefreshBtn = target.querySelector<HTMLButtonElement>('[data-runs-refresh]')!;
+  resumedPauseBtn.focus();
+  expect(document.activeElement).toBe(resumedPauseBtn);
+
+  runPollStep = 2;
+  await vi.advanceTimersByTimeAsync(EVAL_RUN_POLL_INTERVAL_MS);
+  await eventually(() => {
+    expect(target.querySelector('[data-testid="eval-polling-status"]')).toBeNull();
+    expect(target.querySelector('[data-testid="eval-run-progress"]')).toBeNull();
+    expect(target.querySelectorAll('[data-testid="eval-run-detail"] .result-card')).toHaveLength(2);
+  });
+  expect(document.activeElement).toBe(runsRefreshBtn);
+
+  const settledListCalls = listCalls;
+  const settledDetailCalls = detailCalls;
+  await vi.advanceTimersByTimeAsync(EVAL_RUN_POLL_INTERVAL_MS * 2);
+  expect(listCalls).toBe(settledListCalls);
+  expect(detailCalls).toBe(settledDetailCalls);
+
+  // Launching a new run while paused resets pause and resumes polling automatically.
+  clickButton(target, 'Run evaluation');
+  await eventually(() => expect(findButton(target, 'Pause')).toBeDefined());
+  clickButton(target, 'Pause');
+  await eventually(() => expect(findButton(target, 'Resume')).toBeDefined());
+  clickButton(target, 'Run evaluation');
+  await eventually(() => {
+    expect(findButton(target, 'Pause')).toBeDefined();
+    expect(target.querySelector('[data-testid="eval-polling-status"]')?.textContent).toContain(
+      'Auto-refreshing every 3s'
+    );
+  });
 });

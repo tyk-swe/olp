@@ -38,6 +38,7 @@
     operation: applied.operation,
     status_code: applied.status_code,
     status_class: applied.status_class,
+    trace_id: applied.trace_id,
     error_class: applied.error_class,
     started_after: applied.started_after,
     started_before: applied.started_before,
@@ -49,7 +50,9 @@
     attribution_match: applied.attribution_match,
     has_feedback: applied.has_feedback,
     feedback_min: applied.feedback_min,
-    feedback_max: applied.feedback_max
+    feedback_max: applied.feedback_max,
+    search: applied.search,
+    has_payload: applied.has_payload
   });
 
   const summary = createQuery(() => ({
@@ -80,6 +83,9 @@
     {:else if summary.isError}
       <Callout tone="warning">
         {errorMessage(summary.error, 'Session rollup summary is unavailable.')}
+        {#snippet actions()}
+          <Button small busy={summary.isFetching} onclick={refresh}>Try again</Button>
+        {/snippet}
       </Callout>
     {:else if summary.data}
       {@const totals = summary.data}

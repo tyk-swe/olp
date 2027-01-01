@@ -175,6 +175,9 @@ func (a Adapter) call(ctx context.Context, path, contentType string, body []byte
 				return &abi.Error{Code: abi.CodeAuthorizationPending, Message: "Codex device authorization is pending."}
 			}
 		}
+		if response.Status == 429 || (response.Status >= 500 && response.Status <= 599) {
+			return &abi.Error{Code: abi.CodeSlowDown, Message: "Codex authorization endpoint is temporarily unavailable; backing off."}
+		}
 		code := "codex_authorization_failed"
 		if isPermanentCodexAuthError(errCode, errMessage, pending) || response.Status == 401 {
 			code = abi.CodeInvalidGrant
