@@ -320,3 +320,46 @@ func TestGeminiAndAnthropicCountTokensRejectProviderFileReferences(t *testing.T)
 		assertResourceAffinity(t, err, "/messages/0/content/0/source")
 	})
 }
+
+func TestAnthropicCountTokensRejectsSystemRoleInMessages(t *testing.T) {
+	t.Parallel()
+	anthropic := tokenDialect(t, "anthropic-count-tokens")
+
+	t.Run("accepts top-level system with user and assistant string content", func(t *testing.T) {
+		t.Parallel()
+		req := tokenRequest(t, "anthropic-count-tokens", `{
+			"model": "claude-sonnet-4-5",
+			"system": "Be concise.",
+			"messages": [
+				{"role": "user", "content": "hello"},
+				{"role": "assistant", "content": "hi"},
+				{"role": "user", "content": [{"type": "text", "text": "continue"}]}
+			]
+		}`)
+		if _, err := anthropic.Request(req); err != nil {
+			t.Fatalf("anthropic-count-tokens rejected valid request: %v", err)
+		}
+	})
+
+	t.Run("rejects system role inside messages", func(t *testing.T) {
+		t.Parallel()
+		req := tokenRequest(t, "anthropic-count-tokens", `{
+			"model": "claude-sonnet-4-5",
+			"messages": [
+				{"role": "system", "content": "Be concise."},
+				{"role": "user", "content": "hello"}
+			]
+		}`)
+		_, err := anthropic.Request(req)
+		if err == nil {
+			t.Fatal("expected anthropic-count-tokens to reject role: system inside messages")
+		}
+		incompat, ok := errors.AsType[*oif.Incompatibility](err)
+		if !ok {
+			t.Fatalf("expected *oif.Incompatibility, got %T: %v", err, err)
+		}
+		if incompat.Code != "unsupported_parameter" || incompat.Field != "messages" {
+			t.Fatalf("got code=%q field=%q, want unsupported_parameter on messages (%v)", incompat.Code, incompat.Field, incompat)
+		}
+	})
+}

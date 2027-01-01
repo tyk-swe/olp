@@ -71,6 +71,34 @@ func whitespace(t *classTable, s string, i int, atEnd bool) int {
 	return e
 }
 
+// scanNonWord handles the shared digit, punctuation, whitespace, and fallback
+// branches after word matching fails. trailSlash allows trailing '/' after
+// punctuation (o200k); atEnd lets end-of-input whitespace beat embedded line
+// breaks (cl100k).
+func scanNonWord(t *classTable, s string, i int, c uint8, w int, trailSlash, atEnd bool) int {
+	if c&cNumber != 0 {
+		e := i
+		for n := 0; n < 3 && e < len(s); n++ {
+			digit, dw := t.look(s, e)
+			if digit&cNumber == 0 {
+				break
+			}
+			e += dw
+		}
+		return e
+	}
+	if e := punctuationEnd(t, s, i); e >= 0 {
+		for e < len(s) && (s[e] == '\n' || s[e] == '\r' || (trailSlash && s[e] == '/')) {
+			e++
+		}
+		return e
+	}
+	if c&cSpace != 0 {
+		return whitespace(t, s, i, atEnd)
+	}
+	return i + w
+}
+
 // scanCL100k transcribes tiktoken's cl100k_base pre-tokenizer regex:
 // '(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}++|\p{N}{1,3}+| ?[^\s\p{L}\p{N}]++[\r\n]*+|\s++$|\s*[\r\n]|\s+(?!\S)|\s
 func scanCL100k(t *classTable, s string, i int) int {
@@ -89,27 +117,7 @@ func scanCL100k(t *classTable, s string, i int) int {
 			return t.run(s, j, cLetter)
 		}
 	}
-	if c&cNumber != 0 {
-		e := i
-		for n := 0; n < 3 && e < len(s); n++ {
-			digit, dw := t.look(s, e)
-			if digit&cNumber == 0 {
-				break
-			}
-			e += dw
-		}
-		return e
-	}
-	if e := punctuationEnd(t, s, i); e >= 0 {
-		for e < len(s) && (s[e] == '\n' || s[e] == '\r') {
-			e++
-		}
-		return e
-	}
-	if c&cSpace != 0 {
-		return whitespace(t, s, i, true)
-	}
-	return i + w
+	return scanNonWord(t, s, i, c, w, false, true)
 }
 
 // scanO200k transcribes tiktoken's o200k_base pre-tokenizer regex; each word
@@ -139,27 +147,7 @@ func scanO200k(t *classTable, s string, i int) int {
 			return withContraction(s, e)
 		}
 	}
-	if c&cNumber != 0 {
-		e := i
-		for n := 0; n < 3 && e < len(s); n++ {
-			digit, dw := t.look(s, e)
-			if digit&cNumber == 0 {
-				break
-			}
-			e += dw
-		}
-		return e
-	}
-	if e := punctuationEnd(t, s, i); e >= 0 {
-		for e < len(s) && (s[e] == '\n' || s[e] == '\r' || s[e] == '/') {
-			e++
-		}
-		return e
-	}
-	if c&cSpace != 0 {
-		return whitespace(t, s, i, false)
-	}
-	return i + w
+	return scanNonWord(t, s, i, c, w, true, false)
 }
 
 func withContraction(s string, e int) int {

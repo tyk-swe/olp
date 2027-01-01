@@ -110,8 +110,8 @@ func validateFields(r *wire.Request, fields map[string]json.RawMessage, doc oif.
 				err = e
 			}
 			if raw, present := fields["encoding_format"]; present && !isNull(raw) {
-				if format, ok := stringField(fields, "encoding_format"); !ok || format == "" {
-					err = invalid("encoding_format", "encoding_format must be a non-empty string.")
+				if format, ok := stringField(fields, "encoding_format"); !ok || (format != "float" && format != "base64") {
+					err = invalid("encoding_format", `encoding_format must be "float" or "base64".`)
 				}
 			}
 		}

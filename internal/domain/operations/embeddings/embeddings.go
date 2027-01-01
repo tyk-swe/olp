@@ -236,15 +236,22 @@ func liftOpenAIOrVoyageRequest(r *Request, root, input oif.Value, id string) ([]
 			return nil, operations.Invalid("truncation", "Use a native boolean truncation setting.")
 		}
 	}
-	if encoding, present := root.Lookup("encoding_format"); present {
-		value := operations.String(encoding)
-		if value == "base64" {
+	if encoding, present := root.Lookup("encoding_format"); present && encoding.Kind() != oif.Null {
+		if encoding.Kind() != oif.String {
+			return nil, operations.Invalid("encoding_format", "This encoding format has no native representation in the selected dialect.")
+		}
+		switch operations.String(encoding) {
+		case "base64":
 			r.format.Encoding = "base64"
 			if id == "openai-embeddings" {
 				r.format.DType = "float32"
 				r.format.BitsPerDimension = 32
 			}
-		} else if id == "voyage-embeddings" && encoding.Kind() != oif.Null {
+		case "float":
+			if id != "openai-embeddings" {
+				return nil, operations.Invalid("encoding_format", "This encoding format has no native representation in the selected dialect.")
+			}
+		default:
 			return nil, operations.Invalid("encoding_format", "This encoding format has no native representation in the selected dialect.")
 		}
 	}

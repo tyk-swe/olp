@@ -120,3 +120,160 @@ func TestEmbeddingRequestBoundaries(t *testing.T) {
 		checkFailure(t, err, "unsupported_parameter")
 	}
 }
+
+func TestEmbeddingEncodingFormatValidation(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name         string
+		id           string
+		raw          string
+		wantEncoding string
+		wantErr      bool
+	}{
+		{
+			name:         "openai omitted",
+			id:           "openai-embeddings",
+			raw:          `{"model":"m","input":"x"}`,
+			wantEncoding: "array",
+		},
+		{
+			name:         "openai null",
+			id:           "openai-embeddings",
+			raw:          `{"model":"m","input":"x","encoding_format":null}`,
+			wantEncoding: "array",
+		},
+		{
+			name:         "openai float",
+			id:           "openai-embeddings",
+			raw:          `{"model":"m","input":"x","encoding_format":"float"}`,
+			wantEncoding: "array",
+		},
+		{
+			name:         "openai base64",
+			id:           "openai-embeddings",
+			raw:          `{"model":"m","input":"x","encoding_format":"base64"}`,
+			wantEncoding: "base64",
+		},
+		{
+			name:    "openai empty string",
+			id:      "openai-embeddings",
+			raw:     `{"model":"m","input":"x","encoding_format":""}`,
+			wantErr: true,
+		},
+		{
+			name:    "openai int8",
+			id:      "openai-embeddings",
+			raw:     `{"model":"m","input":"x","encoding_format":"int8"}`,
+			wantErr: true,
+		},
+		{
+			name:    "openai binary",
+			id:      "openai-embeddings",
+			raw:     `{"model":"m","input":"x","encoding_format":"binary"}`,
+			wantErr: true,
+		},
+		{
+			name:    "openai number",
+			id:      "openai-embeddings",
+			raw:     `{"model":"m","input":"x","encoding_format":123}`,
+			wantErr: true,
+		},
+		{
+			name:    "openai boolean",
+			id:      "openai-embeddings",
+			raw:     `{"model":"m","input":"x","encoding_format":true}`,
+			wantErr: true,
+		},
+		{
+			name:    "openai array",
+			id:      "openai-embeddings",
+			raw:     `{"model":"m","input":"x","encoding_format":[]}`,
+			wantErr: true,
+		},
+		{
+			name:    "openai object",
+			id:      "openai-embeddings",
+			raw:     `{"model":"m","input":"x","encoding_format":{}}`,
+			wantErr: true,
+		},
+		{
+			name:         "voyage omitted",
+			id:           "voyage-embeddings",
+			raw:          `{"model":"m","input":"x"}`,
+			wantEncoding: "array",
+		},
+		{
+			name:         "voyage null",
+			id:           "voyage-embeddings",
+			raw:          `{"model":"m","input":"x","encoding_format":null}`,
+			wantEncoding: "array",
+		},
+		{
+			name:         "voyage base64",
+			id:           "voyage-embeddings",
+			raw:          `{"model":"m","input":"x","encoding_format":"base64"}`,
+			wantEncoding: "base64",
+		},
+		{
+			name:    "voyage float rejected",
+			id:      "voyage-embeddings",
+			raw:     `{"model":"m","input":"x","encoding_format":"float"}`,
+			wantErr: true,
+		},
+		{
+			name:    "voyage empty string",
+			id:      "voyage-embeddings",
+			raw:     `{"model":"m","input":"x","encoding_format":""}`,
+			wantErr: true,
+		},
+		{
+			name:    "voyage int8",
+			id:      "voyage-embeddings",
+			raw:     `{"model":"m","input":"x","encoding_format":"int8"}`,
+			wantErr: true,
+		},
+		{
+			name:    "voyage number",
+			id:      "voyage-embeddings",
+			raw:     `{"model":"m","input":"x","encoding_format":123}`,
+			wantErr: true,
+		},
+		{
+			name:    "voyage boolean",
+			id:      "voyage-embeddings",
+			raw:     `{"model":"m","input":"x","encoding_format":true}`,
+			wantErr: true,
+		},
+		{
+			name:    "voyage array",
+			id:      "voyage-embeddings",
+			raw:     `{"model":"m","input":"x","encoding_format":[]}`,
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := codec(t, tc.id)
+			view, err := d.Request(requestFor(t, d, tc.raw))
+			if tc.wantErr {
+				var failure *oif.Incompatibility
+				if !errors.As(err, &failure) || failure.Code != "unsupported_parameter" || failure.Field != "encoding_format" {
+					t.Fatalf("expected unsupported_parameter on encoding_format, got %#v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected valid request, got %v", err)
+			}
+			req, ok := view.(Request)
+			if !ok {
+				t.Fatalf("expected embeddings.Request view, got %T", view)
+			}
+			if req.Format().Encoding != tc.wantEncoding {
+				t.Fatalf("got format.Encoding=%q, want %q", req.Format().Encoding, tc.wantEncoding)
+			}
+		})
+	}
+}
