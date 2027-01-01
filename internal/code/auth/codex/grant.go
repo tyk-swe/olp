@@ -2,8 +2,6 @@ package codex
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
 	"encoding/json"
 	"maps"
 	"net/url"
@@ -12,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/code/identity"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
@@ -37,7 +36,7 @@ func (a Adapter) StartGrant(ctx context.Context, start abi.GrantStart) (abi.Gran
 		Usercode string `json:"usercode"`
 		Interval string `json:"interval"`
 	}
-	err := a.jsonCall(ctx, "/api/accounts/deviceauth/usercode", map[string]string{"client_id": ClientID}, &issued, false, codexAuthUserAgent)
+	err := a.jsonCall(ctx, "/api/accounts/deviceauth/usercode", map[string]string{"client_id": ClientID}, &issued, false, identity.CodexTUIUserAgent)
 	if err != nil {
 		return abi.GrantAuthorization{}, err
 	}
@@ -70,7 +69,7 @@ func (a Adapter) PollGrant(ctx context.Context, poll abi.GrantPoll) (abi.Grant, 
 		Code     string `json:"authorization_code"`
 		Verifier string `json:"code_verifier"`
 	}
-	if err := a.jsonCall(ctx, "/api/accounts/deviceauth/token", state, &issued, true, codexAuthUserAgent); err != nil {
+	if err := a.jsonCall(ctx, "/api/accounts/deviceauth/token", state, &issued, true, identity.CodexTUIUserAgent); err != nil {
 		return abi.Grant{}, err
 	}
 	if issued.Code == "" || issued.Verifier == "" {
@@ -78,7 +77,7 @@ func (a Adapter) PollGrant(ctx context.Context, poll abi.GrantPoll) (abi.Grant, 
 	}
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {issued.Code}, "redirect_uri": {Issuer + "/deviceauth/callback"}, "client_id": {ClientID}, "code_verifier": {issued.Verifier}}
 	var tokens tokenResponse
-	if err := a.call(ctx, "/oauth/token", "application/x-www-form-urlencoded", []byte(form.Encode()), &tokens, false, codexAuthUserAgent); err != nil {
+	if err := a.call(ctx, "/oauth/token", "application/x-www-form-urlencoded", []byte(form.Encode()), &tokens, false, identity.CodexTUIUserAgent); err != nil {
 		return abi.Grant{}, err
 	}
 	if tokens.IDToken == "" || tokens.RefreshToken == "" {
@@ -91,9 +90,9 @@ func (a Adapter) RefreshGrant(ctx context.Context, refresh abi.GrantRefresh) (ab
 	if refresh.Profile != ProfileID || refresh.RefreshToken == "" || len(refresh.RefreshToken) > 16<<10 {
 		return abi.Grant{}, invalid()
 	}
-	ua := codexAuthUserAgent
+	ua := identity.CodexTUIUserAgent
 	if acc, usr := refresh.Facts["account_id"], refresh.Facts["user_id"]; acc != "" && usr != "" {
-		ua = AuthUserAgentForPrincipal(Identity{Account: acc, User: usr}.Principal())
+		ua = identity.CodexTUIUserAgentForAccount(Identity{Account: acc, User: usr}.Principal())
 	}
 	var tokens tokenResponse
 	if err := a.jsonCall(ctx, "/oauth/token", map[string]string{
@@ -142,37 +141,6 @@ func (a Adapter) jsonCall(ctx context.Context, path string, input, output any, p
 	return a.call(ctx, path, "application/json", body, output, pending, userAgent)
 }
 
-const (
-	codexAuthVersion    = "0.179.0"
-	codexAuthOriginator = "codex-tui"
-	codexAuthUserAgent  = codexAuthOriginator + "/" + codexAuthVersion + " (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (" + codexAuthOriginator + "; " + codexAuthVersion + ")"
-)
-
-var codexAuthUserAgents = []string{
-	codexAuthUserAgent,
-	codexAuthOriginator + "/" + codexAuthVersion + " (Mac OS 26.5.2; arm64) Ghostty/1.2.3 (" + codexAuthOriginator + "; " + codexAuthVersion + ")",
-	codexAuthOriginator + "/" + codexAuthVersion + " (Mac OS 26.4.1; arm64) WezTerm/20250601 (" + codexAuthOriginator + "; " + codexAuthVersion + ")",
-	codexAuthOriginator + "/" + codexAuthVersion + " (Mac OS 26.5.2; arm64) Apple_Terminal/455 (" + codexAuthOriginator + "; " + codexAuthVersion + ")",
-	codexAuthOriginator + "/" + codexAuthVersion + " (Mac OS 26.4.1; arm64) kitty/0.41.1 (" + codexAuthOriginator + "; " + codexAuthVersion + ")",
-	codexAuthOriginator + "/" + codexAuthVersion + " (Ubuntu 26.4.0; x86_64) kitty/0.41.1 (" + codexAuthOriginator + "; " + codexAuthVersion + ")",
-	codexAuthOriginator + "/" + codexAuthVersion + " (Ubuntu 26.4.0; x86_64) alacritty/0.15.1 (" + codexAuthOriginator + "; " + codexAuthVersion + ")",
-	codexAuthOriginator + "/" + codexAuthVersion + " (Ubuntu 26.4.0; arm64) tmux/3.5a (" + codexAuthOriginator + "; " + codexAuthVersion + ")",
-}
-
-// AuthUserAgentForPrincipal mirrors internal/code.CodexTUIUserAgentForAccount
-// so OAuth token refreshes and gateway inference requests emit the exact same
-// deterministic per-account client profile without importing internal/code into
-// the WASI plugin module.
-func AuthUserAgentForPrincipal(principal string) string {
-	trimmed := strings.TrimSpace(principal)
-	if trimmed == "" {
-		return codexAuthUserAgent
-	}
-	sum := sha256.Sum256([]byte("olp-codex-ua\x00" + trimmed))
-	idx := binary.BigEndian.Uint64(sum[:8]) % uint64(len(codexAuthUserAgents))
-	return codexAuthUserAgents[idx]
-}
-
 func (a Adapter) call(ctx context.Context, path, contentType string, body []byte, output any, pending bool, userAgent string) error {
 	response, err := a.Fetch(ctx, abi.HTTPRequest{
 		Method: "POST",
@@ -181,7 +149,7 @@ func (a Adapter) call(ctx context.Context, path, contentType string, body []byte
 			"Accept":       {"application/json"},
 			"Content-Type": {contentType},
 			"User-Agent":   {userAgent},
-			"Originator":   {codexAuthOriginator},
+			"Originator":   {identity.CodexTUIOriginator},
 		},
 		Body: body,
 	})

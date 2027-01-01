@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/code/identity"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
@@ -57,12 +58,12 @@ func TestAdapterGrantCallsSetAuthenticClientHeaders(t *testing.T) {
 	if len(captured) != 4 {
 		t.Fatalf("expected 4 HTTP requests, got %d", len(captured))
 	}
-	wantRefreshUA := AuthUserAgentForPrincipal(Identity{Account: "acct_01", User: "user_01"}.Principal())
+	wantRefreshUA := identity.CodexTUIUserAgentForAccount(Identity{Account: "acct_01", User: "user_01"}.Principal())
 	for i, req := range captured {
 		headers := http.Header(req.Header)
 		ua := headers.Get("User-Agent")
 		orig := headers.Get("Originator")
-		wantUA := codexAuthUserAgent
+		wantUA := identity.CodexTUIUserAgent
 		if i == 3 {
 			wantUA = wantRefreshUA
 			var payload map[string]string
@@ -76,7 +77,7 @@ func TestAdapterGrantCallsSetAuthenticClientHeaders(t *testing.T) {
 		if ua != wantUA || strings.Contains(ua, "Go-http-client") {
 			t.Fatalf("invalid User-Agent on %s: got %q want %q", req.URL, ua, wantUA)
 		}
-		if orig != codexAuthOriginator {
+		if orig != identity.CodexTUIOriginator {
 			t.Fatalf("unexpected Originator on %s: %q", req.URL, orig)
 		}
 		if accept := headers.Get("Accept"); accept != "application/json" {
