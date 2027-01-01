@@ -800,13 +800,9 @@ func (e *schemaExpansion) convert(s *openapi3.Schema) map[string]any {
 	if s.Type != nil && len(*s.Type) > 0 {
 		types := *s.Type
 		if len(types) == 1 {
-			if s.Nullable && types[0] != "null" {
-				out["type"] = []string{types[0], "null"}
-			} else {
-				out["type"] = types[0]
-			}
+			out["type"] = types[0]
 		} else {
-			out["type"] = []string(types)
+			out["type"] = slices.Clone([]string(types))
 		}
 	}
 	if s.Description != "" {
@@ -928,6 +924,69 @@ func (e *schemaExpansion) convert(s *openapi3.Schema) map[string]any {
 		}
 		if len(items) > 0 {
 			out["allOf"] = items
+		}
+	}
+	if s.Nullable {
+		return e.applyNullable(out)
+	}
+	return out
+}
+
+const (
+	nullableAnyOfWrapperBytes = len(`{"anyOf":[,{"type":"null"}]}`)
+	nullableTypeTokenBytes    = len(`,"null"[]`)
+)
+
+func hasTypeIndependentKeyword(schema map[string]any) bool {
+	for _, key := range []string{"enum", "const", "anyOf", "oneOf", "allOf"} {
+		if _, exists := schema[key]; exists {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *schemaExpansion) applyNullable(out map[string]any) map[string]any {
+	if e.remaining < 0 {
+		return map[string]any{}
+	}
+	if hasTypeIndependentKeyword(out) {
+		e.remaining -= nullableAnyOfWrapperBytes
+		if e.remaining < 0 {
+			e.remaining = -1
+			return map[string]any{}
+		}
+		wrapper := map[string]any{
+			"anyOf": []any{out, map[string]any{"type": "null"}},
+		}
+		if desc, exists := out["description"]; exists {
+			wrapper["description"] = desc
+			delete(out, "description")
+		}
+		if def, exists := out["default"]; exists {
+			wrapper["default"] = def
+			delete(out, "default")
+		}
+		return wrapper
+	}
+	switch t := out["type"].(type) {
+	case string:
+		if t != "null" {
+			e.remaining -= nullableTypeTokenBytes
+			if e.remaining < 0 {
+				e.remaining = -1
+				return map[string]any{}
+			}
+			out["type"] = []string{t, "null"}
+		}
+	case []string:
+		if !slices.Contains(t, "null") {
+			e.remaining -= nullableTypeTokenBytes
+			if e.remaining < 0 {
+				e.remaining = -1
+				return map[string]any{}
+			}
+			out["type"] = append(slices.Clone(t), "null")
 		}
 	}
 	return out
