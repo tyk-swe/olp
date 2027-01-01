@@ -95,7 +95,7 @@ func (r *Recorder) completeHTTP(owner *Deferred, env Envelope) {
 		RequestStartedAt: owner.event.RequestStartedAt, CompletedAt: env.CompletedAt,
 		StatusCode: OptionalStatus(env.Status), ErrorClass: ptr.NonZero(env.ErrorClass),
 		LatencyMS: Milliseconds(env.Duration), FirstByteMS: OptionalMilliseconds(env.FirstByte),
-		BudgetBoundary: env.BudgetBoundary, PayloadCaptured: env.PayloadCaptured,
+		BudgetBoundary: env.BudgetBoundary, PayloadCaptured: env.PayloadCaptured, PayloadOptedOut: env.PayloadOptedOut,
 		Attempt: usage.HTTPAttemptCompletion{ID: last.ID, Ordinal: last.Ordinal, ProviderID: last.ProviderID, UpstreamModel: last.UpstreamModel,
 			StartedAt: last.StartedAt, CompletedAt: fact.StartedAt.Add(max(fact.Duration, 0)), StatusCode: OptionalStatus(fact.Status),
 			Committed: fact.Committed, LatencyMS: Milliseconds(fact.Duration), FirstByteMS: OptionalMilliseconds(fact.FirstByte)},

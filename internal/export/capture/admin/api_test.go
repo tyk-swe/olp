@@ -22,3 +22,32 @@ func TestCreateRejectsInvalidProjectIDBeforeDB(t *testing.T) {
 		t.Fatalf("got error %v, want 422 validation_failed on project_id", err)
 	}
 }
+
+func TestAllowClientOptOutCreateAndUpdate(t *testing.T) {
+	t.Parallel()
+	defaults := (createRequest{}).settings(nil)
+	if !defaults.AllowClientOptOut {
+		t.Fatal("createRequest.settings defaulted AllowClientOptOut to false, want true")
+	}
+
+	disabled := false
+	locked := (createRequest{AllowClientOptOut: &disabled}).settings(nil)
+	if locked.AllowClientOptOut {
+		t.Fatal("createRequest.settings ignored explicit AllowClientOptOut=false")
+	}
+
+	kept := (updateRequest{}).apply(locked)
+	if kept.AllowClientOptOut {
+		t.Fatal("empty updateRequest changed AllowClientOptOut from false to true")
+	}
+
+	enabled := true
+	reopened := (updateRequest{AllowClientOptOut: &enabled}).apply(locked)
+	if !reopened.AllowClientOptOut {
+		t.Fatal("updateRequest failed to set AllowClientOptOut to true")
+	}
+
+	if (updateRequest{Enabled: &disabled, AllowClientOptOut: &disabled}).disablesOnly() {
+		t.Fatal("disablesOnly returned true when allow_client_opt_out was also patched")
+	}
+}

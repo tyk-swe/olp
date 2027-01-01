@@ -18,6 +18,7 @@ const (
 	dropSpoiled
 	dropEmpty
 	dropStale
+	dropClientOptOut
 )
 
 var reasonLabels = [...]string{
@@ -30,6 +31,7 @@ var reasonLabels = [...]string{
 	dropSpoiled:              "spoiled",
 	dropEmpty:                "empty",
 	dropStale:                "stale",
+	dropClientOptOut:         "client_opt_out",
 }
 
 var (
@@ -38,7 +40,7 @@ var (
 	activeCollectors     = metric.Gauge("olp_capture_active_collectors", "Payload capture collectors currently in use.")
 	queuedTotal          = metric.Counter("olp_capture_queued_total", "Payload captures accepted into the in-memory queue.")
 	deliveredTotal       = metric.Counter("olp_capture_delivered_total", "Payload captures delivered to their sink.")
-	droppedTotal         = metric.Counter("olp_capture_dropped_total", "Payload captures dropped by bounds or staleness.")
+	droppedTotal         = metric.Counter("olp_capture_dropped_total", "Payload captures dropped by bounds, staleness, or client opt-out.")
 	failedTotal          = metric.Counter("olp_capture_failed_total", "Payload capture deliveries that failed.")
 	redactionFailedTotal = metric.Counter("olp_capture_redaction_failed_total", "Captures refused because redaction could not apply.")
 )

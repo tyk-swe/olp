@@ -78,6 +78,7 @@ type Envelope struct {
 	Usage               *wire.Usage // nil when the upstream reported no usage
 	Attempts            []AttemptFact
 	PayloadCaptured     bool
+	PayloadOptedOut     bool
 }
 
 // AttemptFact records one credential attempt against one target.

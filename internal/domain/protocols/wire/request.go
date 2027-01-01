@@ -69,6 +69,23 @@ func (r *Request) WithField(name string, value json.RawMessage) (*Request, error
 	return &out, nil
 }
 
+// WithoutSourceMember drops a member the gateway consumes itself. It leaves the
+// immutable source rather than becoming an overlay, so strict routes still see
+// untransformed caller input. It must run before any overlay is applied.
+func (r *Request) WithoutSourceMember(pointer string) (*Request, error) {
+	doc, err := oif.Apply(r.source.Document(), []oif.Change{{Pointer: pointer, Remove: true, Origin: oif.ResourceBinding, Reason: "gateway control"}})
+	if err != nil {
+		return nil, err
+	}
+	source, err := oif.NewRequest(r.source.Descriptor(), doc)
+	if err != nil {
+		return nil, err
+	}
+	out := *r
+	out.source = source
+	return &out, nil
+}
+
 // WithResourceBindings overlays exact, dialect-owned reference positions. The
 // caller must establish live resource authority before invoking it; identity
 // preparation independently checks the dialect's declared pointer patterns.

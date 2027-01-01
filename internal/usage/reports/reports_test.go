@@ -599,6 +599,7 @@ func TestRequestCSVFormatAndColumns(t *testing.T) {
 				Operation:           "chat.completions",
 				Surface:             "openai",
 				StartedAt:           started,
+				PayloadOptedOut:     true,
 			},
 		},
 	}
@@ -607,9 +608,9 @@ func TestRequestCSVFormatAndColumns(t *testing.T) {
 		t.Fatalf("RequestCSV: %v", err)
 	}
 	want := strings.Join([]string{
-		"request_id,runtime_generation_id,api_key_id,origin,parent_request_id,route,operation,surface,started_at,completed_at,status_code,error_class,total_latency_ms,first_byte_ms,attempt_count,input_tokens,output_tokens,cached_input_tokens,cache_write_input_tokens,cache_write_5m_input_tokens,cache_write_1h_input_tokens,audio_input_tokens,cached_audio_input_tokens,audio_output_tokens,image_input_tokens,cached_image_input_tokens,image_output_tokens,training_tokens,storage_byte_seconds,cache_token_seconds,container_sessions,estimated_cost,charge,currency,unpriced,usage_complete,end_user_digest,session_id,payload_captured",
-		`11111111-1111-7111-8111-111111111111,22222222-2222-7222-8222-222222222222,aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee,caller,,chat-prod,chat.completions,openai,2026-06-01T12:00:00Z,2026-06-01T12:00:00.15Z,200,,150,40,1,100,50,,,,,,,,,,,,,,"{""small"":2}",0.0012,0.0012,USD,false,true,abcd,sess-42,true`,
-		`33333333-3333-7333-8333-333333333333,22222222-2222-7222-8222-222222222222,,caller,,chat-prod,chat.completions,openai,2026-06-01T12:00:00Z,,,,,,0,,,,,,,,,,,,,,,,,,,,,,,,false`,
+		"request_id,runtime_generation_id,api_key_id,origin,parent_request_id,route,operation,surface,started_at,completed_at,status_code,error_class,total_latency_ms,first_byte_ms,attempt_count,input_tokens,output_tokens,cached_input_tokens,cache_write_input_tokens,cache_write_5m_input_tokens,cache_write_1h_input_tokens,audio_input_tokens,cached_audio_input_tokens,audio_output_tokens,image_input_tokens,cached_image_input_tokens,image_output_tokens,training_tokens,storage_byte_seconds,cache_token_seconds,container_sessions,estimated_cost,charge,currency,unpriced,usage_complete,end_user_digest,session_id,payload_captured,payload_opted_out",
+		`11111111-1111-7111-8111-111111111111,22222222-2222-7222-8222-222222222222,aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee,caller,,chat-prod,chat.completions,openai,2026-06-01T12:00:00Z,2026-06-01T12:00:00.15Z,200,,150,40,1,100,50,,,,,,,,,,,,,,"{""small"":2}",0.0012,0.0012,USD,false,true,abcd,sess-42,true,false`,
+		`33333333-3333-7333-8333-333333333333,22222222-2222-7222-8222-222222222222,,caller,,chat-prod,chat.completions,openai,2026-06-01T12:00:00Z,,,,,,0,,,,,,,,,,,,,,,,,,,,,,,,false,true`,
 		"",
 	}, "\r\n")
 	if string(got) != want {

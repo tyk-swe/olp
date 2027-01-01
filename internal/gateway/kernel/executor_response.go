@@ -39,22 +39,23 @@ type Accounting struct {
 	attemptStartedAt time.Time
 	sensitive        egress.Sensitive
 
-	recordOnce    sync.Once
-	admissionOnce sync.Once
-	facts         []events.AttemptFact
-	Failure       *fault.Error
-	dispatched    bool
-	holds         quota.Holds
-	lease         *admission.Lease
-	costGrowMu    sync.Mutex
-	modelCosts    modelCostHolds
-	sessionDebit  *workflow.Debit
-	firstStep     *modelStepAccounting
-	deferred      *events.Deferred
-	capture       *capture.Collector
-	reasoning     *reasoning.Session
-	cache         *respcache.State
-	guard         guardeval.State
+	recordOnce        sync.Once
+	admissionOnce     sync.Once
+	facts             []events.AttemptFact
+	Failure           *fault.Error
+	dispatched        bool
+	holds             quota.Holds
+	lease             *admission.Lease
+	costGrowMu        sync.Mutex
+	modelCosts        modelCostHolds
+	sessionDebit      *workflow.Debit
+	firstStep         *modelStepAccounting
+	deferred          *events.Deferred
+	capture           *capture.Collector
+	captureResolution capture.Resolution
+	reasoning         *reasoning.Session
+	cache             *respcache.State
+	guard             guardeval.State
 }
 
 type Settlement struct {
@@ -94,6 +95,7 @@ func (x *Run) envelope(out *Outcome, status int, completedAt time.Time) events.E
 	env.FirstByte = x.Accounting.firstByte
 	env.Origin, env.ParentRequestID = x.lineage.origin, x.lineage.parent
 	env.EvaluatorGuardrailID, env.GuardrailDecisions = x.lineage.evaluatorGuardrailID, x.Accounting.guard.Evidence()
+	env.PayloadOptedOut = x.Accounting.captureResolution.OptedOut()
 	x.Accounting.resolveEnvelope(&env, out)
 	return env
 }

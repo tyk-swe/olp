@@ -107,6 +107,7 @@ type Event struct {
 	UsageComplete   bool      `json:"usage_complete"`
 	Unpriced        bool      `json:"unpriced"`
 	PayloadCaptured bool      `json:"payload_captured"`
+	PayloadOptedOut bool      `json:"payload_opted_out,omitempty"`
 	Attempts        []Attempt `json:"attempts"`
 }
 

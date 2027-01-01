@@ -425,6 +425,7 @@ func TestCORSExposesFailoverHeadersOnError(t *testing.T) {
 	exposed := resp.Header.Get("Access-Control-Expose-Headers")
 	for _, want := range []string{
 		"X-Request-Id",
+		"X-OLP-Capture",
 		"X-OLP-Attempts",
 		"X-OLP-Retries",
 		"X-OLP-Fallbacks",

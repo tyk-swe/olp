@@ -114,6 +114,7 @@ type RequestListItem struct {
 	UsageComplete   *bool    `json:"usage_complete"`
 	EndUserDigest   string   `json:"end_user_digest"`
 	PayloadCaptured bool     `json:"payload_captured"`
+	PayloadOptedOut bool     `json:"payload_opted_out"`
 	FeedbackCount   int64    `json:"feedback_count"`
 	FeedbackScore   *float64 `json:"feedback_score"`
 }
@@ -197,7 +198,7 @@ const requestListSelectColumns = `r.id::text, encode(r.trace_id, 'hex'), NULLIF(
         u.audio_input_tokens, u.cached_audio_input_tokens, u.audio_output_tokens,
         u.image_input_tokens, u.cached_image_input_tokens, u.image_output_tokens,
         u.estimated_cost, u.charge, u.currency, u.unpriced, u.usage_complete, r.end_user_digest,
-        r.origin, r.parent_request_id::text, r.budget_boundary, r.payload_captured, r.evaluator_guardrail_id::text, r.cache_result, u.training_tokens, u.storage_byte_seconds, u.cache_token_seconds,
+        r.origin, r.parent_request_id::text, r.budget_boundary, r.payload_captured, r.payload_opted_out, r.evaluator_guardrail_id::text, r.cache_result, u.training_tokens, u.storage_byte_seconds, u.cache_token_seconds,
         COALESCE(fb.feedback_count, 0), fb.feedback_score`
 
 const requestUsageTotalsSelect = `SUM(f.training_tokens)::bigint AS training_tokens,
@@ -262,7 +263,7 @@ const matchedRequestSelectColumns = `r.id, r.trace_id, NULLIF(r.attribution->>'s
         r.route_slug, r.operation, r.surface, r.started_at, r.completed_at,
         r.status_code, r.error_class, r.total_latency_ms, r.first_byte_ms,
         r.attempt_count, r.end_user_digest, r.origin, r.parent_request_id,
-        r.budget_boundary, r.payload_captured, r.evaluator_guardrail_id, r.cache_result`
+        r.budget_boundary, r.payload_captured, r.payload_opted_out, r.evaluator_guardrail_id, r.cache_result`
 
 const requestPageSelectColumns = `r.id::text, encode(r.trace_id, 'hex'), r.session_id, r.runtime_generation_id::text, r.api_key_id::text,
         r.route_slug, r.operation, r.surface, r.started_at, r.completed_at,
@@ -272,7 +273,7 @@ const requestPageSelectColumns = `r.id::text, encode(r.trace_id, 'hex'), r.sessi
         u.audio_input_tokens, u.cached_audio_input_tokens, u.audio_output_tokens,
         u.image_input_tokens, u.cached_image_input_tokens, u.image_output_tokens,
         u.estimated_cost, u.charge, u.currency, u.unpriced, u.usage_complete, r.end_user_digest,
-        r.origin, r.parent_request_id::text, r.budget_boundary, r.payload_captured, r.evaluator_guardrail_id::text, r.cache_result, u.training_tokens, u.storage_byte_seconds, u.cache_token_seconds`
+        r.origin, r.parent_request_id::text, r.budget_boundary, r.payload_captured, r.payload_opted_out, r.evaluator_guardrail_id::text, r.cache_result, u.training_tokens, u.storage_byte_seconds, u.cache_token_seconds`
 
 const requestFeedbackScoreExpr = `CASE WHEN SUM(rf.weight) > 0 THEN SUM(rf.value * rf.weight) / SUM(rf.weight) ELSE AVG(rf.value) END`
 
@@ -400,7 +401,7 @@ func (s *RequestListItem) scanTargets() []any {
 		&s.AudioInputTokens, &s.CachedAudioInputTokens, &s.AudioOutputTokens,
 		&s.ImageInputTokens, &s.CachedImageInputTokens, &s.ImageOutputTokens,
 		&s.EstimatedCost, &s.Charge, &s.Currency, &s.Unpriced, &s.UsageComplete, &s.EndUserDigest,
-		&s.Origin, &s.ParentRequestID, &s.BudgetBoundary, &s.PayloadCaptured, &s.EvaluatorGuardrailID, &s.CacheResult, &s.TrainingTokens, &s.StorageByteSeconds, &s.CacheTokenSeconds,
+		&s.Origin, &s.ParentRequestID, &s.BudgetBoundary, &s.PayloadCaptured, &s.PayloadOptedOut, &s.EvaluatorGuardrailID, &s.CacheResult, &s.TrainingTokens, &s.StorageByteSeconds, &s.CacheTokenSeconds,
 		&s.FeedbackCount, &s.FeedbackScore}
 }
 

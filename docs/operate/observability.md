@@ -345,8 +345,8 @@ Managed export, notification, and pending FOCUS dataset metrics report shared da
 | `olp_focus_dataset_deliveries_total` | Counter | `sink`, `outcome` | Process-local FOCUS dataset deliveries (`delivered` or `failed`) per sink |
 | `olp_capture_queued_total` | Counter | None | Payload captures accepted into the process-local memory queue |
 | `olp_capture_delivered_total` | Counter | None | Payload captures successfully delivered to their sink |
-| `olp_capture_dropped_total` | Counter | None | Payload captures dropped due to memory, rate, or staleness bounds |
-| `olp_capture_dropped_by_reason_total` | Counter | `reason` | Dropped captures by cause (`redaction_unavailable`, `redaction_failed`, `collector_limit`, `too_large`, `budget_exceeded`, `queue_full`, `spoiled`, `empty`, or `stale`) |
+| `olp_capture_dropped_total` | Counter | None | Payload captures dropped due to memory, rate, or staleness bounds, or client opt-out |
+| `olp_capture_dropped_by_reason_total` | Counter | `reason` | Dropped captures by cause (`redaction_unavailable`, `redaction_failed`, `collector_limit`, `too_large`, `budget_exceeded`, `queue_full`, `spoiled`, `empty`, `stale`, or `client_opt_out`) |
 | `olp_capture_queue_depth` | Gauge | None | Captures waiting in the local delivery queue |
 | `olp_capture_active_collectors` | Gauge | None | Active payload collectors on this replica |
 | `olp_capture_failed_total` | Counter | None | Payload capture sink deliveries that failed |

@@ -3102,9 +3102,11 @@ type BudgetWindowKind string
 
 // CapturePolicy defines model for CapturePolicy.
 type CapturePolicy struct {
-	Enabled        bool               `json:"enabled"`
-	EndUserDigests []string           `json:"end_user_digests"`
-	Etag           openapi_types.UUID `json:"etag"`
+	// AllowClientOptOut When true, callers may suppress payload capture per request via X-OLP-Capture: none, x-portkey-debug: false, or OpenAI metadata["no-log"]: true. When false, caller opt-out signals are ignored.
+	AllowClientOptOut *bool              `json:"allow_client_opt_out,omitempty"`
+	Enabled           bool               `json:"enabled"`
+	EndUserDigests    []string           `json:"end_user_digests"`
+	Etag              openapi_types.UUID `json:"etag"`
 
 	// ExpiresAt UTC deadline for collecting and enqueueing payloads. Null means no expiry.
 	ExpiresAt nullable.Nullable[time.Time] `json:"expires_at"`

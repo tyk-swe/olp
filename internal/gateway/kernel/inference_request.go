@@ -219,7 +219,11 @@ func (q inferenceRequest) parse(body []byte, doc oif.Document) (*wire.Request, *
 	if err := protocols.ValidateInlineMedia(parsed, q.server.Config.InlineMedia); err != nil {
 		return nil, fault.Request(err)
 	}
-	var err error
+	parsed, noLog, err := consumeNoLog(parsed)
+	if err != nil {
+		return nil, fault.InvalidRequest("invalid_request", `metadata["no-log"] could not be removed from the request.`, nil)
+	}
+	x.model.generation.noLog = noLog
 	x.model.generation.parsed, x.model.generation.approval, err = workflow.StripApproval(parsed)
 	if err != nil {
 		return nil, fault.InvalidRequest("invalid_request", "The workflow approval could not be removed from the request.", nil)
@@ -293,10 +297,52 @@ func (q inferenceRequest) plan(caller inferenceCaller, parsed *wire.Request) *fa
 	if e := q.prepareWorkflow(caller.token); e != nil {
 		return e
 	}
+	captureOptOut, e := captureOptOutSignal(x.Identity, x.model.generation.noLog)
+	if e != nil {
+		return e
+	}
 	if s.capture != nil && x.model.prompt == nil && x.model.workflow == nil && x.lineage.origin == "" && x.OperationName() == "generation" {
-		x.Accounting.capture = s.capture.Resolve(x.captureProject(), x.Plan.named().Slug, x.Caller.keyID, x.Caller.endUserDigest, x.Identity.accountingID())
+		x.Accounting.capture, x.Accounting.captureResolution = s.capture.Resolve(x.captureProject(), x.Plan.named().Slug, x.Caller.keyID, x.Caller.endUserDigest, x.Identity.accountingID(), captureOptOut)
 	}
 	return nil
+}
+
+const captureHeader = "X-OLP-Capture"
+
+func captureOptOutSignal(identity Identity, bodyNoLog bool) (bool, *fault.Error) {
+	optedOut := false
+	for _, value := range identity.captureHeader {
+		for item := range strings.SplitSeq(value, ",") {
+			if !strings.EqualFold(strings.TrimSpace(item), "none") {
+				param := captureHeader
+				return false, fault.InvalidRequest("invalid_request", `X-OLP-Capture only supports "none".`, &param)
+			}
+			optedOut = true
+		}
+	}
+	return optedOut || identity.portkeyNoLog || bodyNoLog, nil
+}
+
+// consumeNoLog removes metadata["no-log"]: true from an OpenAI request and
+// reports whether it was there. It is addressed to the gateway: OpenAI metadata
+// holds only strings, and translated routes refuse non-empty metadata.
+func consumeNoLog(parsed *wire.Request) (*wire.Request, bool, error) {
+	if parsed.Family.Surface() != "openai" {
+		return parsed, false, nil
+	}
+	meta, ok := parsed.OIF().Document().Root().Lookup("metadata")
+	if !ok || meta.Kind() != oif.Object {
+		return parsed, false, nil
+	}
+	if noLog, ok := meta.Lookup("no-log"); !ok || noLog.Raw() != "true" {
+		return parsed, false, nil
+	}
+	pointer := "/metadata"
+	if meta.Len() > 1 {
+		pointer += "/no-log"
+	}
+	clean, err := parsed.WithoutSourceMember(pointer)
+	return clean, true, err
 }
 
 func (q inferenceRequest) prepareWorkflow(token string) *fault.Error {

@@ -1090,6 +1090,10 @@
             ],
             "description": "Mandatory TTL in seconds (60 to 2592000) when local_retention_enabled is true; null otherwise."
           },
+          "allow_client_opt_out": {
+            "type": "boolean",
+            "description": "When true, callers may suppress payload capture per request via X-OLP-Capture: none, x-portkey-debug: false, or OpenAI metadata[\"no-log\"]: true. When false, caller opt-out signals are ignored."
+          },
           "etag": {
             "format": "uuid",
             "type": "string"
@@ -1205,6 +1209,10 @@
               "null"
             ],
             "description": "Mandatory TTL in seconds (60 to 2592000) when local_retention_enabled is true."
+          },
+          "allow_client_opt_out": {
+            "type": "boolean",
+            "description": "Allow callers to opt out of payload capture per request (defaults to true). Set to false to enforce mandatory capture."
           }
         },
         "required": [
@@ -1287,6 +1295,10 @@
               "null"
             ],
             "description": "Mandatory TTL in seconds (60 to 2592000) when local_retention_enabled is true; send null when disabling."
+          },
+          "allow_client_opt_out": {
+            "type": "boolean",
+            "description": "Allow or disallow per-request caller opt-out from payload capture."
           }
         }
       },

@@ -20,10 +20,10 @@ func CompleteRequestHTTPTx(ctx context.Context, tx pgx.Tx, c usage.HTTPCompletio
 	err := tx.QueryRow(ctx, `SELECT completed_at IS NOT NULL,
 	 completed_at IS NOT DISTINCT FROM $5::timestamptz AND status_code IS NOT DISTINCT FROM $6::integer
 	 AND error_class IS NOT DISTINCT FROM $7::text AND total_latency_ms IS NOT DISTINCT FROM $8::integer
-	 AND first_byte_ms IS NOT DISTINCT FROM $9::integer AND budget_boundary=$10 AND payload_captured=$11
+	 AND first_byte_ms IS NOT DISTINCT FROM $9::integer AND budget_boundary=$10 AND payload_captured=$11 AND payload_opted_out=$12
 	 FROM olp.requests WHERE id=$1 AND started_at=$2 AND api_key_id=$3
 	 AND EXISTS (SELECT 1 FROM olp.request_metadata_event_receipts WHERE event_id=$4 AND request_id=$1 AND status='fact_persisted') FOR UPDATE`,
-		c.RequestID, c.RequestStartedAt, c.APIKeyID, c.EventID, c.CompletedAt, c.StatusCode, c.ErrorClass, c.LatencyMS, c.FirstByteMS, c.BudgetBoundary, c.PayloadCaptured).Scan(&completed, &matches)
+		c.RequestID, c.RequestStartedAt, c.APIKeyID, c.EventID, c.CompletedAt, c.StatusCode, c.ErrorClass, c.LatencyMS, c.FirstByteMS, c.BudgetBoundary, c.PayloadCaptured, c.PayloadOptedOut).Scan(&completed, &matches)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -51,8 +51,8 @@ func CompleteRequestHTTPTx(ctx context.Context, tx pgx.Tx, c usage.HTTPCompletio
 		}
 		return nil
 	}
-	if _, err = tx.Exec(ctx, `UPDATE olp.requests SET completed_at=$3,status_code=$4,error_class=$5,total_latency_ms=$6,first_byte_ms=$7,budget_boundary=$8,payload_captured=$9 WHERE id=$1 AND started_at=$2`,
-		c.RequestID, c.RequestStartedAt, c.CompletedAt, c.StatusCode, c.ErrorClass, c.LatencyMS, c.FirstByteMS, c.BudgetBoundary, c.PayloadCaptured); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE olp.requests SET completed_at=$3,status_code=$4,error_class=$5,total_latency_ms=$6,first_byte_ms=$7,budget_boundary=$8,payload_captured=$9,payload_opted_out=$10 WHERE id=$1 AND started_at=$2`,
+		c.RequestID, c.RequestStartedAt, c.CompletedAt, c.StatusCode, c.ErrorClass, c.LatencyMS, c.FirstByteMS, c.BudgetBoundary, c.PayloadCaptured, c.PayloadOptedOut); err != nil {
 		return fmt.Errorf("complete original HTTP history: %w", err)
 	}
 	if _, err = tx.Exec(ctx, `UPDATE olp.attempts SET completed_at=$2,status_code=$3,error_class=$4,committed=$5,latency_ms=$6,first_byte_ms=$7,

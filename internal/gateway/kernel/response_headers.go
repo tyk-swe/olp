@@ -150,6 +150,12 @@ func (x *Run) metadataHeaders(l *fault.HeaderList, text []byte, includeCost, has
 	return text
 }
 
+func (x *Run) captureHeaders(h http.Header) {
+	if value := x.Accounting.captureResolution.HeaderValue(); value != "" {
+		h.Set(captureHeader, value)
+	}
+}
+
 // ResponseHeaders adds what a successful response says about the key's
 // allowance, safe failover telemetry, and, for a key that opted in, about how
 // it was served, to the headers that are about to be committed with it. It runs
@@ -167,6 +173,7 @@ func (x *Run) ResponseHeaders(h http.Header, streamed bool) {
 		x.Accounting.cache.Discard()
 	}
 	x.Accounting.cache.Headers(h)
+	x.captureHeaders(h)
 	x.guardrailHeaders(h, streamed, false)
 	surface, state := x.Identity.clientSurface(), x.Accounting.lease.RateState()
 	reset := x.Accounting.lease.RateReset()
@@ -204,6 +211,7 @@ func (x *Run) ErrorHeaders(h http.Header) {
 	if x == nil {
 		return
 	}
+	x.captureHeaders(h)
 	x.guardrailHeaders(h, false, false)
 	if !x.hasFailoverTelemetry() {
 		return

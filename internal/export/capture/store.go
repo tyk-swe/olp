@@ -6,6 +6,7 @@ const PolicyJSON = `jsonb_build_object('id',p.id,'project_id',p.project_id,'rout
  'sample_ratio',p.sample_ratio,'include',p.include,'redact',p.redact,'key_ids',p.key_ids,'end_user_digests',p.end_user_digests,
  'max_bytes',p.max_bytes,'enabled',p.enabled,'etag',p.etag,'expires_at',p.expires_at,
  'local_retention_enabled',p.local_retention_enabled,'local_retention_ttl_seconds',p.local_retention_ttl_seconds,
+ 'allow_client_opt_out',p.allow_client_opt_out,
  'redactor_revisions',COALESCE((SELECT jsonb_agg(jsonb_build_object('name',b.name,'guardrail_id',v.guardrail_id,'revision_id',v.id,'revision',v.revision,'type',g.type) ORDER BY b.position)
  FROM olp.capture_redactors b JOIN olp.guardrail_revisions v ON v.id=b.revision_id JOIN olp.guardrails g ON g.id=v.guardrail_id WHERE b.policy_id=p.id),'[]'::jsonb))`
 

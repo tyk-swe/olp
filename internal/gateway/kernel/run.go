@@ -130,6 +130,7 @@ type generationCall struct {
 	controls     *mcp.WorkflowControls
 	parsed       *wire.Request
 	approval     json.RawMessage
+	noLog        bool
 	resources    *refs.Bindings
 	emit         wire.Emit
 	continuation *refs.Continuation
