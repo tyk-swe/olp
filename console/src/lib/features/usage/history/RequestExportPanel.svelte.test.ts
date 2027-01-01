@@ -35,9 +35,9 @@ describe('RequestExportPanel', () => {
     let receivedBody: Record<string, unknown> | null = null;
     serve(
       routes({
-        'GET /api/v1/requests/exports/field-restrictions': () => baseRestrictions,
-        'GET /api/v1/requests/exports': () => ({ items: [] }),
-        'POST /api/v1/requests/exports': async (request) => {
+        'GET /api/v1/request-exports/field-restrictions': () => baseRestrictions,
+        'GET /api/v1/request-exports': () => ({ items: [] }),
+        'POST /api/v1/request-exports': async (request) => {
           receivedBody = (await request.json()) as Record<string, unknown>;
           return createdJob;
         }
@@ -116,9 +116,9 @@ describe('RequestExportPanel', () => {
 
     serve(
       routes({
-        'GET /api/v1/requests/exports/field-restrictions': () => baseRestrictions,
-        'GET /api/v1/requests/exports': listSpy,
-        'POST /api/v1/requests/exports/exp-2/cancel': cancelSpy
+        'GET /api/v1/request-exports/field-restrictions': () => baseRestrictions,
+        'GET /api/v1/request-exports': listSpy,
+        'POST /api/v1/request-exports/exp-2/cancel': cancelSpy
       }),
       ['read', 'usage']
     );

@@ -26674,6 +26674,355 @@
         ]
       }
     },
+    "/api/v1/request-exports": {
+      "get": {
+        "summary": "List async request export jobs",
+        "description": "Lists asynchronous request log export jobs created by the caller, newest first.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "listRequestExports",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Async request export jobs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestExportJobListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create async request export job",
+        "description": "Queues a background export job producing a gzip-compressed CSV or JSONL artifact up to 50,000 rows.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "createRequestExport",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequestExportRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Export job queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestExportJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/api/v1/request-exports/field-restrictions": {
+      "get": {
+        "summary": "Get export field restrictions",
+        "description": "Returns installation-wide denied export fields, whether the caller can export captured payload fields, and the available fields for each export format.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "getRequestExportFieldRestrictions",
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Export field restrictions and format schemas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportFieldRestrictionsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/request-exports/{export_id}": {
+      "get": {
+        "summary": "Get async request export job",
+        "description": "Returns the status, progress, and artifact metadata for an async request export job.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "getRequestExport",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestExportId"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Export job details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestExportJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete async request export job",
+        "description": "Deletes a non-running async request export job and removes its stored artifact.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "deleteRequestExport",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestExportId"
+          }
+        ],
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Export job deleted."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/request-exports/{export_id}/cancel": {
+      "post": {
+        "summary": "Cancel async request export job",
+        "description": "Cancels a queued or running async request export job and cleans up any partial artifact.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "cancelRequestExport",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestExportId"
+          }
+        ],
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated export job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestExportJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/request-exports/{export_id}/download": {
+      "get": {
+        "summary": "Download completed request export artifact",
+        "description": "Streams the gzip-compressed CSV or JSONL export artifact for a completed async export job.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "downloadRequestExport",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestExportId"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Gzip-compressed export artifact.",
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "description": "Export artifact has expired or is no longer available."
+          }
+        }
+      }
+    },
     "/api/v1/request-metadata/gateway-epochs": {
       "get": {
         "operationId": "list_request_metadata_gateway_epochs",
@@ -27397,355 +27746,6 @@
           },
           "422": {
             "description": "Export exceeds the bounded record or byte limit."
-          }
-        }
-      }
-    },
-    "/api/v1/requests/exports": {
-      "get": {
-        "summary": "List async request export jobs",
-        "description": "Lists asynchronous request log export jobs created by the caller, newest first.",
-        "tags": [
-          "requests"
-        ],
-        "operationId": "listRequestExports",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            }
-          }
-        ],
-        "security": [
-          {
-            "sessionCookie": [
-              "usage"
-            ]
-          },
-          {
-            "managementToken": [
-              "usage"
-            ]
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Async request export jobs.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RequestExportJobListResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      },
-      "post": {
-        "summary": "Create async request export job",
-        "description": "Queues a background export job producing a gzip-compressed CSV or JSONL artifact up to 50,000 rows.",
-        "tags": [
-          "requests"
-        ],
-        "operationId": "createRequestExport",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateRequestExportRequest"
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "csrfToken": [],
-            "sessionCookie": [
-              "usage"
-            ]
-          },
-          {
-            "managementToken": [
-              "usage"
-            ]
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": "Export job queued.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RequestExportJob"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          }
-        }
-      }
-    },
-    "/api/v1/requests/exports/field-restrictions": {
-      "get": {
-        "summary": "Get export field restrictions",
-        "description": "Returns installation-wide denied export fields, whether the caller can export captured payload fields, and the available fields for each export format.",
-        "tags": [
-          "requests"
-        ],
-        "operationId": "getRequestExportFieldRestrictions",
-        "security": [
-          {
-            "sessionCookie": [
-              "usage"
-            ]
-          },
-          {
-            "managementToken": [
-              "usage"
-            ]
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Export field restrictions and format schemas.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExportFieldRestrictionsResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      }
-    },
-    "/api/v1/requests/exports/{export_id}": {
-      "get": {
-        "summary": "Get async request export job",
-        "description": "Returns the status, progress, and artifact metadata for an async request export job.",
-        "tags": [
-          "requests"
-        ],
-        "operationId": "getRequestExport",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/RequestExportId"
-          }
-        ],
-        "security": [
-          {
-            "sessionCookie": [
-              "usage"
-            ]
-          },
-          {
-            "managementToken": [
-              "usage"
-            ]
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Export job details.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RequestExportJob"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        }
-      },
-      "delete": {
-        "summary": "Delete async request export job",
-        "description": "Deletes a non-running async request export job and removes its stored artifact.",
-        "tags": [
-          "requests"
-        ],
-        "operationId": "deleteRequestExport",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/RequestExportId"
-          }
-        ],
-        "security": [
-          {
-            "csrfToken": [],
-            "sessionCookie": [
-              "usage"
-            ]
-          },
-          {
-            "managementToken": [
-              "usage"
-            ]
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Export job deleted."
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          }
-        }
-      }
-    },
-    "/api/v1/requests/exports/{export_id}/cancel": {
-      "post": {
-        "summary": "Cancel async request export job",
-        "description": "Cancels a queued or running async request export job and cleans up any partial artifact.",
-        "tags": [
-          "requests"
-        ],
-        "operationId": "cancelRequestExport",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/RequestExportId"
-          }
-        ],
-        "security": [
-          {
-            "csrfToken": [],
-            "sessionCookie": [
-              "usage"
-            ]
-          },
-          {
-            "managementToken": [
-              "usage"
-            ]
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Updated export job.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RequestExportJob"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          }
-        }
-      }
-    },
-    "/api/v1/requests/exports/{export_id}/download": {
-      "get": {
-        "summary": "Download completed request export artifact",
-        "description": "Streams the gzip-compressed CSV or JSONL export artifact for a completed async export job.",
-        "tags": [
-          "requests"
-        ],
-        "operationId": "downloadRequestExport",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/RequestExportId"
-          }
-        ],
-        "security": [
-          {
-            "sessionCookie": [
-              "usage"
-            ]
-          },
-          {
-            "managementToken": [
-              "usage"
-            ]
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Gzip-compressed export artifact.",
-            "content": {
-              "application/gzip": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "410": {
-            "description": "Export artifact has expired or is no longer available."
           }
         }
       }

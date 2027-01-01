@@ -47,3 +47,27 @@ CREATE INDEX request_export_jobs_active_idx
 CREATE INDEX request_export_jobs_expires_idx
     ON olp.request_export_jobs (expires_at ASC)
     WHERE status = 'completed' AND expires_at IS NOT NULL;
+
+ALTER TABLE olp.worker_task_health
+    DROP CONSTRAINT worker_task_health_task_check,
+    ADD CONSTRAINT worker_task_health_task_check CHECK (task = ANY (ARRAY[
+        'request_metadata_consumer'::text,
+        'maintenance'::text,
+        'cost_reconciliation'::text,
+        'request_metadata_gateway_epoch_detection'::text,
+        'media_reconciliation'::text,
+        'notification_delivery'::text,
+        'grant_refresh'::text,
+        'health_probes'::text,
+        'export_delivery'::text,
+        'managed_export_delivery'::text,
+        'focus_export'::text,
+        'billing_import'::text,
+        'batch_settlement'::text,
+        'execution_debits'::text,
+        'retained_settlement'::text,
+        'code_allowance_read'::text,
+        'pricing_sync'::text,
+        'key_rotation'::text,
+        'request_export'::text
+    ]));

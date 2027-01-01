@@ -1513,7 +1513,7 @@
         }
       }
     },
-    "/api/v1/requests/exports/field-restrictions": {
+    "/api/v1/request-exports/field-restrictions": {
       "get": {
         "summary": "Get export field restrictions",
         "description": "Returns installation-wide denied export fields, whether the caller can export captured payload fields, and the available fields for each export format.",
@@ -1553,7 +1553,7 @@
         }
       }
     },
-    "/api/v1/requests/exports": {
+    "/api/v1/request-exports": {
       "get": {
         "summary": "List async request export jobs",
         "description": "Lists asynchronous request log export jobs created by the caller, newest first.",
@@ -1664,7 +1664,7 @@
         }
       }
     },
-    "/api/v1/requests/exports/{export_id}": {
+    "/api/v1/request-exports/{export_id}": {
       "get": {
         "summary": "Get async request export job",
         "description": "Returns the status, progress, and artifact metadata for an async request export job.",
@@ -1755,7 +1755,7 @@
         }
       }
     },
-    "/api/v1/requests/exports/{export_id}/cancel": {
+    "/api/v1/request-exports/{export_id}/cancel": {
       "post": {
         "summary": "Cancel async request export job",
         "description": "Cancels a queued or running async request export job and cleans up any partial artifact.",
@@ -1807,7 +1807,7 @@
         }
       }
     },
-    "/api/v1/requests/exports/{export_id}/download": {
+    "/api/v1/request-exports/{export_id}/download": {
       "get": {
         "summary": "Download completed request export artifact",
         "description": "Streams the gzip-compressed CSV or JSONL export artifact for a completed async export job.",

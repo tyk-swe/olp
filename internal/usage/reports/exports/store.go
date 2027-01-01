@@ -480,7 +480,7 @@ func (s *Store) ClaimNext(ctx context.Context) (Job, bool, error) {
 	job, err := scanJob(s.Pool.QueryRow(
 		ctx,
 		`WITH next_job AS (
-			SELECT id
+			SELECT id AS next_id
 			FROM olp.request_export_jobs
 			WHERE status = 'queued' AND NOT cancel_requested
 			ORDER BY created_at ASC, id ASC
@@ -492,7 +492,7 @@ func (s *Store) ClaimNext(ctx context.Context) (Job, bool, error) {
 		    started_at = now(),
 		    updated_at = now()
 		FROM next_job
-		WHERE j.id = next_job.id
+		WHERE j.id = next_job.next_id
 		RETURNING `+jobSelectColumns,
 	))
 	if errors.Is(err, pgx.ErrNoRows) {

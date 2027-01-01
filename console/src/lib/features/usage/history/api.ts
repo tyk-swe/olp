@@ -62,38 +62,38 @@ export async function exportRequestsJsonl(
 }
 
 export async function getExportFieldRestrictions(signal?: AbortSignal): Promise<ExportFieldRestrictions> {
-  return unwrap(await apiClient.GET('/api/v1/requests/exports/field-restrictions', { signal }));
+  return unwrap(await apiClient.GET('/api/v1/request-exports/field-restrictions', { signal }));
 }
 
 export async function listRequestExports(signal?: AbortSignal): Promise<RequestExportJobListResponse> {
-  return unwrap(await apiClient.GET('/api/v1/requests/exports', { signal }));
+  return unwrap(await apiClient.GET('/api/v1/request-exports', { signal }));
 }
 
 export async function createRequestExport(body: CreateRequestExportRequest): Promise<RequestExportJob> {
-  return unwrap(await apiClient.POST('/api/v1/requests/exports', { body }));
+  return unwrap(await apiClient.POST('/api/v1/request-exports', { body }));
 }
 
 export async function getRequestExport(exportId: string, signal?: AbortSignal): Promise<RequestExportJob> {
   return unwrap(
-    await apiClient.GET('/api/v1/requests/exports/{export_id}', { params: { path: { export_id: exportId } }, signal })
+    await apiClient.GET('/api/v1/request-exports/{export_id}', { params: { path: { export_id: exportId } }, signal })
   );
 }
 
 export async function cancelRequestExport(exportId: string): Promise<RequestExportJob> {
   return unwrap(
-    await apiClient.POST('/api/v1/requests/exports/{export_id}/cancel', { params: { path: { export_id: exportId } } })
+    await apiClient.POST('/api/v1/request-exports/{export_id}/cancel', { params: { path: { export_id: exportId } } })
   );
 }
 
 export async function deleteRequestExport(exportId: string): Promise<void> {
   ensureOk(
-    await apiClient.DELETE('/api/v1/requests/exports/{export_id}', { params: { path: { export_id: exportId } } })
+    await apiClient.DELETE('/api/v1/request-exports/{export_id}', { params: { path: { export_id: exportId } } })
   );
 }
 
 export async function downloadRequestExport(exportId: string, signal?: AbortSignal): Promise<Blob> {
   return unwrap(
-    await apiClient.GET('/api/v1/requests/exports/{export_id}/download', {
+    await apiClient.GET('/api/v1/request-exports/{export_id}/download', {
       params: { path: { export_id: exportId } },
       parseAs: 'blob',
       signal

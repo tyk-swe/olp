@@ -5,9 +5,15 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
+
+func TestAPIRegister(t *testing.T) {
+	api := &API{Access: &access.Server{}}
+	api.Register(http.NewServeMux())
+}
 
 func strPtr(s string) *string { return &s }
 

@@ -61,7 +61,7 @@
   });
   const role = useRole();
   const canSaveLogsToDataset = $derived(role.allows('POST /api/v1/evals/datasets/{dataset_id}/items/from-logs'));
-  const canManageAsyncExports = $derived(role.allows('POST /api/v1/requests/exports'));
+  const canManageAsyncExports = $derived(role.allows('POST /api/v1/request-exports'));
   const exportFilters = $derived(apiRequestFilters(listState.applied));
 
   let saveLogsOpen = $state(false);
