@@ -22,6 +22,7 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
@@ -41,19 +42,24 @@ func (interactionRuntime) Secret(context.Context, *release.Release, string) ([]b
 
 func TestNonStoredInteractionRelay(t *testing.T) {
 	t.Parallel()
-	const start = "id: cursor\nevent: interaction.created\nretry: 50\ndata: " + `{"event_type":"interaction.created","interaction":{"id":"turn","model":"private-model"}}` + "\n\n"
-	const done = "data: " + `{"event_type":"interaction.completed","interaction":{"id":"turn","status":"completed","usage":{"total_input_tokens":4,"total_output_tokens":2}}}` + "\n\n"
+	const start = "id: cursor\nevent: interaction.start\nretry: 50\ndata: " + `{"event_type":"interaction.start","interaction":{"id":"turn","model":"private-model"}}` + "\n\n"
+	const contentStart = "event: content.start\ndata: " + `{"event_type":"content.start","index":0,"content":{"type":"text"}}` + "\n\n"
+	const contentDelta = "event: content.delta\ndata: " + `{"event_type":"content.delta","index":0,"delta":{"type":"text","text":"hello"}}` + "\n\n"
+	const contentStop = "event: content.stop\ndata: " + `{"event_type":"content.stop","index":0}` + "\n\n"
+	const done = "event: interaction.complete\ndata: " + `{"event_type":"interaction.complete","interaction":{"id":"turn","status":"completed","usage":{"total_input_tokens":4,"total_output_tokens":2}}}` + "\n\n"
 	const failure = "data: " + `{"event_type":"error","error":{"message":"invalid fixture-secret"}}` + "\n\n"
 	for _, tc := range []struct {
 		name, stream, class string
 		frames              int
+		delivery            usage.ClientState
 	}{
-		{"complete", start + done, kernel.ClassSuccess, 2},
-		{"failed", start + failure, kernel.ClassUpstreamServer, 2},
-		{"truncated", start, kernel.ClassProtocol, 1},
-		{"identity changed", start + strings.Replace(done, `"turn"`, `"other"`, 1), kernel.ClassProtocol, 1},
-		{"missing creation", done, kernel.ClassProtocol, 0},
-		{"duplicate creation", start + start, kernel.ClassProtocol, 1},
+		{"complete", start + contentStart + contentDelta + contentStop + done, kernel.ClassSuccess, 5, usage.ClientTerminal},
+		{"failed", start + failure, kernel.ClassUpstreamServer, 2, usage.ClientTerminal},
+		{"truncated after content.stop", start + contentStart + contentDelta + contentStop, kernel.ClassProtocol, 4, usage.ClientActionable},
+		{"truncated", start, kernel.ClassProtocol, 1, usage.ClientPartial},
+		{"identity changed", start + strings.Replace(done, `"turn"`, `"other"`, 1), kernel.ClassProtocol, 1, usage.ClientPartial},
+		{"missing start", done, kernel.ClassProtocol, 0, ""},
+		{"duplicate start", start + start, kernel.ClassProtocol, 1, usage.ClientPartial},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -96,6 +102,9 @@ func TestNonStoredInteractionRelay(t *testing.T) {
 			if (err != nil) != (tc.class == kernel.ClassProtocol) || fact.Class != tc.class || committed != (tc.frames > 0) ||
 				fact.Committed != committed || strings.Count(body, "data: ") != tc.frames {
 				t.Fatalf("committed %t class %s err %v body %s", committed, fact.Class, err, body)
+			}
+			if tc.delivery != "" && fact.Interaction.ClientState != tc.delivery {
+				t.Fatalf("delivery state = %q, want %q", fact.Interaction.ClientState, tc.delivery)
 			}
 			if committed && (!w.Flushed || w.Header().Get("X-Should-Retry") != "false" ||
 				w.Header().Get("Content-Type") != "text/event-stream" || !strings.Contains(body, "public-route") ||
@@ -160,8 +169,8 @@ func TestInteractionStreamCommittedFailuresAndCancellation(t *testing.T) {
 	const (
 		upstreamID = "turn-upstream-secret"
 		localID    = "int_local_1"
-		start      = "data: " + `{"event_type":"interaction.created","interaction":{"id":"` + upstreamID + `","model":"private-model"}}` + "\n\n"
-		wrongID    = "data: " + `{"event_type":"interaction.completed","interaction":{"id":"other-id","status":"completed"}}` + "\n\n"
+		start      = "data: " + `{"event_type":"interaction.start","interaction":{"id":"` + upstreamID + `","model":"private-model"}}` + "\n\n"
+		wrongID    = "data: " + `{"event_type":"interaction.complete","interaction":{"id":"other-id","status":"completed"}}` + "\n\n"
 		unboundPrv = "data: " + `{"event_type":"interaction.status_update","interaction":{"id":"` + upstreamID + `","previous_interaction_id":"parent-upstream"}}` + "\n\n"
 		statusUpd  = "data: " + `{"event_type":"interaction.status_update","interaction":{"id":"` + upstreamID + `","status":"in_progress"}}` + "\n\n"
 		oversized  = "data: " + `{"event_type":"interaction.status_update","interaction":{"id":"` + upstreamID + `","model":"private-model","extra":"` + "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" + `"}}` + "\n\n"

@@ -97,9 +97,9 @@ func ParseInteractionResponse(body []byte, maxBytes int) (InteractionResponse, e
 		return InteractionResponse{}, errors.New("interaction result has no valid status")
 	}
 	if status == "completed" {
-		steps, present := doc.Root().Lookup("steps")
-		if present && steps.Kind() != oif.Array {
-			return InteractionResponse{}, errors.New("interaction steps must be an array")
+		outputs, present := doc.Root().Lookup("outputs")
+		if present && outputs.Kind() != oif.Array {
+			return InteractionResponse{}, errors.New("interaction outputs must be an array")
 		}
 	}
 	return InteractionResponse{Source: doc, ID: id, Status: status}, nil
@@ -175,7 +175,7 @@ func ParseInteractionEvent(data []byte, maxBytes int) (InteractionEvent, error) 
 		}
 		event.ID = rootID
 	}
-	if (kind == "interaction.created" || kind == "interaction.completed") && (event.ID == "" || len(event.ID) > 512) {
+	if (kind == "interaction.start" || kind == "interaction.complete") && (event.ID == "" || len(event.ID) > 512) {
 		return InteractionEvent{}, errors.New("interaction event has no bounded resource ID")
 	}
 	return event, nil
@@ -212,7 +212,7 @@ func (e InteractionEvent) WithProjection(id, previous, route string) ([]byte, er
 
 type InteractionStream struct {
 	Created bool
-	Step    bool
+	Content bool
 	Done    bool
 	ID      string
 	Resumed bool
@@ -224,16 +224,16 @@ func (s *InteractionStream) Accept(event InteractionEvent) error {
 		return errors.New("interaction event follows terminal event")
 	}
 	if s.Resumed && !s.seen {
-		// A native cursor may resume in the middle of a step. It preserves the
-		// provider event ID and resource affinity; no missing step is invented.
-		if event.Type == "step.delta" || event.Type == "step.stop" {
-			s.Step = true
+		// A native cursor may resume in the middle of a content block. It preserves the
+		// provider event ID and resource affinity; no missing content.start is invented.
+		if event.Type == "content.delta" || event.Type == "content.stop" {
+			s.Content = true
 		}
 	}
 	s.seen = true
 	if !s.Created {
-		if event.Type != "interaction.created" {
-			return errors.New("interaction stream must begin with interaction.created")
+		if event.Type != "interaction.start" {
+			return errors.New("interaction stream must begin with interaction.start")
 		}
 		s.Created, s.ID = true, event.ID
 		return nil
@@ -242,25 +242,25 @@ func (s *InteractionStream) Accept(event InteractionEvent) error {
 		return errors.New("interaction stream changed resource identity")
 	}
 	switch event.Type {
-	case "interaction.created":
-		return errors.New("interaction stream created twice")
-	case "step.start":
-		if s.Step {
-			return errors.New("interaction steps overlap")
+	case "interaction.start":
+		return errors.New("interaction stream started twice")
+	case "content.start":
+		if s.Content {
+			return errors.New("interaction content blocks overlap")
 		}
-		s.Step = true
-	case "step.delta":
-		if !s.Step {
-			return errors.New("interaction delta has no open step")
+		s.Content = true
+	case "content.delta":
+		if !s.Content {
+			return errors.New("interaction delta has no open content block")
 		}
-	case "step.stop":
-		if !s.Step {
-			return errors.New("interaction stop has no open step")
+	case "content.stop":
+		if !s.Content {
+			return errors.New("interaction stop has no open content block")
 		}
-		s.Step = false
-	case "interaction.completed", "error":
-		if s.Step {
-			return errors.New("interaction terminated during a step")
+		s.Content = false
+	case "interaction.complete", "error":
+		if s.Content {
+			return errors.New("interaction terminated during a content block")
 		}
 		s.Done = true
 	case "interaction.status_update":

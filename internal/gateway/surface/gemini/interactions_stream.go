@@ -236,7 +236,7 @@ func (r *relay) write(output []byte, event gemini.InteractionEvent) error {
 	switch {
 	case r.state.Done:
 		r.exchange.Delivery(usage.ClientTerminal)
-	case event.Type == "step.stop":
+	case event.Type == "content.stop":
 		r.exchange.Delivery(usage.ClientActionable)
 	default:
 		r.exchange.Delivery(usage.ClientPartial)

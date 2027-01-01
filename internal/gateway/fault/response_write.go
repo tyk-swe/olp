@@ -287,7 +287,7 @@ func (sw *StreamWriter) trackGeminiInteractionsFrame(frame []byte) {
 	scanSSEFrame(
 		frame,
 		func(name []byte) {
-			if bytes.Equal(name, []byte("interaction.completed")) || bytes.Equal(name, []byte("error")) {
+			if bytes.Equal(name, []byte("interaction.complete")) || bytes.Equal(name, []byte("error")) {
 				sw.terminalDelivered = true
 			}
 		},
@@ -296,7 +296,7 @@ func (sw *StreamWriter) trackGeminiInteractionsFrame(frame []byte) {
 				EventType string `json:"event_type"`
 			}
 			if err := json.Unmarshal(data, &envelope); err == nil {
-				if envelope.EventType == "interaction.completed" || envelope.EventType == "error" {
+				if envelope.EventType == "interaction.complete" || envelope.EventType == "error" {
 					sw.terminalDelivered = true
 				}
 			}

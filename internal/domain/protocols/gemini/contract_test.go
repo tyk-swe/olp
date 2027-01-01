@@ -3,6 +3,7 @@ package gemini
 import (
 	"errors"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
@@ -180,6 +181,283 @@ func TestObserveLiveServerFrameUsageNormalization(t *testing.T) {
 			}
 			if frame.Usage != nil {
 				t.Fatalf("Usage = %+v, want nil", frame.Usage)
+			}
+		})
+	}
+}
+
+// Gemini Interactions response outputs and SSE event types from
+// https://ai.google.dev/static/api/interactions.openapi.json, accessed 2026-11-28.
+func TestParseInteractionResponse(t *testing.T) {
+	t.Parallel()
+
+	t.Run("completed response with outputs array", func(t *testing.T) {
+		t.Parallel()
+		body := []byte(`{"id":"int_123","status":"completed","outputs":[{"type":"text","text":"ok"}]}`)
+		resp, err := ParseInteractionResponse(body, 4096)
+		if err != nil {
+			t.Fatalf("ParseInteractionResponse error: %v", err)
+		}
+		if resp.ID != "int_123" || resp.Status != "completed" {
+			t.Fatalf("got ID=%q Status=%q, want int_123 / completed", resp.ID, resp.Status)
+		}
+	})
+
+	t.Run("completed response without outputs is accepted", func(t *testing.T) {
+		t.Parallel()
+		body := []byte(`{"id":"int_123","status":"completed"}`)
+		if _, err := ParseInteractionResponse(body, 4096); err != nil {
+			t.Fatalf("ParseInteractionResponse error: %v", err)
+		}
+	})
+
+	t.Run("completed response with non-array outputs is rejected", func(t *testing.T) {
+		t.Parallel()
+		body := []byte(`{"id":"int_123","status":"completed","outputs":{"type":"text"}}`)
+		if _, err := ParseInteractionResponse(body, 4096); err == nil {
+			t.Fatal("ParseInteractionResponse accepted non-array outputs, want error")
+		}
+	})
+
+	t.Run("in_progress response is accepted", func(t *testing.T) {
+		t.Parallel()
+		body := []byte(`{"id":"int_123","status":"in_progress"}`)
+		if _, err := ParseInteractionResponse(body, 4096); err != nil {
+			t.Fatalf("ParseInteractionResponse error: %v", err)
+		}
+	})
+}
+
+func TestParseInteractionEvent(t *testing.T) {
+	t.Parallel()
+
+	t.Run("interaction.start and interaction.complete require bounded resource ID", func(t *testing.T) {
+		t.Parallel()
+		for _, eventType := range []string{"interaction.start", "interaction.complete"} {
+			valid := []byte(`{"event_type":"` + eventType + `","interaction":{"id":"turn_1","status":"in_progress"}}`)
+			ev, err := ParseInteractionEvent(valid, 4096)
+			if err != nil || ev.Type != eventType || ev.ID != "turn_1" {
+				t.Fatalf("ParseInteractionEvent(%s) = (%+v, %v), want ID=turn_1", eventType, ev, err)
+			}
+
+			missingID := []byte(`{"event_type":"` + eventType + `","interaction":{"status":"in_progress"}}`)
+			if _, err := ParseInteractionEvent(missingID, 4096); err == nil {
+				t.Fatalf("ParseInteractionEvent(%s) accepted missing ID, want error", eventType)
+			}
+
+			overlongID := []byte(`{"event_type":"` + eventType + `","interaction":{"id":"` + strings.Repeat("a", 513) + `"}}`)
+			if _, err := ParseInteractionEvent(overlongID, 4096); err == nil {
+				t.Fatalf("ParseInteractionEvent(%s) accepted overlong ID, want error", eventType)
+			}
+		}
+	})
+
+	t.Run("content and status events do not require interaction ID", func(t *testing.T) {
+		t.Parallel()
+		for _, body := range []string{
+			`{"event_type":"content.start","index":0,"content":{"type":"text"}}`,
+			`{"event_type":"content.delta","index":0,"delta":{"type":"text","text":"hi"}}`,
+			`{"event_type":"content.stop","index":0}`,
+			`{"event_type":"interaction.status_update","interaction_id":"turn_1","status":"in_progress"}`,
+			`{"event_type":"error","error":{"code":"internal","message":"failed"}}`,
+		} {
+			if _, err := ParseInteractionEvent([]byte(body), 4096); err != nil {
+				t.Fatalf("ParseInteractionEvent(%s) error: %v", body, err)
+			}
+		}
+	})
+
+	t.Run("mismatched interaction.id and interaction_id is rejected", func(t *testing.T) {
+		t.Parallel()
+		body := []byte(`{"event_type":"interaction.start","interaction_id":"turn_1","interaction":{"id":"turn_2"}}`)
+		if _, err := ParseInteractionEvent(body, 4096); err == nil {
+			t.Fatal("ParseInteractionEvent accepted mismatched IDs, want error")
+		}
+	})
+}
+
+func TestInteractionStreamAccept(t *testing.T) {
+	t.Parallel()
+
+	t.Run("valid full lifecycle with status update and content blocks", func(t *testing.T) {
+		t.Parallel()
+		stream := &InteractionStream{}
+		events := []InteractionEvent{
+			{Type: "interaction.start", ID: "turn_1"},
+			{Type: "interaction.status_update", ID: "turn_1", Status: "in_progress"},
+			{Type: "content.start"},
+			{Type: "content.delta"},
+			{Type: "content.delta"},
+			{Type: "content.stop"},
+			{Type: "content.start"},
+			{Type: "content.stop"},
+			{Type: "interaction.complete", ID: "turn_1", Status: "completed"},
+		}
+		for i, ev := range events {
+			if err := stream.Accept(ev); err != nil {
+				t.Fatalf("step %d (%s) unexpected error: %v", i, ev.Type, err)
+			}
+		}
+		if !stream.Created || stream.Content || !stream.Done || stream.ID != "turn_1" {
+			t.Fatalf("unexpected final state: %+v", stream)
+		}
+	})
+
+	t.Run("valid lifecycle ending with error", func(t *testing.T) {
+		t.Parallel()
+		stream := &InteractionStream{}
+		for _, ev := range []InteractionEvent{
+			{Type: "interaction.start", ID: "turn_1"},
+			{Type: "error"},
+		} {
+			if err := stream.Accept(ev); err != nil {
+				t.Fatalf("Accept(%s) error: %v", ev.Type, err)
+			}
+		}
+		if !stream.Done {
+			t.Fatalf("expected Done=true, got %+v", stream)
+		}
+	})
+
+	t.Run("resumed mid-content stream starting on content.delta", func(t *testing.T) {
+		t.Parallel()
+		stream := &InteractionStream{ID: "turn_1", Created: true, Resumed: true}
+		for _, ev := range []InteractionEvent{
+			{Type: "content.delta"},
+			{Type: "content.stop"},
+			{Type: "interaction.complete", ID: "turn_1"},
+		} {
+			if err := stream.Accept(ev); err != nil {
+				t.Fatalf("Accept(%s) error: %v", ev.Type, err)
+			}
+		}
+		if !stream.Done || stream.Content {
+			t.Fatalf("unexpected final state: %+v", stream)
+		}
+	})
+
+	t.Run("resumed mid-content stream starting on content.stop", func(t *testing.T) {
+		t.Parallel()
+		stream := &InteractionStream{ID: "turn_1", Created: true, Resumed: true}
+		for _, ev := range []InteractionEvent{
+			{Type: "content.stop"},
+			{Type: "interaction.complete", ID: "turn_1"},
+		} {
+			if err := stream.Accept(ev); err != nil {
+				t.Fatalf("Accept(%s) error: %v", ev.Type, err)
+			}
+		}
+		if !stream.Done || stream.Content {
+			t.Fatalf("unexpected final state: %+v", stream)
+		}
+	})
+
+	t.Run("resumed stream rejects unclosed content at termination", func(t *testing.T) {
+		t.Parallel()
+		stream := &InteractionStream{ID: "turn_1", Created: true, Resumed: true}
+		if err := stream.Accept(InteractionEvent{Type: "content.delta"}); err != nil {
+			t.Fatalf("Accept(content.delta) error: %v", err)
+		}
+		if err := stream.Accept(InteractionEvent{Type: "interaction.complete", ID: "turn_1"}); err == nil {
+			t.Fatal("expected error when terminating resumed stream with unclosed content")
+		}
+	})
+
+	invalidCases := []struct {
+		name   string
+		events []InteractionEvent
+	}{
+		{
+			name:   "legacy interaction.created is rejected",
+			events: []InteractionEvent{{Type: "interaction.created", ID: "turn_1"}},
+		},
+		{
+			name:   "non-start first event is rejected",
+			events: []InteractionEvent{{Type: "content.start"}},
+		},
+		{
+			name: "duplicate interaction.start is rejected",
+			events: []InteractionEvent{
+				{Type: "interaction.start", ID: "turn_1"},
+				{Type: "interaction.start", ID: "turn_1"},
+			},
+		},
+		{
+			name: "overlapping content.start is rejected",
+			events: []InteractionEvent{
+				{Type: "interaction.start", ID: "turn_1"},
+				{Type: "content.start"},
+				{Type: "content.start"},
+			},
+		},
+		{
+			name: "content.delta without open content is rejected",
+			events: []InteractionEvent{
+				{Type: "interaction.start", ID: "turn_1"},
+				{Type: "content.delta"},
+			},
+		},
+		{
+			name: "content.stop without open content is rejected",
+			events: []InteractionEvent{
+				{Type: "interaction.start", ID: "turn_1"},
+				{Type: "content.stop"},
+			},
+		},
+		{
+			name: "interaction.complete during open content is rejected",
+			events: []InteractionEvent{
+				{Type: "interaction.start", ID: "turn_1"},
+				{Type: "content.start"},
+				{Type: "interaction.complete", ID: "turn_1"},
+			},
+		},
+		{
+			name: "error during open content is rejected",
+			events: []InteractionEvent{
+				{Type: "interaction.start", ID: "turn_1"},
+				{Type: "content.start"},
+				{Type: "error"},
+			},
+		},
+		{
+			name: "event after interaction.complete is rejected",
+			events: []InteractionEvent{
+				{Type: "interaction.start", ID: "turn_1"},
+				{Type: "interaction.complete", ID: "turn_1"},
+				{Type: "interaction.status_update", ID: "turn_1"},
+			},
+		},
+		{
+			name: "event after error is rejected",
+			events: []InteractionEvent{
+				{Type: "interaction.start", ID: "turn_1"},
+				{Type: "error"},
+				{Type: "interaction.complete", ID: "turn_1"},
+			},
+		},
+		{
+			name: "resource identity change mid-stream is rejected",
+			events: []InteractionEvent{
+				{Type: "interaction.start", ID: "turn_1"},
+				{Type: "interaction.complete", ID: "turn_2"},
+			},
+		},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stream := &InteractionStream{}
+			var err error
+			for _, ev := range tc.events {
+				err = stream.Accept(ev)
+				if err != nil {
+					break
+				}
+			}
+			if err == nil {
+				t.Fatalf("expected error for %s, got nil", tc.name)
 			}
 		})
 	}

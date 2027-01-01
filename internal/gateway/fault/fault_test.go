@@ -1092,7 +1092,7 @@ func TestStreamWriterGeminiInteractionsErrorFraming(t *testing.T) {
 		t.Parallel()
 		rec := httptest.NewRecorder()
 		sw := &StreamWriter{W: rec, Family: wire.GeminiInteractions}
-		if err := sw.Emit([]byte("data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"turn\"}}\n\n")); err != nil {
+		if err := sw.Emit([]byte("data: {\"event_type\":\"interaction.start\",\"interaction\":{\"id\":\"turn\"}}\n\n")); err != nil {
 			t.Fatal(err)
 		}
 		if status := sw.Finish(failure, false); status != http.StatusOK {
@@ -1116,18 +1116,33 @@ func TestStreamWriterGeminiInteractionsErrorFraming(t *testing.T) {
 		}
 	})
 
-	t.Run("committed wire.GeminiInteractions suppresses duplicate after interaction.completed", func(t *testing.T) {
+	t.Run("committed wire.GeminiInteractions suppresses duplicate after interaction.complete", func(t *testing.T) {
 		t.Parallel()
 		rec := httptest.NewRecorder()
 		sw := &StreamWriter{W: rec, Family: wire.GeminiInteractions}
-		if err := sw.Emit([]byte("data: {\"event_type\":\"interaction.completed\",\"interaction\":{\"id\":\"turn\",\"status\":\"completed\"}}\n\n")); err != nil {
+		if err := sw.Emit([]byte("data: {\"event_type\":\"interaction.complete\",\"interaction\":{\"id\":\"turn\",\"status\":\"completed\"}}\n\n")); err != nil {
 			t.Fatal(err)
 		}
 		if status := sw.Finish(failure, false); status != http.StatusOK {
 			t.Fatalf("status = %d, want 200", status)
 		}
 		if strings.Contains(rec.Body.String(), "event: error\n") {
-			t.Fatalf("unexpected error frame after interaction.completed: %q", rec.Body.String())
+			t.Fatalf("unexpected error frame after interaction.complete: %q", rec.Body.String())
+		}
+	})
+
+	t.Run("committed wire.GeminiInteractions suppresses duplicate after event: interaction.complete header", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		sw := &StreamWriter{W: rec, Family: wire.GeminiInteractions}
+		if err := sw.Emit([]byte("event: interaction.complete\ndata: {\"interaction\":{\"id\":\"turn\"}}\n\n")); err != nil {
+			t.Fatal(err)
+		}
+		if status := sw.Finish(failure, false); status != http.StatusOK {
+			t.Fatalf("status = %d, want 200", status)
+		}
+		if strings.Contains(rec.Body.String(), "event: error\n") {
+			t.Fatalf("unexpected error frame after event: interaction.complete: %q", rec.Body.String())
 		}
 	})
 
@@ -1201,7 +1216,7 @@ func TestStreamWriterGeminiInteractionsErrorFraming(t *testing.T) {
 		t.Parallel()
 		rec := httptest.NewRecorder()
 		sw := &StreamWriter{W: rec, Family: wire.GeminiInteractions}
-		if err := sw.Emit([]byte("data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"turn\"}}\n\n")); err != nil {
+		if err := sw.Emit([]byte("data: {\"event_type\":\"interaction.start\",\"interaction\":{\"id\":\"turn\"}}\n\n")); err != nil {
 			t.Fatal(err)
 		}
 		if status := sw.Finish(failure, true); status != 0 {
@@ -1518,9 +1533,9 @@ func TestScanSSEFrame(t *testing.T) {
 		},
 		{
 			name:       "frame without trailing newline flushes final event",
-			frame:      "event: interaction.completed\ndata: {\"event_type\":\"interaction.completed\"}",
-			wantEvents: []string{"interaction.completed"},
-			wantData:   []string{`{"event_type":"interaction.completed"}`},
+			frame:      "event: interaction.complete\ndata: {\"event_type\":\"interaction.complete\"}",
+			wantEvents: []string{"interaction.complete"},
+			wantData:   []string{`{"event_type":"interaction.complete"}`},
 		},
 		{
 			name:       "CRLF frame without trailing newline",
@@ -1597,7 +1612,7 @@ func TestStreamWriterSSEFrameEdgeCases(t *testing.T) {
 		rec := httptest.NewRecorder()
 		sw := &StreamWriter{W: rec, Family: wire.GeminiInteractions}
 		frame := "data: {\r\n" +
-			"data:   \"event_type\": \"interaction.completed\"\r\n" +
+			"data:   \"event_type\": \"interaction.complete\"\r\n" +
 			"data: }"
 		if err := sw.Emit([]byte(frame)); err != nil {
 			t.Fatal(err)
@@ -1606,7 +1621,7 @@ func TestStreamWriterSSEFrameEdgeCases(t *testing.T) {
 			t.Fatalf("status = %d, want 200", status)
 		}
 		if strings.Contains(rec.Body.String(), "event: error\n") {
-			t.Fatalf("unexpected duplicate event: error after multiline interaction.completed: %q", rec.Body.String())
+			t.Fatalf("unexpected duplicate event: error after multiline interaction.complete: %q", rec.Body.String())
 		}
 	})
 }
