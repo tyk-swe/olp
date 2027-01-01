@@ -270,26 +270,6 @@ func (l *ApplicableLimits) Rate(s Scope) (lookup string, requests, concurrency *
 }
 
 func (l ApplicableLimits) Boundary(s Scope) CostBoundary {
-	p := l.policies[s]
 	owner, lookup := l.identity(s)
-	budget := limits.BudgetWithTotal(owner, p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, p.TotalCostLimit, p.BudgetDuration, l.increases[owner.ID])
-	if budget != nil {
-		budget.Soft = p.IsSoft()
-		budget.EnforcementMode = p.EffectiveEnforcementMode()
-		budget.ThrottlePercent = ptr.Value(p.ThrottlePercent)
-		budget.ThrottleRequestsPerMinute = p.ThrottleRequestsPerMinute
-		budget.ThrottleTokensPerMinute = p.ThrottleTokensPerMinute
-		budget.RolloverOverspend = p.RolloverOverspend
-		budget.RolloverUnusedCap = p.RolloverUnusedCap
-	}
-	return CostBoundary{
-		Owner:                     owner,
-		Lookup:                    lookup,
-		Budget:                    budget,
-		Soft:                      p.IsSoft(),
-		EnforcementMode:           p.EffectiveEnforcementMode(),
-		ThrottlePercent:           ptr.Value(p.ThrottlePercent),
-		ThrottleRequestsPerMinute: p.ThrottleRequestsPerMinute,
-		ThrottleTokensPerMinute:   p.ThrottleTokensPerMinute,
-	}
+	return l.costBoundary(owner, lookup, nil, l.policies[s])
 }
