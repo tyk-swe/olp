@@ -1,12 +1,15 @@
 package code
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,6 +19,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/auth/claude"
 	"github.com/tyk-swe/olp/internal/code/auth/codex"
 	"github.com/tyk-swe/olp/internal/code/client"
 	"github.com/tyk-swe/olp/internal/code/sessions"
@@ -288,4 +292,193 @@ func TestTranslatedRecoveryKeepsProvenReplay(t *testing.T) {
 	if err != nil || recovery == nil || ledger.confirmations != 1 || len(ledger.cooldowns) != 1 || ledger.cooldowns[0].classification.Class != code.CooldownQuota {
 		t.Fatalf("recovery = %+v, error = %v, confirmations = %d, cooldowns = %+v", recovery, err, ledger.confirmations, ledger.cooldowns)
 	}
+}
+
+func claudeAttempt(t *testing.T, ledger *fakeCodeLedger, now time.Time) *codeAttempt {
+	t.Helper()
+	vendor, ok := adapter.Lookup(code.AdapterClaude)
+	if !ok {
+		t.Fatal("claude vendor missing")
+	}
+	endpoint, ok := vendor.Endpoint("v1/messages")
+	if !ok {
+		t.Fatal("claude messages endpoint missing")
+	}
+	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), ledger: ledger}
+	return &codeAttempt{
+		attemptSpec: attemptSpec{
+			adapter:     code.AdapterClaude,
+			forwarder:   server,
+			permit:      sessions.Permit{Account: code.Account{ID: "account"}, Attempt: code.Attempt{ID: "attempt"}},
+			config:      routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: claude.ProfileID}},
+			endpoint:    endpoint,
+			model:       "claude-sonnet-4-5",
+			publicModel: "claude-sonnet-4-5",
+		},
+		observer: codeObserver(endpoint, 1),
+	}
+}
+
+func TestObserveCooldownClassMergesHeadersAndClassifiesEmptyBodies(t *testing.T) {
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+
+	t.Run("merges Retry-After with response headers for Cloudflare 429", func(t *testing.T) {
+		ledger := &fakeCodeLedger{}
+		attempt := claudeAttempt(t, ledger, now)
+		attempt.response(t.Context(), http.StatusTooManyRequests, http.Header{
+			"Cf-Mitigated": {"challenge"},
+		})
+		attempt.observe(t.Context(), code.Observation{
+			Status:     http.StatusTooManyRequests,
+			RetryAfter: []string{"45"},
+		})
+		if len(ledger.cooldowns) != 1 {
+			t.Fatalf("cooldowns = %+v, want 1", ledger.cooldowns)
+		}
+		got := ledger.cooldowns[0].classification
+		if got.Envelope != "edge_cloudflare_challenge" || got.Class != code.CooldownRate || !got.RetryAt.Equal(now.Add(45*time.Second)) {
+			t.Fatalf("classification = %+v, want edge_cloudflare_challenge retryAt=%s", got, now.Add(45*time.Second))
+		}
+		if attempt.end.pendingHealth != nil {
+			t.Fatalf("pendingHealth = %+v, want nil after empty-body credential classification", attempt.end.pendingHealth)
+		}
+		if attempt.end.responseHeaders.Get("Retry-After") != "" {
+			t.Fatalf("responseHeaders mutated: %v", attempt.end.responseHeaders)
+		}
+	})
+
+	t.Run("merges Retry-After with Anthropic unified rate limit headers on empty body", func(t *testing.T) {
+		ledger := &fakeCodeLedger{}
+		attempt := claudeAttempt(t, ledger, now)
+		attempt.response(t.Context(), http.StatusTooManyRequests, http.Header{
+			"Anthropic-Ratelimit-Unified-Status": {"rejected"},
+		})
+		attempt.observe(t.Context(), code.Observation{
+			RetryAfter: []string{"120"},
+		})
+		if len(ledger.cooldowns) != 1 {
+			t.Fatalf("cooldowns = %+v, want 1", ledger.cooldowns)
+		}
+		got := ledger.cooldowns[0].classification
+		if got.Envelope != "claude_unified_quota" || got.Class != code.CooldownQuota || !got.RetryAt.Equal(now.Add(120*time.Second)) {
+			t.Fatalf("classification = %+v, want claude_unified_quota retryAt=%s", got, now.Add(120*time.Second))
+		}
+		if attempt.end.pendingHealth != nil {
+			t.Fatalf("pendingHealth = %+v, want nil", attempt.end.pendingHealth)
+		}
+	})
+
+	t.Run("skips classification when status is below 400", func(t *testing.T) {
+		ledger := &fakeCodeLedger{}
+		attempt := claudeAttempt(t, ledger, now)
+		attempt.response(t.Context(), http.StatusOK, http.Header{
+			"Cf-Mitigated": {"challenge"},
+		})
+		if _, ok := attempt.observeCooldownClass(t.Context(), code.Observation{}); ok {
+			t.Fatal("expected observeCooldownClass to skip status < 400")
+		}
+		if len(ledger.cooldowns) != 0 {
+			t.Fatalf("cooldowns = %+v, want none", ledger.cooldowns)
+		}
+	})
+}
+
+func TestObserveUnaryOver64KiBRejectionPrefix(t *testing.T) {
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	ledger := &fakeCodeLedger{}
+	attempt := claudeAttempt(t, ledger, now)
+	attempt.response(t.Context(), http.StatusTooManyRequests, http.Header{})
+
+	largeBody := append([]byte("<html><title>Just a moment...</title><body>Cloudflare "), bytes.Repeat([]byte("a"), 70<<10)...)
+	attempt.observeUnary(t.Context(), largeBody)
+	if len(ledger.cooldowns) != 1 || ledger.cooldowns[0].classification.Envelope != "edge_cloudflare_challenge" {
+		t.Fatalf("cooldowns = %+v, want edge_cloudflare_challenge", ledger.cooldowns)
+	}
+}
+
+func TestInspectUpstreamStatusPreservesStreamAndClassifiesBoundedPrefix(t *testing.T) {
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+
+	t.Run("over-64KiB uncompressed challenge preserves full stream", func(t *testing.T) {
+		ledger := &fakeCodeLedger{}
+		attempt := claudeAttempt(t, ledger, now)
+		fullBody := append([]byte("<html><title>Just a moment...</title><body>Cloudflare "), bytes.Repeat([]byte("x"), 70<<10)...)
+		fullBody = append(fullBody, []byte("TAIL-MARKER")...)
+		resp := &http.Response{
+			StatusCode: http.StatusTooManyRequests,
+			Header:     http.Header{},
+			Body:       io.NopCloser(bytes.NewReader(fullBody)),
+		}
+		retry, _ := attempt.forwarder.inspectUpstreamStatus(t.Context(), attempt, resp, 0)
+		if retry {
+			t.Fatal("unexpected in-place retry for edge challenge")
+		}
+		got, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, fullBody) {
+			t.Fatalf("stream length = %d, want %d (tail preserved=%v)", len(got), len(fullBody), bytes.HasSuffix(got, []byte("TAIL-MARKER")))
+		}
+	})
+
+	t.Run("over-64KiB truncated gzip prefix falls back to headers and preserves full stream", func(t *testing.T) {
+		ledger := &fakeCodeLedger{}
+		attempt := claudeAttempt(t, ledger, now)
+		var gz bytes.Buffer
+		w := gzip.NewWriter(&gz)
+		rng := rand.New(rand.NewPCG(1, 2))
+		raw := make([]byte, 80<<10)
+		for i := range raw {
+			raw[i] = byte(rng.Uint32())
+		}
+		if _, err := w.Write(raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		compressed := gz.Bytes()
+		if len(compressed) <= 64<<10 {
+			t.Fatalf("expected compressed payload > 64 KiB, got %d", len(compressed))
+		}
+		resp := &http.Response{
+			StatusCode: http.StatusForbidden,
+			Header:     http.Header{"Content-Encoding": {"gzip"}, "Cf-Mitigated": {"challenge"}},
+			Body:       io.NopCloser(bytes.NewReader(compressed)),
+		}
+		retry, _ := attempt.forwarder.inspectUpstreamStatus(t.Context(), attempt, resp, 0)
+		if retry {
+			t.Fatal("unexpected in-place retry")
+		}
+		got, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, compressed) {
+			t.Fatalf("compressed stream length = %d, want %d", len(got), len(compressed))
+		}
+	})
+
+	t.Run("HTTP 451 is inspected and preserves body", func(t *testing.T) {
+		ledger := &fakeCodeLedger{}
+		attempt := claudeAttempt(t, ledger, now)
+		body := []byte("blocked for legal reasons")
+		resp := &http.Response{
+			StatusCode: http.StatusUnavailableForLegalReasons,
+			Header:     http.Header{"Retry-After": {"60"}},
+			Body:       io.NopCloser(bytes.NewReader(body)),
+		}
+		retry, _ := attempt.forwarder.inspectUpstreamStatus(t.Context(), attempt, resp, 0)
+		if retry {
+			t.Fatal("unexpected in-place retry for HTTP 451")
+		}
+		got, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, body) {
+			t.Fatalf("body = %q, want %q", got, body)
+		}
+	})
 }
