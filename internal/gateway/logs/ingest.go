@@ -322,7 +322,10 @@ func captureExternalPayload(ctx context.Context, cm *capture.Manager, projectID,
 		}
 	}
 	if len(item.responseBody) > 0 {
-		format := inferWireFormat(item.surface, "")
+		format := item.wireFormat
+		if format == "" {
+			format = inferWireFormat(item.surface, "", item.responseBody)
+		}
 		collector.CaptureResponse(format, item.responseBody)
 		// Also extract plain output text if the response was not a standard wire envelope.
 		var probe map[string]any

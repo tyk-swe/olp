@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -66,10 +67,36 @@ type LogUsage struct {
 	CacheCreationInputTokens *int64               `json:"cache_creation_input_tokens,omitempty"`
 	CacheWriteInputTokens    *int64               `json:"cache_write_input_tokens,omitempty"`
 	PromptTokensDetails      *promptTokensDetails `json:"prompt_tokens_details,omitempty"`
+	InputTokensDetails       *inputTokensDetails  `json:"input_tokens_details,omitempty"`
+
+	raw json.RawMessage
 }
 
 type promptTokensDetails struct {
-	CachedTokens *int64 `json:"cached_tokens,omitempty"`
+	CachedTokens     *int64 `json:"cached_tokens,omitempty"`
+	CacheWriteTokens *int64 `json:"cache_write_tokens,omitempty"`
+}
+
+type inputTokensDetails struct {
+	CachedTokens     *int64 `json:"cached_tokens,omitempty"`
+	CacheWriteTokens *int64 `json:"cache_write_tokens,omitempty"`
+}
+
+// UnmarshalJSON decodes known LogUsage fields while retaining the raw JSON so
+// provider-specific usage decoders can inspect nested or vendor-specific fields.
+func (u *LogUsage) UnmarshalJSON(data []byte) error {
+	type alias LogUsage
+	var decoded alias
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*u = LogUsage(decoded)
+	u.raw = bytes.Clone(bytes.TrimSpace(data))
+	return nil
+}
+
+func (u *LogUsage) hasOLPShorthand() bool {
+	return u != nil && (u.CachedInputTokens != nil || u.CacheWriteInputTokens != nil)
 }
 
 type parsedMetadata struct {
@@ -88,6 +115,7 @@ type parsedEntry struct {
 	routeSlug      string
 	operation      string
 	surface        string
+	wireFormat     wire.Format
 	model          string
 	statusCode     *int
 	errorClass     *string
@@ -213,14 +241,15 @@ func parseEntry(entry LogEntry, headerIdempotencyKey, headerRequestID string, no
 	}
 	out.metadata = meta
 
-	// Derived routing/model/operation/surface fields
+	// Derived routing/model/operation/surface/wire-format fields
 	out.model = inferModel(out.requestBody, out.responseBody)
 	out.operation = inferOperation(reqURL)
 	out.surface = inferSurface(out.provider, reqURL)
+	out.wireFormat = inferWireFormat(out.surface, reqURL, out.responseBody)
 	out.routeSlug = externalRouteSlug(out.provider)
 
 	// Usage quantities and evidence
-	attemptUsage, err := extractUsage(entry.Usage, out.responseBody, out.statusCode)
+	attemptUsage, err := extractUsageForFormat(out.wireFormat, out.operation, entry.Usage, out.responseBody, out.statusCode)
 	if err != nil {
 		return parsedEntry{}, err
 	}
@@ -379,13 +408,46 @@ func normalizeHexID(raw string, byteLen int) (string, error) {
 }
 
 func extractUsage(top *LogUsage, responseBody json.RawMessage, statusCode *int) (usage.AttemptUsage, error) {
+	return extractUsageForFormat("", "generation", top, responseBody, statusCode)
+}
+
+func extractUsageForFormat(format wire.Format, operation string, top *LogUsage, responseBody json.RawMessage, statusCode *int) (usage.AttemptUsage, error) {
 	u := top
-	if u == nil && len(responseBody) > 0 {
+	var rawUsage json.RawMessage
+	if top != nil {
+		rawUsage = trimRawJSON(top.raw)
+	} else if len(responseBody) > 0 {
 		var wrapper struct {
-			Usage *LogUsage `json:"usage"`
+			Usage         json.RawMessage `json:"usage"`
+			UsageMetadata json.RawMessage `json:"usageMetadata"`
 		}
-		if err := json.Unmarshal(responseBody, &wrapper); err == nil && wrapper.Usage != nil {
-			u = wrapper.Usage
+		if err := json.Unmarshal(responseBody, &wrapper); err == nil {
+			rawUsage = trimRawJSON(wrapper.Usage)
+			if len(rawUsage) == 0 && (format == wire.Gemini || format == wire.GeminiStream) {
+				rawUsage = trimRawJSON(wrapper.UsageMetadata)
+			}
+			if len(rawUsage) > 0 {
+				var parsed LogUsage
+				if err := json.Unmarshal(rawUsage, &parsed); err == nil {
+					u = &parsed
+				}
+			}
+		}
+	}
+
+	// Delegate provider-formatted usage objects to the canonical protocol codecs
+	// unless OLP shorthand fields are present (which are outside provider schemas).
+	if len(rawUsage) > 0 && format != "" && !u.hasOLPShorthand() {
+		decoded, err := protocols.DecodeUsage(format, rawUsage)
+		if err != nil {
+			return usage.AttemptUsage{}, errors.New("usage payload is invalid")
+		}
+		if decoded != nil {
+			attemptUsage := usage.ObservedAttemptUsage(decoded, true, operation)
+			if _, err := usage.ValidateUsage(&attemptUsage, 0); err != nil {
+				return usage.AttemptUsage{}, errors.New("usage token counts violate subset invariants")
+			}
+			return attemptUsage, nil
 		}
 	}
 
@@ -393,12 +455,18 @@ func extractUsage(top *LogUsage, responseBody json.RawMessage, statusCode *int) 
 	if u != nil {
 		q.InputTokens = firstNonNil(u.InputTokens, u.PromptTokens)
 		q.OutputTokens = firstNonNil(u.OutputTokens, u.CompletionTokens)
-		var detailsCached *int64
+		var promptDetailsCached, promptDetailsWrite *int64
 		if u.PromptTokensDetails != nil {
-			detailsCached = u.PromptTokensDetails.CachedTokens
+			promptDetailsCached = u.PromptTokensDetails.CachedTokens
+			promptDetailsWrite = u.PromptTokensDetails.CacheWriteTokens
 		}
-		q.CachedInputTokens = firstNonNil(u.CachedInputTokens, u.CacheReadInputTokens, detailsCached)
-		q.CacheWriteInputTokens = firstNonNil(u.CacheWriteInputTokens, u.CacheCreationInputTokens)
+		var inputDetailsCached, inputDetailsWrite *int64
+		if u.InputTokensDetails != nil {
+			inputDetailsCached = u.InputTokensDetails.CachedTokens
+			inputDetailsWrite = u.InputTokensDetails.CacheWriteTokens
+		}
+		q.CachedInputTokens = firstNonNil(u.CachedInputTokens, u.CacheReadInputTokens, inputDetailsCached, promptDetailsCached)
+		q.CacheWriteInputTokens = firstNonNil(u.CacheWriteInputTokens, u.CacheCreationInputTokens, inputDetailsWrite, promptDetailsWrite)
 	}
 
 	hasTokens := q.InputTokens != nil || q.OutputTokens != nil || q.CachedInputTokens != nil || q.CacheWriteInputTokens != nil
@@ -408,8 +476,8 @@ func extractUsage(top *LogUsage, responseBody json.RawMessage, statusCode *int) 
 				return usage.AttemptUsage{}, errors.New("usage token counts must be non-negative")
 			}
 		}
-		// Ensure input_tokens is at least cached + cache_write so subset invariants hold
-		// (Anthropic reports input_tokens excluding cache_read/cache_creation).
+		// Anthropic reports input_tokens excluding cache_read and cache_creation tokens,
+		// so unconditionally add them into InputTokens when Anthropic cache fields are present.
 		if u != nil && u.InputTokens != nil && (u.CacheReadInputTokens != nil || u.CacheCreationInputTokens != nil) {
 			total := *q.InputTokens
 			var cached, write int64
@@ -419,10 +487,11 @@ func extractUsage(top *LogUsage, responseBody json.RawMessage, statusCode *int) 
 			if q.CacheWriteInputTokens != nil {
 				write = *q.CacheWriteInputTokens
 			}
-			if cached+write > total {
-				adjusted := total + cached + write
-				q.InputTokens = &adjusted
+			if cached > math.MaxInt64-total || write > math.MaxInt64-total-cached {
+				return usage.AttemptUsage{}, errors.New("usage token counts overflow")
 			}
+			adjusted := total + cached + write
+			q.InputTokens = &adjusted
 		}
 		attemptUsage := usage.AttemptUsage{
 			UsageQuantities: q,
@@ -513,7 +582,7 @@ func inferSurface(provider, rawURL string) string {
 	}
 }
 
-func inferWireFormat(surface, rawURL string) wire.Format {
+func inferWireFormat(surface, rawURL string, responseBody json.RawMessage) wire.Format {
 	switch surface {
 	case "anthropic":
 		return wire.Anthropic
@@ -522,11 +591,33 @@ func inferWireFormat(surface, rawURL string) wire.Format {
 	case "bedrock":
 		return wire.Bedrock
 	default:
-		if strings.Contains(strings.ToLower(rawURL), "/responses") {
+		if strings.Contains(strings.ToLower(rawURL), "/responses") || looksLikeResponsesBody(responseBody) {
 			return wire.Responses
 		}
 		return wire.Chat
 	}
+}
+
+func looksLikeResponsesBody(responseBody json.RawMessage) bool {
+	if len(responseBody) == 0 {
+		return false
+	}
+	var probe struct {
+		Object  string          `json:"object"`
+		Output  json.RawMessage `json:"output"`
+		Choices json.RawMessage `json:"choices"`
+	}
+	if err := json.Unmarshal(responseBody, &probe); err != nil {
+		return false
+	}
+	if len(trimRawJSON(probe.Choices)) > 0 {
+		return false
+	}
+	if probe.Object == "response" {
+		return true
+	}
+	out := bytes.TrimSpace(probe.Output)
+	return len(out) > 0 && out[0] == '['
 }
 
 func externalRouteSlug(provider string) string {
