@@ -660,7 +660,7 @@ func (y *Syncer) Admit(ctx context.Context, id, claim string, boundaries []limit
 		maps.Copy(projections, reloaded)
 	}
 
-	// Phase 2: Pipelined Valkey InstallSnapshot and VerifyCost with zero PostgreSQL locks or connections held.
+	// Phase 2: Pipelined Valkey InstallSnapshot and VerifyCostCall with zero PostgreSQL locks or connections held.
 	// Every owner is installed: the version cache cannot tell whether Valkey still
 	// holds what it recorded after a restart or failover, and accrued spend moves
 	// without a version bump. A newer projection in Valkey rejects ours as stale.
