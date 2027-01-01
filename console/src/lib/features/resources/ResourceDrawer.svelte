@@ -361,8 +361,20 @@
     await executeNative(rowActionEndpoint, resource.id, resource.route);
   }
 
+  const canSubmitCreate = $derived.by(() => {
+    if (busy || apiKeyMissing) return false;
+    if (createFamily === 'agent_resource') {
+      return routes.isSuccess && eligibleAgentRoutes.some((item) => item.slug === route);
+    }
+    if (!contracts.isSuccess || !createNativeEndpoint) return false;
+    if (capabilities.requiresRoute && (!routes.isSuccess || !route)) return false;
+    if (capabilities.multipart && !files.length) return false;
+    return true;
+  });
+
   async function handleCreateSubmit(event: SubmitEvent) {
     event.preventDefault();
+    if (!canSubmitCreate) return;
     if (createFamily === 'agent_resource') {
       await runAgent('create');
     } else if (createNativeEndpoint) {
@@ -737,13 +749,7 @@
             variant="primary"
             type="submit"
             busy={agentExecutor.key === 'create' || nativeExecutor.key === 'create'}
-            disabled={busy ||
-              apiKeyMissing ||
-              (createFamily === 'agent_resource'
-                ? !eligibleAgentRoutes.some((item) => item.slug === route)
-                : !createNativeEndpoint ||
-                  (capabilities.requiresRoute && !route) ||
-                  (capabilities.multipart && !files.length))}
+            disabled={!canSubmitCreate}
           >
             {createFamily === 'agent_resource' ? 'Create agent' : 'Create resource'}
           </Button>
