@@ -15,12 +15,12 @@ import (
 )
 
 func Load(ctx context.Context, q database.Queryer, id, kind string, lock bool) (*agent.Publication, error) {
-	query := `SELECT id::text,kind,project_id::text,name,etag::text,draft,latest_revision_id::text,retired FROM olp.agent_publications WHERE id=$1 AND kind=$2`
+	query := `SELECT id::text,kind,project_id::text,name,etag::text,draft,latest_revision_id::text,retired,collection_id::text,source_publication_id::text,source_revision_id::text FROM olp.agent_publications WHERE id=$1 AND kind=$2`
 	if lock {
 		query += " FOR UPDATE"
 	}
 	p := &agent.Publication{}
-	err := q.QueryRow(ctx, query, id, kind).Scan(&p.ID, &p.Kind, &p.ProjectID, &p.Name, &p.ETag, &p.Draft, &p.RevisionID, &p.Retired)
+	err := q.QueryRow(ctx, query, id, kind).Scan(&p.ID, &p.Kind, &p.ProjectID, &p.Name, &p.ETag, &p.Draft, &p.RevisionID, &p.Retired, &p.CollectionID, &p.SourcePublicationID, &p.SourceRevisionID)
 	return p, err
 }
 
@@ -91,9 +91,50 @@ func SaveDraft(ctx context.Context, tx pgx.Tx, actor string, current *agent.Publ
 			return agent.Publication{}, problem.Invalid("oauth", "Remove the OAuth credential before changing the endpoint, then enroll a new grant.")
 		}
 	}
-	next := agent.Publication{ID: current.ID, ProjectID: draft.ProjectID, Kind: kind, Name: draft.Name, Draft: draft, ETag: ids.New(), RevisionID: current.RevisionID, Labels: current.Labels}
+	next := agent.Publication{
+		ID:                  current.ID,
+		ProjectID:           draft.ProjectID,
+		Kind:                kind,
+		Name:                draft.Name,
+		Draft:               draft,
+		ETag:                ids.New(),
+		RevisionID:          current.RevisionID,
+		Labels:              current.Labels,
+		CollectionID:        current.CollectionID,
+		SourcePublicationID: current.SourcePublicationID,
+		SourceRevisionID:    current.SourceRevisionID,
+	}
 	_, err := tx.Exec(ctx, `UPDATE olp.agent_publications SET name=$2,draft=$3,etag=$4 WHERE id=$1`, next.ID, next.Name, next.Draft, next.ETag)
 	return next, err
+}
+
+func SetPromptCollection(ctx context.Context, tx pgx.Tx, pub *agent.Publication, collectionID *string) error {
+	if pub.Kind != "prompt" {
+		if collectionID != nil && *collectionID != "" {
+			return problem.Invalid("collection_id", "Only prompt publications can belong to a collection.")
+		}
+		return nil
+	}
+	var nextID *string
+	if collectionID != nil && *collectionID != "" {
+		if !ids.Valid(*collectionID) {
+			return problem.Invalid("collection_id", "Use a valid collection UUID.")
+		}
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM olp.prompt_collections WHERE id=$1 AND project_id=$2)`, *collectionID, pub.ProjectID).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return problem.Invalid("collection_id", "Choose a collection in this project.")
+		}
+		id := *collectionID
+		nextID = &id
+	}
+	if _, err := tx.Exec(ctx, `UPDATE olp.agent_publications SET collection_id=$2 WHERE id=$1`, pub.ID, nextID); err != nil {
+		return err
+	}
+	pub.CollectionID = nextID
+	return nil
 }
 
 // ValidateReferences rechecks immutable pins and live registration ownership
@@ -197,7 +238,20 @@ func EnsureRetainedRevision(ctx context.Context, tx pgx.Tx, actor string, public
 }
 
 func selectedRevision(publication agent.Publication, draft agent.Draft, revision, etag string) agent.Publication {
-	return agent.Publication{ID: publication.ID, Kind: publication.Kind, ProjectID: publication.ProjectID, Name: publication.Name, Draft: draft, ETag: etag, RevisionID: &revision, Retired: publication.Retired, Labels: publication.Labels}
+	return agent.Publication{
+		ID:                  publication.ID,
+		Kind:                publication.Kind,
+		ProjectID:           publication.ProjectID,
+		Name:                publication.Name,
+		Draft:               draft,
+		ETag:                etag,
+		RevisionID:          &revision,
+		Retired:             publication.Retired,
+		Labels:              publication.Labels,
+		CollectionID:        publication.CollectionID,
+		SourcePublicationID: publication.SourcePublicationID,
+		SourceRevisionID:    publication.SourceRevisionID,
+	}
 }
 
 func validatePublication(ctx context.Context, tx pgx.Tx, publication agent.Publication, draft agent.Draft) error {

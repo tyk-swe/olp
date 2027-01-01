@@ -14,6 +14,11 @@ export type PublicationLabel = NonNullable<Revision['labels']>[number];
 export type PromptLabelTarget = components['schemas']['PromptLabelTarget'];
 export type PromptRevisionMetrics = components['schemas']['PromptRevisionMetrics'];
 export type PromptMetricsReport = components['schemas']['PromptMetricsReport'];
+export type PromptCollection = components['schemas']['PromptCollection'];
+export type PromptCollectionWrite = components['schemas']['PromptCollectionWrite'];
+export type PromptShare = components['schemas']['PromptShare'];
+export type PromptShareWrite = components['schemas']['PromptShareWrite'];
+export type PromptForkWrite = components['schemas']['PromptForkWrite'];
 export type PublicationIdentity = Pick<Publication, 'id' | 'etag'>;
 export type PublicationCommand =
   | { action: 'create'; kind: PublicationKind; input: Draft }
@@ -76,6 +81,59 @@ export async function setPromptLabelSplit(
     await apiClient.PUT('/api/v1/prompts/{publication_id}/labels/{label}', {
       params: { path: { publication_id: current.id, label }, header: mutationHeaders(current.etag, requestId) },
       body: { targets, ...(allowIncompatibleVariables ? { allow_incompatible_variables: true } : {}) }
+    })
+  );
+}
+
+export async function createPromptCollection(input: PromptCollectionWrite, requestId: string) {
+  return unwrap(
+    await apiClient.POST('/api/v1/prompt-collections', { params: { header: createHeaders(requestId) }, body: input })
+  );
+}
+
+export async function updatePromptCollection(
+  current: Pick<PromptCollection, 'id' | 'etag'>,
+  input: PromptCollectionWrite,
+  requestId: string
+) {
+  return unwrap(
+    await apiClient.PUT('/api/v1/prompt-collections/{collection_id}', {
+      params: { path: { collection_id: current.id }, header: mutationHeaders(current.etag, requestId) },
+      body: input
+    })
+  );
+}
+
+export async function deletePromptCollection(current: Pick<PromptCollection, 'id' | 'etag'>, requestId: string) {
+  ensureOk(
+    await apiClient.DELETE('/api/v1/prompt-collections/{collection_id}', {
+      params: { path: { collection_id: current.id }, header: mutationHeaders(current.etag, requestId) }
+    })
+  );
+}
+
+export async function createPromptShare(publicationId: string, input: PromptShareWrite, requestId: string) {
+  return unwrap(
+    await apiClient.POST('/api/v1/prompts/{publication_id}/shares', {
+      params: { path: { publication_id: publicationId }, header: createHeaders(requestId) },
+      body: input
+    })
+  );
+}
+
+export async function deletePromptShare(publicationId: string, shareId: string, requestId: string) {
+  ensureOk(
+    await apiClient.DELETE('/api/v1/prompts/{publication_id}/shares/{share_id}', {
+      params: { path: { publication_id: publicationId, share_id: shareId }, header: createHeaders(requestId) }
+    })
+  );
+}
+
+export async function forkPrompt(publicationId: string, input: PromptForkWrite, requestId: string) {
+  return unwrap(
+    await apiClient.POST('/api/v1/prompts/{publication_id}/fork', {
+      params: { path: { publication_id: publicationId }, header: createHeaders(requestId) },
+      body: input
     })
   );
 }

@@ -2,6 +2,9 @@
   import { restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import PublicationEditor from './PublicationEditor.svelte';
   import PublicationList from './PublicationList.svelte';
+  import PromptCollectionSidebar from './PromptCollectionSidebar.svelte';
+  import PromptShareDialog from './PromptShareDialog.svelte';
+  import PromptForkDialog from './PromptForkDialog.svelte';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
@@ -11,8 +14,16 @@
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
+  import { organizationQueries } from '#lib/domain/organizations/api.js';
   import { projectQueries } from '#lib/domain/projects/api.js';
-  import { type PublicationKind, publicationQueries, publicationKeys } from '#lib/domain/publications/api.js';
+  import {
+    listPrompts,
+    listPublications,
+    type PromptScope,
+    type PublicationKind,
+    publicationQueries,
+    publicationKeys
+  } from '#lib/domain/publications/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import {
@@ -48,6 +59,11 @@
   let current = $state<Publication | null>(null);
   let draft = $state(publicationDraft());
   let editor = $state(false);
+  let selectedScope = $state<PromptScope>('all');
+  let selectedCollectionId = $state('');
+  let shareDialogOpen = $state(false);
+  let forkDialogOpen = $state(false);
+  let forkRevisionId = $state('');
   const pubMutation = useMutation();
   const pricingMutation = useMutation();
   const readAction = useAction();
@@ -63,15 +79,81 @@
     inspected = null;
     editor = false;
     pendingReceipt = null;
+    selectedScope = 'all';
+    selectedCollectionId = '';
+    shareDialogOpen = false;
+    forkDialogOpen = false;
+    forkRevisionId = '';
   });
-  const items = createQuery(() => publicationQueries.list(kind));
+  const items = createQuery(() => ({
+    queryKey:
+      kind === 'prompts'
+        ? ([
+            ...publicationKeys.prompts({ scope: selectedScope, collectionId: selectedCollectionId || undefined })
+          ] as readonly unknown[])
+        : ([...publicationKeys.list(kind)] as readonly unknown[]),
+    queryFn: ({ signal }) =>
+      kind === 'prompts'
+        ? listPrompts({ scope: selectedScope, collectionId: selectedCollectionId || undefined }, signal)
+        : listPublications(kind, signal)
+  }));
   const projects = createQuery(projectQueries.memberships);
+  const collections = createQuery(() => ({
+    ...publicationQueries.collections(),
+    enabled: kind === 'prompts',
+    notifyOnChangeProps: 'all'
+  }));
+  const allProjects = createQuery(() => ({
+    ...projectQueries.all(),
+    enabled: kind === 'prompts' && shareDialogOpen && access.allows('GET /api/v1/projects'),
+    notifyOnChangeProps: 'all'
+  }));
+  const organizations = createQuery(() => ({
+    ...organizationQueries.all(),
+    enabled: kind === 'prompts' && shareDialogOpen && access.allows('GET /api/v1/organizations'),
+    notifyOnChangeProps: 'all'
+  }));
   const servers = createQuery(() => ({ ...agentQueries.servers(), enabled: kind === 'toolsets' }));
   const canManage = $derived(access.allows('POST /api/v1/toolsets'));
   const canPrice = $derived(access.allows('PUT /api/v1/mcp-servers/{server_id}'));
   const canTrust = $derived(access.user?.operations.includes('access') && access.globalScope);
+  const managedProjects = $derived(
+    (projects.data ?? []).filter((project) => access.globalScope || project.role === 'manager')
+  );
+  const managedProjectIds = $derived(managedProjects.map((project) => project.id));
+  const shareTargetProjects = $derived(
+    allProjects.data && allProjects.data.length > 0 ? allProjects.data : (projects.data ?? [])
+  );
+  const canFork = $derived(
+    kind === 'prompts' && access.allows('POST /api/v1/prompts/{publication_id}/fork') && managedProjects.length > 0
+  );
+  const canShareCurrent = $derived(
+    kind === 'prompts' &&
+      Boolean(current) &&
+      !current?.shared &&
+      access.allows('POST /api/v1/prompts/{publication_id}/shares') &&
+      Boolean(current && managedProjectIds.includes(current.project_id))
+  );
+  const isPromptFiltered = $derived(kind === 'prompts' && (selectedScope !== 'all' || Boolean(selectedCollectionId)));
+  const emptyListTitle = $derived.by(() => {
+    if (kind !== 'prompts') return EMPTY[kind];
+    if (selectedScope === 'shared') return 'No shared prompts yet';
+    if (selectedCollectionId) return 'No prompts in this collection';
+    return EMPTY.prompts;
+  });
+  const emptyListDescription = $derived.by(() => {
+    if (kind !== 'prompts') return undefined;
+    if (selectedScope === 'shared') {
+      return 'Prompts shared read-only with your projects or organizations will appear here.';
+    }
+    if (selectedCollectionId) {
+      return 'Assign a prompt to this collection from the prompt editor or create a new prompt.';
+    }
+    return undefined;
+  });
   const unsaved = $derived(
     current !== null &&
+      !current.shared &&
       JSON.stringify(publicationInput(kind, draft.form)) !==
         JSON.stringify(publicationInput(kind, publicationForm(current)))
   );
@@ -100,6 +182,9 @@
     current = null;
     inspected = null;
     pendingReceipt = null;
+    shareDialogOpen = false;
+    forkDialogOpen = false;
+    forkRevisionId = '';
   }
 
   async function edit(trigger: HTMLButtonElement, id?: string) {
@@ -112,7 +197,12 @@
         if (version !== epoch) return;
         current = value;
         const next = publicationDraft(value);
-        draft = value ? next : { ...next, form: { ...next.form, project: projects.data?.[0]?.id ?? '' } };
+        draft = value
+          ? next
+          : {
+              ...next,
+              form: { ...next.form, project: projects.data?.[0]?.id ?? '', collectionId: selectedCollectionId }
+            };
         editor = true;
       },
       { key: id ? `open:${id}` : 'create' }
@@ -263,6 +353,23 @@
       { key, acceptPrefix: 'Write saved, but refreshing failed.' }
     );
   }
+
+  async function handleCollectionsChanged(deletedId?: string) {
+    if (deletedId && selectedCollectionId === deletedId) {
+      selectedCollectionId = '';
+    }
+    await client.invalidateQueries({ queryKey: publicationKeys.root });
+  }
+
+  async function handleForked(forked: Publication) {
+    selectedScope = 'all';
+    selectedCollectionId = forked.collection_id ?? '';
+    current = forked;
+    draft = publicationDraft(forked);
+    inspected = null;
+    editor = true;
+    await client.invalidateQueries({ queryKey: publicationKeys.root });
+  }
 </script>
 
 {#snippet problem()}
@@ -273,17 +380,60 @@
 {/snippet}
 
 {#if !editor}{@render problem()}{/if}
-<PublicationList
-  {kind}
-  {busy}
-  {busyKey}
-  canCreate={canManage && (kind !== 'agents' || !!canTrust)}
-  list={items}
-  projects={projects.data ?? []}
-  emptyTitle={EMPTY[kind]}
-  onCreate={edit}
-  onOpen={edit}
-/>
+
+{#if kind === 'prompts'}
+  <div class="prompt-library-layout">
+    <PromptCollectionSidebar
+      collections={collections.data ?? []}
+      projects={projects.data ?? []}
+      {managedProjectIds}
+      {canManage}
+      {selectedScope}
+      {selectedCollectionId}
+      onSelectAll={() => {
+        selectedScope = 'all';
+        selectedCollectionId = '';
+      }}
+      onSelectShared={() => {
+        selectedScope = 'shared';
+        selectedCollectionId = '';
+      }}
+      onSelectCollection={(collectionId) => {
+        selectedScope = 'all';
+        selectedCollectionId = collectionId;
+      }}
+      onChanged={handleCollectionsChanged}
+    />
+    <div class="prompt-library-main">
+      <PublicationList
+        {kind}
+        {busy}
+        {busyKey}
+        canCreate={canManage}
+        list={items}
+        projects={projects.data ?? []}
+        collections={collections.data ?? []}
+        filtering={isPromptFiltered}
+        emptyTitle={emptyListTitle}
+        emptyDescription={emptyListDescription}
+        onCreate={edit}
+        onOpen={edit}
+      />
+    </div>
+  </div>
+{:else}
+  <PublicationList
+    {kind}
+    {busy}
+    {busyKey}
+    canCreate={canManage && (kind !== 'agents' || !!canTrust)}
+    list={items}
+    projects={projects.data ?? []}
+    emptyTitle={EMPTY[kind]}
+    onCreate={edit}
+    onOpen={edit}
+  />
+{/if}
 
 {#if editor}
   <PublicationEditor
@@ -298,7 +448,10 @@
     {inspected}
     status={problem}
     projects={projects.data ?? []}
+    collections={collections.data ?? []}
     servers={servers.data ?? []}
+    canShare={canShareCurrent}
+    {canFork}
     bind:draft
     onWrite={write}
     onAbandon={abandon}
@@ -306,6 +459,11 @@
     onSavePricing={savePricing}
     onAddTool={addTool}
     onInspect={inspect}
+    onShare={() => (shareDialogOpen = true)}
+    onFork={(revisionId) => {
+      forkRevisionId = revisionId ?? '';
+      forkDialogOpen = true;
+    }}
     onPublicationUpdated={(updated) => {
       if (current?.id !== updated.id) return;
       current = updated;
@@ -314,3 +472,40 @@
     }}
   />
 {/if}
+
+{#if shareDialogOpen && current && kind === 'prompts'}
+  <PromptShareDialog
+    publication={current}
+    projects={shareTargetProjects}
+    organizations={organizations.data ?? []}
+    onClose={() => (shareDialogOpen = false)}
+  />
+{/if}
+
+{#if forkDialogOpen && current && kind === 'prompts'}
+  <PromptForkDialog
+    publication={current}
+    revisionId={forkRevisionId}
+    {managedProjects}
+    collections={collections.data ?? []}
+    onForked={handleForked}
+    onClose={() => (forkDialogOpen = false)}
+  />
+{/if}
+
+<style>
+  .prompt-library-layout {
+    display: grid;
+    grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+  }
+  .prompt-library-main {
+    min-width: 0;
+  }
+  @media (max-width: 820px) {
+    .prompt-library-layout {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
