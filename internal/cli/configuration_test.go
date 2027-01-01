@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -226,4 +227,123 @@ func TestConfigImportPortkeyAndPlanFormat(t *testing.T) {
 			t.Errorf("unexpected SavedPlan: %+v", saved)
 		}
 	})
+}
+
+func TestConfigImportErrorsAndEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	formats := []struct {
+		name               string
+		command            string
+		endpoint           string
+		missingFileErr     string
+		sizeErr            error
+		invalidResponseErr string
+	}{
+		{
+			name:               "litellm",
+			command:            "import-litellm",
+			endpoint:           "/api/v1/configuration/import/litellm",
+			missingFileErr:     "config import-litellm requires --file CONFIG.YAML",
+			sizeErr:            errLargeYAMLInput,
+			invalidResponseErr: "invalid LiteLLM translation response",
+		},
+		{
+			name:               "portkey",
+			command:            "import-portkey",
+			endpoint:           "/api/v1/configuration/import/portkey",
+			missingFileErr:     "config import-portkey requires --file CONFIG.JSON",
+			sizeErr:            errLargeJSONInput,
+			invalidResponseErr: "invalid Portkey translation response",
+		},
+	}
+
+	for _, tc := range formats {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var responseBody string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != tc.endpoint {
+					t.Errorf("unexpected path %s, want %s", r.URL.Path, tc.endpoint)
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, responseBody)
+			}))
+			defer server.Close()
+
+			env := func(key string) string {
+				switch key {
+				case "OLP_MANAGEMENT_URL":
+					return server.URL
+				case "OLP_MANAGEMENT_TOKEN":
+					return "test-token"
+				default:
+					return ""
+				}
+			}
+
+			smallPath := filepath.Join(t.TempDir(), "input")
+			if err := os.WriteFile(smallPath, []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			oversizedPath := filepath.Join(t.TempDir(), "oversized")
+			if err := os.WriteFile(oversizedPath, bytes.Repeat([]byte("a"), maxJSONInputBytes+1), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			t.Run("missing --file", func(t *testing.T) {
+				var out, errOut bytes.Buffer
+				runner := Runner{Getenv: env, Out: &out, Err: &errOut}
+				err := runner.Run(t.Context(), []string{"config", tc.command})
+				if err == nil || err.Error() != tc.missingFileErr {
+					t.Fatalf("err = %v, want %q", err, tc.missingFileErr)
+				}
+			})
+
+			t.Run("oversized input", func(t *testing.T) {
+				var out, errOut bytes.Buffer
+				runner := Runner{Getenv: env, Out: &out, Err: &errOut}
+				err := runner.Run(t.Context(), []string{"config", tc.command, "--file", oversizedPath})
+				if !errors.Is(err, tc.sizeErr) {
+					t.Fatalf("err = %v, want errors.Is(_, %v)", err, tc.sizeErr)
+				}
+			})
+
+			t.Run("empty document response", func(t *testing.T) {
+				responseBody = `{}`
+				var out, errOut bytes.Buffer
+				runner := Runner{Getenv: env, Out: &out, Err: &errOut}
+				err := runner.Run(t.Context(), []string{"config", tc.command, "--file", smallPath})
+				if err == nil || err.Error() != tc.invalidResponseErr {
+					t.Fatalf("err = %v, want %q", err, tc.invalidResponseErr)
+				}
+			})
+
+			t.Run("invalid translation response", func(t *testing.T) {
+				responseBody = `[]`
+				var out, errOut bytes.Buffer
+				runner := Runner{Getenv: env, Out: &out, Err: &errOut}
+				err := runner.Run(t.Context(), []string{"config", tc.command, "--file", smallPath})
+				if err == nil || err.Error() != tc.invalidResponseErr {
+					t.Fatalf("err = %v, want %q", err, tc.invalidResponseErr)
+				}
+			})
+
+			t.Run("nil stderr with warnings does not panic", func(t *testing.T) {
+				responseBody = `{"document":{"api_version":"openllmproxy.dev/config/v2"},"warnings":[{"path":"cache","code":"unsupported_key","message":"ignored"}]}`
+				var out bytes.Buffer
+				runner := Runner{Getenv: env, Out: &out, Err: nil}
+				if err := runner.Run(t.Context(), []string{"config", tc.command, "--file", smallPath}); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if !strings.Contains(out.String(), `"openllmproxy.dev/config/v2"`) {
+					t.Errorf("stdout %q missing translated document", out.String())
+				}
+			})
+		})
+	}
 }

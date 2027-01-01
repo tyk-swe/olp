@@ -71,10 +71,10 @@ func (runner Runner) configuration(ctx context.Context, args []string) error {
 		return runner.output(opts.one("output"), append(result.Body, '\n'))
 	}
 	if args[0] == "import-litellm" {
-		return runner.importLiteLLM(opts, call)
+		return runner.importConfig(opts, litellmImportFormat, call)
 	}
 	if args[0] == "import-portkey" {
-		return runner.importPortkey(opts, call)
+		return runner.importConfig(opts, portkeyImportFormat, call)
 	}
 	bindings := map[string]string{}
 	if path := opts.one("bindings-file"); path != "" {
@@ -214,51 +214,56 @@ func (runner Runner) loadSavedPlan(command string, opts options, call func(strin
 	return saved, nil
 }
 
-type translatedLiteLLM struct {
-	Document            json.RawMessage                  `json:"document"`
-	RequiredCredentials []contract.LiteLLMCredentialSlot `json:"required_credentials"`
-	Warnings            []contract.LiteLLMImportWarning  `json:"warnings"`
+type importWarning struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Path    string `json:"path"`
 }
 
-type translatedPortkey struct {
-	Document            json.RawMessage                  `json:"document"`
-	RequiredCredentials []contract.PortkeyCredentialSlot `json:"required_credentials"`
-	Warnings            []contract.PortkeyImportWarning  `json:"warnings"`
+type translatedConfig struct {
+	Document json.RawMessage `json:"document"`
+	Warnings []importWarning `json:"warnings"`
 }
 
-func (runner Runner) translateLiteLLMFile(path string, call func(string, any) (management.Response, error)) (translatedLiteLLM, error) {
-	raw, err := readBoundedBytes(path, maxJSONInputBytes, errLargeYAMLInput)
-	if err != nil {
-		return translatedLiteLLM{}, err
+type configImportFormat struct {
+	missingFileErr     string
+	sizeErr            error
+	operation          string
+	buildRequest       func(raw []byte) any
+	invalidResponseErr string
+}
+
+var (
+	errLargeYAMLInput = errors.New("YAML input exceeds 4 MiB or cannot be read")
+
+	litellmImportFormat = configImportFormat{
+		missingFileErr:     "config import-litellm requires --file CONFIG.YAML",
+		sizeErr:            errLargeYAMLInput,
+		operation:          "import_litellm_configuration",
+		buildRequest:       func(raw []byte) any { return contract.LiteLLMImportRequest{Yaml: string(raw)} },
+		invalidResponseErr: "invalid LiteLLM translation response",
 	}
-	result, err := call("import_litellm_configuration", contract.LiteLLMImportRequest{Yaml: string(raw)})
-	if err != nil {
-		return translatedLiteLLM{}, err
+	portkeyImportFormat = configImportFormat{
+		missingFileErr:     "config import-portkey requires --file CONFIG.JSON",
+		sizeErr:            errLargeJSONInput,
+		operation:          "import_portkey_configuration",
+		buildRequest:       func(raw []byte) any { return contract.PortkeyImportRequest{Json: string(raw)} },
+		invalidResponseErr: "invalid Portkey translation response",
 	}
-	var translated translatedLiteLLM
+)
+
+func (runner Runner) translateConfigFile(path string, format configImportFormat, call func(string, any) (management.Response, error)) (translatedConfig, error) {
+	raw, err := readBoundedBytes(path, maxJSONInputBytes, format.sizeErr)
+	if err != nil {
+		return translatedConfig{}, err
+	}
+	result, err := call(format.operation, format.buildRequest(raw))
+	if err != nil {
+		return translatedConfig{}, err
+	}
+	var translated translatedConfig
 	if err := json.Unmarshal(result.Body, &translated); err != nil || len(translated.Document) == 0 {
-		return translatedLiteLLM{}, errors.New("invalid LiteLLM translation response")
-	}
-	if runner.Err != nil {
-		for _, w := range translated.Warnings {
-			_, _ = fmt.Fprintf(runner.Err, "warning [%s]: %s\n", w.Path, w.Message)
-		}
-	}
-	return translated, nil
-}
-
-func (runner Runner) translatePortkeyFile(path string, call func(string, any) (management.Response, error)) (translatedPortkey, error) {
-	raw, err := readBoundedBytes(path, maxJSONInputBytes, errLargeJSONInput)
-	if err != nil {
-		return translatedPortkey{}, err
-	}
-	result, err := call("import_portkey_configuration", contract.PortkeyImportRequest{Json: string(raw)})
-	if err != nil {
-		return translatedPortkey{}, err
-	}
-	var translated translatedPortkey
-	if err := json.Unmarshal(result.Body, &translated); err != nil || len(translated.Document) == 0 {
-		return translatedPortkey{}, errors.New("invalid Portkey translation response")
+		return translatedConfig{}, errors.New(format.invalidResponseErr)
 	}
 	if runner.Err != nil {
 		for _, w := range translated.Warnings {
@@ -286,13 +291,13 @@ func (runner Runner) loadPlanDocument(opts options, call func(string, any) (mana
 		}
 		return data, nil
 	case "litellm":
-		translated, err := runner.translateLiteLLMFile(opts.one("file"), call)
+		translated, err := runner.translateConfigFile(opts.one("file"), litellmImportFormat, call)
 		if err != nil {
 			return nil, err
 		}
 		return translated.Document, nil
 	case "portkey":
-		translated, err := runner.translatePortkeyFile(opts.one("file"), call)
+		translated, err := runner.translateConfigFile(opts.one("file"), portkeyImportFormat, call)
 		if err != nil {
 			return nil, err
 		}
@@ -302,11 +307,11 @@ func (runner Runner) loadPlanDocument(opts options, call func(string, any) (mana
 	}
 }
 
-func (runner Runner) importLiteLLM(opts options, call func(string, any) (management.Response, error)) error {
+func (runner Runner) importConfig(opts options, format configImportFormat, call func(string, any) (management.Response, error)) error {
 	if opts.one("file") == "" {
-		return errors.New("config import-litellm requires --file CONFIG.YAML")
+		return errors.New(format.missingFileErr)
 	}
-	translated, err := runner.translateLiteLLMFile(opts.one("file"), call)
+	translated, err := runner.translateConfigFile(opts.one("file"), format, call)
 	if err != nil {
 		return err
 	}
@@ -317,24 +322,6 @@ func (runner Runner) importLiteLLM(opts options, call func(string, any) (managem
 	formatted.WriteByte('\n')
 	return runner.output(opts.one("output"), formatted.Bytes())
 }
-
-func (runner Runner) importPortkey(opts options, call func(string, any) (management.Response, error)) error {
-	if opts.one("file") == "" {
-		return errors.New("config import-portkey requires --file CONFIG.JSON")
-	}
-	translated, err := runner.translatePortkeyFile(opts.one("file"), call)
-	if err != nil {
-		return err
-	}
-	var formatted bytes.Buffer
-	if err := json.Indent(&formatted, translated.Document, "", "  "); err != nil {
-		return err
-	}
-	formatted.WriteByte('\n')
-	return runner.output(opts.one("output"), formatted.Bytes())
-}
-
-var errLargeYAMLInput = errors.New("YAML input exceeds 4 MiB or cannot be read")
 
 func readBoundedBytes(path string, limit int, sizeError error) ([]byte, error) {
 	file, err := os.Open(path)

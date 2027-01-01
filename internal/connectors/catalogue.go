@@ -204,7 +204,8 @@ var hostedProfiles = []Profile{
 		ID: "bedrock-anthropic-invoke", Label: "Bedrock Anthropic Invoke", Kind: KindBedrock,
 		Dialect: "anthropic-messages", DialectRevision: "bedrock-2023-05-31", Hosting: "bedrock-anthropic-invoke",
 		Authentication: awsIdentities, Operations: []string{"bedrock_invoke", "generation"},
-		Documentation: bedrockInvokeDocs, Strict: true,
+		SemanticHeaders: []string{"Anthropic-Beta"},
+		Documentation:   bedrockInvokeDocs, Strict: true,
 	},
 	{
 		ID: "bedrock-invoke", Label: "Bedrock model-specific Invoke", Kind: KindBedrock, Dialect: "bedrock-invoke", Hosting: "bedrock-invoke",
