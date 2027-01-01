@@ -280,4 +280,60 @@ describe('NativeResources', () => {
     await eventually(() => expect(capturedFormData).toBeDefined());
     expect((capturedFormData as FormData | undefined)?.getAll('file')).toHaveLength(1);
   });
+
+  it('clears stale parents and resource ID when switching endpoints and shows 64 MiB upload hint', async () => {
+    const containerFileGet = nativeEndpoint({
+      operation: 'container_file',
+      surface: 'openai',
+      kind: 'container_file',
+      action: 'get',
+      method: 'GET',
+      pattern: '/v1/containers/{parent0}/files/{id}',
+      ancestors: ['container'],
+      metered: false
+    });
+    const containerFileDelete = nativeEndpoint({
+      operation: 'container_file',
+      surface: 'openai',
+      kind: 'container_file',
+      action: 'delete',
+      method: 'DELETE',
+      pattern: '/v1/containers/{parent0}/files/{id}',
+      ancestors: ['container'],
+      metered: false
+    });
+    const skillCreate = nativeEndpoint({
+      operation: 'skill',
+      surface: 'anthropic',
+      kind: 'skill',
+      action: 'create',
+      method: 'POST',
+      pattern: '/anthropic/v1/skills',
+      metered: false
+    });
+
+    const { target, control } = mountNative((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/api/v1/provider-resource-contracts') {
+        return json({ endpoints: [containerFileGet, containerFileDelete, skillCreate] });
+      }
+      return json({ items: [] });
+    });
+
+    await eventually(() => expect(control('container parent ID')).toBeDefined());
+    setValue(control<HTMLInputElement>('container parent ID')!, `container_${hex32('1')}`);
+    setValue(control<HTMLInputElement>('container file ID')!, `container_file_${hex32('2')}`);
+
+    // Switch action within the same family: both parent ID and resource ID clear
+    setValue(findControl(target, 'Action', HTMLSelectElement), 'DELETE /v1/containers/{parent0}/files/{id}');
+    flushSync();
+
+    expect(control<HTMLInputElement>('container parent ID')!.value).toBe('');
+    expect(control<HTMLInputElement>('container file ID')!.value).toBe('');
+
+    // Switch to skill create: shows 64 MiB total upload hint
+    setValue(findControl(target, 'Resource family', HTMLSelectElement), 'skill');
+    await eventually(() => expect(target.textContent).toContain('64 MiB total.'));
+    expect(target.textContent).not.toMatch(/(?<!\d)4 MiB total\./);
+  });
 });
