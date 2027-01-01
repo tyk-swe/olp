@@ -408,6 +408,18 @@ describe('playground alignment, compare ellipsis, and elevated sticky card bars'
       /\.lane-route-input\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/
     );
   });
+
+  it('offsets the desktop sticky Playground composer below the visible topbar and collapses the offset when bare', () => {
+    const appShellSvelte = readFileSync(new URL('../lib/shell/AppShell.svelte', import.meta.url), 'utf8');
+    expect(tokens.get('--topbar-height')).toBe('3rem');
+    expect(appShellSvelte).toMatch(/\.topbar\s*\{[^}]*min-height:\s*var\(--topbar-height\);/s);
+    expect(appShellSvelte).toMatch(
+      /@media \(min-width: 64\.001rem\)\s*\{[^}]*\.column:has\(> \.topbar\.bare\)\s*\{[^}]*--topbar-height:\s*0rem;/s
+    );
+    expect(playgroundPageSvelte).toMatch(
+      /@media \(min-width: 64\.001rem\)\s*\{[^}]*\.playground-grid > :global\(\.composer\)\s*\{[^}]*position:\s*sticky;[^}]*top:\s*calc\(var\(--topbar-height, 3rem\) \+ 1\.5rem\);[^}]*max-height:\s*max\(20rem, calc\(100dvh - 10\.5rem\)\);/s
+    );
+  });
 });
 
 describe('shared active-option focus outline utility', () => {
