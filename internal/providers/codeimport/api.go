@@ -98,6 +98,7 @@ func (s *API) importCredentialsAs(r *http.Request, p authz.Principal, adapter co
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
+	defer client.CloseIdleConnections()
 	credentials, err := prepareCredentialImport(r.Context(), adapter, input.Credentials, cfg.Options.PluginOptions["client_id"], client)
 	if err != nil {
 		return httpkit.Reply{}, problem.Invalid("credentials", "Could not verify the supported credential format and original account. Sign in again and retry.")

@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -129,10 +130,11 @@ func (s *Server) startGrantEnrollment(r *http.Request, p authz.Principal) (httpk
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	client, err := s.prober.Client(ctx, current.target(nil))
+	client, err := s.prober.EphemeralClient(ctx, current.target(nil), "enrollment-start:"+ids.New())
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
+	defer client.CloseIdleConnections()
 	enrollment, err := grants.Start(ctx, s.plugins, grants.Enrollment{ProviderID: providerID, SlotID: slot.ID, ExpectedCredentialID: slot.CredentialID, PluginDigest: document.ProfileRevision, ProfileID: document.ProfileID, StartedBy: p.ID}, document.Options.PluginOptions, client)
 	if err != nil {
 		return httpkit.Reply{}, s.failedEnrollment(r, providerID, err)
@@ -201,10 +203,11 @@ func (s *Server) continueGrantEnrollment(r *http.Request, _ authz.Principal) (ht
 }
 
 func (s *Server) exchange(r *http.Request, current *record, enrollment grants.Enrollment, input string) (GrantCompletion, error) {
-	client, err := s.prober.Client(r.Context(), current.target(nil))
+	client, err := s.prober.EphemeralClient(r.Context(), current.target(nil), "enrollment-exchange:"+cmp.Or(enrollment.ID, ids.New()))
 	if err != nil {
 		return GrantCompletion{}, err
 	}
+	defer client.CloseIdleConnections()
 	grant, err := grants.Exchange(r.Context(), s.plugins, enrollment, input, current.Connection.Document().Options.PluginOptions, client)
 	if err != nil {
 		return GrantCompletion{}, err
@@ -373,10 +376,11 @@ func enrollmentStandingReply(current *record, standing grants.Standing) (httpkit
 }
 
 func (s *Server) poll(r *http.Request, current *record, enrollment grants.Enrollment) (GrantCompletion, error) {
-	client, err := s.prober.Client(r.Context(), current.target(nil))
+	client, err := s.prober.EphemeralClient(r.Context(), current.target(nil), "enrollment-poll:"+cmp.Or(enrollment.ID, ids.New()))
 	if err != nil {
 		return GrantCompletion{}, err
 	}
+	defer client.CloseIdleConnections()
 	grant, err := grants.Poll(r.Context(), s.plugins, enrollment, current.Connection.Document().Options.PluginOptions, client)
 	if err != nil {
 		return GrantCompletion{}, err
@@ -446,7 +450,7 @@ func (s *Server) ReadGrantImportTarget(ctx context.Context, id string) (GrantImp
 }
 
 func (s *Server) GrantImportClient(ctx context.Context, target GrantImportTarget) (*http.Client, error) {
-	return s.prober.Client(ctx, target.Target)
+	return s.prober.EphemeralClient(ctx, target.Target, "grant-import:"+ids.New())
 }
 
 func (s *Server) LockGrantImportETag(ctx context.Context, tx pgx.Tx, principal authz.Principal, id string) (string, error) {
