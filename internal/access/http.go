@@ -332,6 +332,9 @@ func (s *Server) ClientIP(r *http.Request) string {
 // auditSource returns the client address guard resolved for r, falling back
 // to the peer address for requests that did not pass through guard.
 func auditSource(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
 	source, ok := r.Context().Value(clientIPKey{}).(string)
 	if !ok {
 		source, _, _ = net.SplitHostPort(r.RemoteAddr)
@@ -346,6 +349,9 @@ func Audit(ctx context.Context, tx pgx.Tx, r *http.Request, actor authz.Actor, a
 }
 
 func auditUserAgentFamily(r *http.Request) string {
+	if r == nil {
+		return "other"
+	}
 	agent := r.UserAgent()
 	for _, known := range []string{"Firefox", "Chrome", "Safari", "curl"} {
 		if strings.Contains(agent, known) {

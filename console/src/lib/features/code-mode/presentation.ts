@@ -95,7 +95,8 @@ const servingHealthLabels: Record<CodeAccount['health'], string> = {
   unknown: 'Unknown',
   healthy: 'Healthy',
   unavailable: 'Temporary upstream failure',
-  quota_limited: 'Provider rate or quota limit'
+  quota_limited: 'Provider rate or quota limit',
+  deactivated: 'Account deactivated'
 };
 
 export function servingHealthLabel(health: CodeAccount['health']): string {
@@ -187,6 +188,9 @@ export function hasActiveUnavailability(value: string | null | undefined, now = 
 
 export function accountStatusBadge(account: CodeAccount, now = Date.now()): StatusBadgeSummary {
   if (!account.enabled) return { label: 'Disabled', tone: 'neutral' };
+  if (account.health === 'deactivated') {
+    return { label: 'Deactivated', tone: 'danger' };
+  }
   if (account.grant_state === 'lapsed') {
     return { label: isRunnerAccount(account) ? 'Runner signed out' : 'Grant lapsed', tone: 'danger' };
   }

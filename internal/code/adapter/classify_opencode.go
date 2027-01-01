@@ -16,6 +16,14 @@ var (
 )
 
 func classifyOpenCodeGo(_ Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		if classified, ok := classifyStandardRevocation(body, "opencode_account_deactivated"); ok {
+			return classified, true
+		}
+		if status == http.StatusUnauthorized {
+			return Classification{}, false
+		}
+	}
 	if status != http.StatusTooManyRequests && status != http.StatusForbidden {
 		return Classification{}, false
 	}

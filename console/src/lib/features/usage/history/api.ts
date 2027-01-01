@@ -10,7 +10,12 @@ export type RequestAttempt = components['schemas']['AttemptResponse'];
 export type RequestFeedbackEntry = components['schemas']['RequestFeedbackEntry'];
 export type CreateRequestFeedbackRequest = components['schemas']['CreateRequestFeedbackRequest'];
 export type UpdateFeedbackRequest = components['schemas']['UpdateFeedbackRequest'];
+export type RequestExportJob = components['schemas']['RequestExportJob'];
+export type RequestExportJobListResponse = components['schemas']['RequestExportJobListResponse'];
+export type CreateRequestExportRequest = components['schemas']['CreateRequestExportRequest'];
+export type ExportFieldRestrictions = components['schemas']['ExportFieldRestrictionsResponse'];
 export type JsonlExportFormat = 'eval_record' | 'openai_messages';
+export type RequestExportFormat = 'csv' | 'jsonl';
 
 export async function getRequest(requestId: string, signal?: AbortSignal): Promise<RequestDetail> {
   return unwrap(
@@ -29,11 +34,12 @@ export async function getRequestPayload(requestId: string, signal?: AbortSignal)
 
 export async function exportRequestsCsv(
   filters: Omit<RequestFilters, 'cursor' | 'limit'>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  fields?: readonly string[]
 ): Promise<string> {
   return unwrap(
     await apiClient.GET('/api/v1/requests/export.csv', {
-      params: { query: compactQuery(filters) },
+      params: { query: compactQuery({ ...filters, fields: fields?.length ? [...fields] : undefined }) },
       parseAs: 'text',
       signal
     })
@@ -43,15 +49,56 @@ export async function exportRequestsCsv(
 export async function exportRequestsJsonl(
   filters: Omit<RequestFilters, 'cursor' | 'limit'>,
   format: JsonlExportFormat = 'eval_record',
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  fields?: readonly string[]
 ): Promise<string> {
   return unwrap(
     await apiClient.GET('/api/v1/requests/export.jsonl', {
-      params: { query: compactQuery({ ...filters, format }) },
+      params: { query: compactQuery({ ...filters, format, fields: fields?.length ? [...fields] : undefined }) },
       parseAs: 'text',
       signal
     })
   ) as string;
+}
+
+export async function getExportFieldRestrictions(signal?: AbortSignal): Promise<ExportFieldRestrictions> {
+  return unwrap(await apiClient.GET('/api/v1/request-exports/field-restrictions', { signal }));
+}
+
+export async function listRequestExports(signal?: AbortSignal): Promise<RequestExportJobListResponse> {
+  return unwrap(await apiClient.GET('/api/v1/request-exports', { signal }));
+}
+
+export async function createRequestExport(body: CreateRequestExportRequest): Promise<RequestExportJob> {
+  return unwrap(await apiClient.POST('/api/v1/request-exports', { body }));
+}
+
+export async function getRequestExport(exportId: string, signal?: AbortSignal): Promise<RequestExportJob> {
+  return unwrap(
+    await apiClient.GET('/api/v1/request-exports/{export_id}', { params: { path: { export_id: exportId } }, signal })
+  );
+}
+
+export async function cancelRequestExport(exportId: string): Promise<RequestExportJob> {
+  return unwrap(
+    await apiClient.POST('/api/v1/request-exports/{export_id}/cancel', { params: { path: { export_id: exportId } } })
+  );
+}
+
+export async function deleteRequestExport(exportId: string): Promise<void> {
+  ensureOk(
+    await apiClient.DELETE('/api/v1/request-exports/{export_id}', { params: { path: { export_id: exportId } } })
+  );
+}
+
+export async function downloadRequestExport(exportId: string, signal?: AbortSignal): Promise<Blob> {
+  return unwrap(
+    await apiClient.GET('/api/v1/request-exports/{export_id}/download', {
+      params: { path: { export_id: exportId } },
+      parseAs: 'blob',
+      signal
+    })
+  ) as Blob;
 }
 
 export async function createRequestFeedback(

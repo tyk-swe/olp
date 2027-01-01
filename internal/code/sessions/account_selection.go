@@ -197,7 +197,7 @@ func unavailableCodeAccount(chosen code.Candidate, candidates []codeCandidate, o
 			if candidate.outcome.Position != chosen.Position {
 				continue
 			}
-			if (candidate.account.Health == "unavailable" || candidate.account.Health == "quota_limited") && candidate.account.UnavailableUntil == nil {
+			if candidate.account.Health == "deactivated" || (candidate.account.Health == "unavailable" || candidate.account.Health == "quota_limited") && candidate.account.UnavailableUntil == nil {
 				if !yield(nil) {
 					return
 				}

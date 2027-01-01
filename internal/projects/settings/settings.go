@@ -45,6 +45,7 @@ var defaultInstallationSettings = []struct{ key, value string }{
 	{SettingHealthCredentialCooldownSeconds, strconv.FormatInt(routing.DefaultHealthCredentialCooldownSeconds, 10)},
 	{"auth.mfa_required", "false"},
 	{"auth.local_login_enabled", "true"},
+	{"export.denied_fields", "[]"},
 }
 
 func SeedDefaults(ctx context.Context, tx pgx.Tx, userID string) error {

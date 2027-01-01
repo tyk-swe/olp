@@ -18,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/code"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/logs"
 	"github.com/tyk-swe/olp/internal/gateway/probes"
 	"github.com/tyk-swe/olp/internal/gateway/respcache"
 	"github.com/tyk-swe/olp/internal/gateway/surface/media"
@@ -119,6 +120,21 @@ func newServing(f foundation) (serving, error) {
 	s.guardrails = gw.Inference.GuardrailEvaluator()
 	if mode.Inference() {
 		s.traceMetrics = traces.NewMetrics()
+		if s.accounting != nil {
+			surfaces.LogStore = &logs.Store{
+				Pool:    stores.pool,
+				Limiter: stores.limiter,
+				Auth:    f.core.auth,
+				Log:     f.log,
+				Capture: f.core.capturer,
+				RuntimeGeneration: func() string {
+					if rel := gw.Services.Runtime.Release(); rel != nil && rel.Snapshot() != nil {
+						return rel.Snapshot().Generation().ID
+					}
+					return ""
+				},
+			}
+		}
 		gateway.Register(gw, f.public, surfaces, &media.Deps{
 			Transport: f.media.transport,
 			Jobs:      f.media.service,

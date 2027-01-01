@@ -456,13 +456,14 @@ func (a *codeAttempt) deactivateAccount(ctx context.Context, classification code
 	if a.forwarder != nil && a.forwarder.runtime != nil && a.auth.CredentialID != "" {
 		a.forwarder.runtime.CredentialRefused(a.auth.CredentialID, a.auth.GrantGeneration)
 	}
-	var retryAt *time.Time
-	if !classification.RetryAt.IsZero() {
-		t := classification.RetryAt
-		retryAt = &t
-	}
 	a.end.pendingHealth = nil
-	a.observeHealth(ctx, codemode.HealthObservation{Status: "unavailable", ObservedAt: now, RetryAt: retryAt})
+	reason := classification.Envelope
+	if reason == "" {
+		reason = "account_deactivated"
+	}
+	writeCtx, cancel := a.ledgerContext(ctx)
+	defer cancel()
+	a.warnLedger("code account deactivation unavailable", a.forwarder.ledger.DeactivateAccount(writeCtx, a.permit.Account.ID, reason, now))
 }
 
 func (a *codeAttempt) response(ctx context.Context, status int, headers http.Header) {

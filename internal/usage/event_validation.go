@@ -69,7 +69,9 @@ func Validate(e *Event) (*Validated, error) {
 	finalTargetMatches := true
 	if hasAttempts {
 		final := e.Attempts[len(e.Attempts)-1]
-		finalTargetMatches = e.ProviderID != nil && *e.ProviderID == final.ProviderID &&
+		providerMatches := (e.ProviderID != nil && *e.ProviderID == final.ProviderID) ||
+			(e.Origin == OriginExternalLog && e.ProviderID == nil && final.ProviderID == "")
+		finalTargetMatches = providerMatches &&
 			e.UpstreamModel != nil && *e.UpstreamModel == final.UpstreamModel &&
 			final.Committed == e.Committed
 	}

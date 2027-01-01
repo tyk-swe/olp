@@ -28,7 +28,7 @@ const modelFamilyExpression = "COALESCE(NULLIF(model_family, ''), 'unknown')"
 // parameter of each query.
 var dimensionExpressions = map[Dimension]string{
 	DimensionRoute:              "route_slug",
-	DimensionProvider:           "provider_id::text",
+	DimensionProvider:           "COALESCE(provider_id::text, 'unconfigured')",
 	DimensionModel:              "upstream_model",
 	DimensionEndUser:            "COALESCE(NULLIF(end_user_digest, ''), 'unidentified')",
 	DimensionProject:            projectDimensionExpression,

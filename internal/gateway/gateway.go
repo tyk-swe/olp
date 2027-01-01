@@ -7,6 +7,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/code"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/logs"
 	"github.com/tyk-swe/olp/internal/gateway/models"
 	"github.com/tyk-swe/olp/internal/gateway/surface/anthropic"
 	"github.com/tyk-swe/olp/internal/gateway/surface/batches"
@@ -31,6 +32,7 @@ type SurfaceStores struct {
 	Lifecycle *resources.LifecycleStore
 	Gemini    *resources.GeminiStore
 	Staging   *staging.Spool
+	LogStore  *logs.Store
 }
 
 func Register(k kernel.Assembly, mux *http.ServeMux, stores SurfaceStores, mediaDeps *media.Deps, traceStore *traces.Store) {
@@ -61,7 +63,7 @@ func Register(k kernel.Assembly, mux *http.ServeMux, stores SurfaceStores, media
 		Infer: k.Inference.InferenceHandler, AuthorizeContinuation: k.Inference.AuthorizeContinuation,
 		WriteContinuationPayload: k.Inference.WriteContinuationPayload,
 		Egress:                   k.Services.Egress, Refs: k.Settle.Refs,
-		Digester: k.Services.Digester, Runtime: k.Entry.Runtime, Log: k.Services.Log,
+		Digester: k.Services.Digester, Runtime: k.Entry.Runtime, LogStore: stores.LogStore, Log: k.Services.Log,
 	}, openai.Stores{
 		Pinned: pins, Resources: stores.Resources, Contracts: stores.Contracts,
 		Lifecycle: stores.Lifecycle, Gemini: stores.Gemini, Spool: stores.Staging, Batches: stores.Batches,

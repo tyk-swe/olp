@@ -45,6 +45,10 @@ func (b threadBlocker) outdates(healthy, now time.Time) bool {
 
 func threadBlockers(evidence ThreadAccountEvidence) []threadBlocker {
 	return slices.Collect(func(yield func(threadBlocker) bool) {
+		if evidence.Health == "deactivated" &&
+			!yield(threadBlocker{observedAt: evidence.HealthObservedAt, deadline: nil}) {
+			return
+		}
 		if (evidence.Health == "unavailable" || evidence.Health == "quota_limited") &&
 			!yield(threadBlocker{observedAt: evidence.HealthObservedAt, deadline: evidence.UnavailableUntil}) {
 			return

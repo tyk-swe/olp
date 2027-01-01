@@ -34,6 +34,8 @@
     onClearSession,
     onExport,
     onExportJsonl,
+    exportPanelOpen = false,
+    onToggleExportPanel,
     onSaveToDataset
   }: {
     requests: CreateQueryResult<CursorPage<RequestListItem>>;
@@ -48,6 +50,8 @@
     onClearSession?: () => void;
     onExport: () => void;
     onExportJsonl?: (format?: JsonlExportFormat) => void;
+    exportPanelOpen?: boolean;
+    onToggleExportPanel?: () => void;
     onSaveToDataset?: () => void;
   } = $props();
 
@@ -269,6 +273,11 @@
     {#if onExportJsonl}
       <Button small onclick={() => onExportJsonl('eval_record')} busy={exportingJsonl}>
         {exportingJsonl ? 'Exporting JSONL…' : 'Export JSONL'}
+      </Button>
+    {/if}
+    {#if onToggleExportPanel}
+      <Button small variant="secondary" onclick={onToggleExportPanel} aria-expanded={exportPanelOpen}>
+        {exportPanelOpen ? 'Hide exports' : 'Exports & columns'}
       </Button>
     {/if}
     {#if onSaveToDataset}

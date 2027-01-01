@@ -3482,7 +3482,8 @@
               "unknown",
               "healthy",
               "unavailable",
-              "quota_limited"
+              "quota_limited",
+              "deactivated"
             ],
             "type": "string"
           },

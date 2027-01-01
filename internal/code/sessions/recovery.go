@@ -93,12 +93,13 @@ func recoverCodeBinding(ctx context.Context, tx pgx.Tx, in Admission) (*codeSele
 
 func recoverCodeGrant(ctx context.Context, tx pgx.Tx, recovery *Recovery, account, principal string) error {
 	var draining bool
-	if err := tx.QueryRow(ctx, `SELECT a.draining FROM olp.code_accounts a JOIN olp.provider_grants g ON g.credential_id=a.credential_id
+	var health string
+	if err := tx.QueryRow(ctx, `SELECT a.draining,a.health FROM olp.code_accounts a JOIN olp.provider_grants g ON g.credential_id=a.credential_id
 		WHERE a.id=$1 AND a.principal=$2 AND a.credential_id=$3 AND g.generation>$4 AND g.lapsed_at IS NULL`,
-		account, principal, recovery.CredentialID, recovery.GrantGeneration).Scan(&draining); err != nil {
+		account, principal, recovery.CredentialID, recovery.GrantGeneration).Scan(&draining, &health); err != nil {
 		return code.Refuse(409, "code_recovery_unsafe")
 	}
-	if draining {
+	if draining || health == "deactivated" {
 		return code.Refuse(503, "code_account_unavailable")
 	}
 	updated, err := tx.Exec(ctx, `UPDATE olp.code_accounts SET health='healthy',unavailable_until=NULL WHERE id=$1 AND health='unavailable' AND unavailable_until<=$2`, account, recovery.RejectedUntil)
@@ -127,7 +128,7 @@ func (s *Store) ConfirmNonexecution(ctx context.Context, attempt string, status 
 }
 
 func (s *Store) ObserveCooldown(ctx context.Context, account string, until time.Time) error {
-	_, err := s.pool.Exec(ctx, `UPDATE olp.code_accounts SET unavailable_until=greatest(unavailable_until,$2) WHERE id=$1`, account, until)
+	_, err := s.pool.Exec(ctx, `UPDATE olp.code_accounts SET unavailable_until=greatest(unavailable_until,$2) WHERE id=$1 AND health<>'deactivated'`, account, until)
 	return err
 }
 

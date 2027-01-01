@@ -8,6 +8,7 @@ import type { components } from '#lib/management/schema.js';
 export type PublicationForm = {
   project: string;
   name: string;
+  collectionId: string;
   tools: ToolPin[];
   variables: string;
   messages: components['schemas']['PromptMessage'][];
@@ -41,6 +42,7 @@ export function publicationForm(current: Publication | null = null): Publication
   return {
     project: d?.project_id ?? '',
     name: d?.name ?? '',
+    collectionId: current?.collection_id ?? '',
     tools: (d?.toolset?.tools ?? []).map((tool) => ({ ...tool })),
     variables: (d?.prompt?.variable_schema?.required ?? []).join(', '),
     messages: d?.prompt?.messages?.length
@@ -92,7 +94,7 @@ export function publicationInput(kind: PublicationKind, form: PublicationForm): 
       },
       ...(Object.keys(defaults).length ? { default_parameters: defaults } : {})
     };
-    return { ...base, prompt };
+    return { ...base, prompt, ...(form.collectionId ? { collection_id: form.collectionId } : { collection_id: null }) };
   }
   return {
     ...base,

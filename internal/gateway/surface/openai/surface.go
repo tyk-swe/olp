@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/logs"
 	"github.com/tyk-swe/olp/internal/gateway/modelpath"
 	"github.com/tyk-swe/olp/internal/gateway/models"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
@@ -38,6 +39,7 @@ type Dependencies struct {
 	Refs                     *refs.Service
 	Digester                 kernel.Digester
 	Runtime                  consumer.Authenticator
+	LogStore                 *logs.Store
 	Log                      *slog.Logger
 }
 
@@ -109,6 +111,7 @@ func (s *surface) Register(mux *http.ServeMux, catalog *models.Handler, traceSto
 		Begin: func(w http.ResponseWriter, r *http.Request) { k.Entry.BeginRelease(w, r) },
 	}))
 	mux.Handle("POST /v1/traces", traces.New(k.Runtime, k.Entry.Config.TrustedProxies, traceStore))
+	mux.Handle("POST /v1/logs", logs.New(k.Runtime, k.Entry.Config.TrustedProxies, k.LogStore))
 	mux.HandleFunc("POST /v1/chat/completions", k.Infer(wire.Chat, kernel.InferenceOptions{}))
 	mux.HandleFunc("POST /v1/responses", k.Infer(wire.Responses, kernel.InferenceOptions{}))
 	mux.HandleFunc("POST /v1/completions", k.Infer(wire.Completions, kernel.InferenceOptions{}))

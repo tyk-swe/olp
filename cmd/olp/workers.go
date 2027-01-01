@@ -34,6 +34,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/ingest"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 	pricebookadmin "github.com/tyk-swe/olp/internal/usage/pricebook/admin"
+	reportsexports "github.com/tyk-swe/olp/internal/usage/reports/exports"
 	"github.com/tyk-swe/olp/internal/usage/retention"
 )
 
@@ -62,12 +63,20 @@ func (r *running) accountingWorkers() []func(context.Context) {
 		Normalizer:  pricebook.NewNormalizer(vendors.Kind),
 		Log:         r.log,
 	}
+	requestExporter := &reportsexports.Worker{
+		Pool:      pool,
+		Store:     reportsexports.NewStore(pool),
+		Artifacts: reportsexports.NewPostgresStore(pool),
+		Log:       r.log,
+		Now:       time.Now,
+	}
 	return slices.Concat([]func(context.Context){
 		func(ctx context.Context) { managedExporter.Run(ctx, r.log) },
 		core.exporter.Run,
 		core.focusWorker.Run,
 		core.importer.Run,
 		pricingSync.Run,
+		requestExporter.Run,
 		func(ctx context.Context) {
 			store.RunReconciliation(ctx, syncer, toolLedger, accounting.OrphanDispatchAge, r.log)
 		},
@@ -150,12 +159,20 @@ func (r *running) operationsWorkers() []func(context.Context) {
 		},
 		keyRotator.Run,
 		func(ctx context.Context) {
+			exportCleaner := &reportsexports.Worker{
+				Pool:      pool,
+				Store:     reportsexports.NewStore(pool),
+				Artifacts: reportsexports.NewPostgresStore(pool),
+				Log:       r.log,
+				Now:       time.Now,
+			}
 			retention.RunWorker(ctx, pool, retention.MaintenanceTasks{
-				ExpireResources:     resources.New(pool).Expire,
-				ExpireKeyOverlaps:   keys.ExpireKeyOverlaps,
-				ExpireInstallStatus: release.ExpireInstallStatus,
-				PurgeClosedBatches:  batches.NewStore(pool).PurgeClosedBefore,
-				Purges:              retention.Purges{Enrollments: grants.PurgeExpiredEnrollments, TraceSpans: traces.PurgeExpiredSpans},
+				ExpireResources:      resources.New(pool).Expire,
+				ExpireKeyOverlaps:    keys.ExpireKeyOverlaps,
+				ExpireInstallStatus:  release.ExpireInstallStatus,
+				ExpireRequestExports: exportCleaner.ExpireArtifacts,
+				PurgeClosedBatches:   batches.NewStore(pool).PurgeClosedBefore,
+				Purges:               retention.Purges{Enrollments: grants.PurgeExpiredEnrollments, TraceSpans: traces.PurgeExpiredSpans},
 			}, r.log)
 		},
 	}

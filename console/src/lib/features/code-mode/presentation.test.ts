@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CodeAttempt } from '#lib/features/code-mode/api.js';
 import { ApiProblem } from '#lib/management/http.js';
 import {
+  accountStatusBadge,
   adapterLabel,
   allowanceWindowSummary,
   clientLabel,
@@ -9,8 +10,10 @@ import {
   extraUsageAdapterFor,
   mutationError,
   nextMonthlyReset,
+  servingHealthLabel,
   tokenCount
 } from '#lib/features/code-mode/presentation.js';
+import { codeAccount } from '#lib/features/code-mode/test/fixtures.js';
 import {
   allowanceChargeSummary,
   recoveryReasonLabel,
@@ -265,5 +268,13 @@ describe('observed allowance charge presentation', () => {
     const summary = allowanceChargeSummary(attempt);
     expect(summary).toContain('Unknown');
     expect(summary).not.toMatch(/\$0/);
+  });
+});
+
+describe('deactivated account presentation', () => {
+  it('labels deactivated health and prioritizes the deactivated status badge', () => {
+    expect(servingHealthLabel('deactivated')).toBe('Account deactivated');
+    const account = codeAccount({ health: 'deactivated', grant_state: 'lapsed', eligible: false });
+    expect(accountStatusBadge(account)).toEqual({ label: 'Deactivated', tone: 'danger' });
   });
 });

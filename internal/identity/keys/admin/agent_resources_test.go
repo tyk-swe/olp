@@ -12,11 +12,11 @@ func TestConsumerResourceDenyMatrix(t *testing.T) {
 	project := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607"
 	resource := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50608"
 	now := time.Now()
-	a := authority.Authority{ProjectID: &project, Policy: authority.KeyPolicy{Scopes: []string{"inference", "tools", "agents", "traces_write"}, AllowedRoutes: []string{"*"}, AllowedRouteGroups: []string{"all"}, AllowedToolsets: []string{resource}}}
-	if !a.AllowsResource("tools", resource, project, now) || !a.AllowsResource("traces_write", "", project, now) {
+	a := authority.Authority{ProjectID: &project, Policy: authority.KeyPolicy{Scopes: []string{"inference", "tools", "agents", "traces_write", "logs_write"}, AllowedRoutes: []string{"*"}, AllowedRouteGroups: []string{"all"}, AllowedToolsets: []string{resource}}}
+	if !a.AllowsResource("tools", resource, project, now) || !a.AllowsResource("traces_write", "", project, now) || !a.AllowsResource("logs_write", "", project, now) {
 		t.Fatal("explicit consumer authority refused")
 	}
-	for _, input := range [][3]string{{"agents", resource, project}, {"tools", "different", project}, {"tools", resource, "different"}, {"inference", resource, project}, {"traces_write", resource, project}, {"delegate", "", project}} {
+	for _, input := range [][3]string{{"agents", resource, project}, {"tools", "different", project}, {"tools", resource, "different"}, {"inference", resource, project}, {"traces_write", resource, project}, {"logs_write", resource, project}, {"logs_write", "", "different"}, {"delegate", "", project}} {
 		if a.AllowsResource(input[0], input[1], input[2], now) {
 			t.Fatalf("unexpected authority for %v", input)
 		}

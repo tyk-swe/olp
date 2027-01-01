@@ -22253,6 +22253,331 @@
         }
       }
     },
+    "/api/v1/prompt-collections": {
+      "get": {
+        "operationId": "list_prompt_collections",
+        "tags": [
+          "agents"
+        ],
+        "summary": "list prompt collections",
+        "description": "List prompt collections visible to the caller, optionally filtered by project.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Prompt collections",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptCollectionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      },
+      "post": {
+        "operationId": "create_prompt_collection",
+        "tags": [
+          "agents"
+        ],
+        "summary": "create prompt collection",
+        "description": "Create a prompt collection in a project, optionally nested up to three levels deep.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptCollectionWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created prompt collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptCollection"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "409": {
+            "description": "Conflicting collection name"
+          },
+          "422": {
+            "description": "Invalid collection hierarchy or fields"
+          }
+        }
+      }
+    },
+    "/api/v1/prompt-collections/{collection_id}": {
+      "get": {
+        "operationId": "get_prompt_collection",
+        "tags": [
+          "agents"
+        ],
+        "summary": "get prompt collection",
+        "description": "Inspect a prompt collection.",
+        "security": [
+          {
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Prompt collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptCollection"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      },
+      "put": {
+        "operationId": "update_prompt_collection",
+        "tags": [
+          "agents"
+        ],
+        "summary": "update prompt collection",
+        "description": "Rename, update description, or reparent a prompt collection within the same project up to three levels deep.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptCollectionWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated prompt collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptCollection"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "409": {
+            "description": "Conflicting name or immutable project ownership"
+          },
+          "412": {
+            "description": "Stale observed collection"
+          },
+          "422": {
+            "description": "Invalid collection hierarchy or fields"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_prompt_collection",
+        "tags": [
+          "agents"
+        ],
+        "summary": "delete prompt collection",
+        "description": "Delete a prompt collection without deleting prompts inside it.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Prompt collection deleted"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "412": {
+            "description": "Stale observed collection"
+          }
+        }
+      }
+    },
     "/api/v1/prompts": {
       "get": {
         "operationId": "list_prompts",
@@ -22279,6 +22604,30 @@
           },
           {
             "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "name": "collection_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Filter prompts to a specific prompt collection."
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "owned",
+                "shared"
+              ]
+            },
+            "description": "Filter prompts by ownership scope (all visible, owned projects only, or shared read-only)."
           }
         ],
         "responses": {
@@ -22579,6 +22928,79 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
+          }
+        }
+      }
+    },
+    "/api/v1/prompts/{publication_id}/fork": {
+      "post": {
+        "operationId": "fork_prompt",
+        "tags": [
+          "agents"
+        ],
+        "summary": "fork visible prompt into target project",
+        "description": "Clone a visible prompt (owned or shared read-only) or specific revision into a target project where the caller has manager access, storing source provenance.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PublicationIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptForkWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Forked prompt publication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPublication"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "409": {
+            "description": "Conflicting name or retired source prompt"
+          },
+          "422": {
+            "description": "Invalid fork parameters"
           }
         }
       }
@@ -23011,6 +23433,180 @@
           },
           "422": {
             "description": "Invalid definition or upstream certification"
+          }
+        }
+      }
+    },
+    "/api/v1/prompts/{publication_id}/shares": {
+      "get": {
+        "operationId": "list_prompt_shares",
+        "tags": [
+          "agents"
+        ],
+        "summary": "list prompt share grants",
+        "description": "List read-only share grants for a prompt publication. Restricted to owning project managers.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PublicationIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Prompt share grants",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptShareList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          }
+        }
+      },
+      "post": {
+        "operationId": "create_prompt_share",
+        "tags": [
+          "agents"
+        ],
+        "summary": "grant read-only prompt share",
+        "description": "Grant read-only access to a prompt publication for a target project or organization. Restricted to owning project managers.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PublicationIdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptShareWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created prompt share grant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptShare"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
+          },
+          "409": {
+            "description": "Share already exists or prompt is retired"
+          },
+          "422": {
+            "description": "Invalid share target"
+          }
+        }
+      }
+    },
+    "/api/v1/prompts/{publication_id}/shares/{share_id}": {
+      "delete": {
+        "operationId": "delete_prompt_share",
+        "tags": [
+          "agents"
+        ],
+        "summary": "revoke prompt share grant",
+        "description": "Revoke a read-only share grant for a prompt publication. Restricted to owning project managers.",
+        "security": [
+          {
+            "sessionCookie": [
+              "configure"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PublicationIdPath"
+          },
+          {
+            "name": "share_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Share grant revoked"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Outside caller authority"
+          },
+          "404": {
+            "description": "Not visible"
           }
         }
       }
@@ -26674,6 +27270,355 @@
         ]
       }
     },
+    "/api/v1/request-exports": {
+      "get": {
+        "summary": "List async request export jobs",
+        "description": "Lists asynchronous request log export jobs created by the caller, newest first.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "listRequestExports",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Async request export jobs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestExportJobListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create async request export job",
+        "description": "Queues a background export job producing a gzip-compressed CSV or JSONL artifact up to 50,000 rows.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "createRequestExport",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequestExportRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Export job queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestExportJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/api/v1/request-exports/field-restrictions": {
+      "get": {
+        "summary": "Get export field restrictions",
+        "description": "Returns installation-wide denied export fields, whether the caller can export captured payload fields, and the available fields for each export format.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "getRequestExportFieldRestrictions",
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Export field restrictions and format schemas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportFieldRestrictionsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/request-exports/{export_id}": {
+      "get": {
+        "summary": "Get async request export job",
+        "description": "Returns the status, progress, and artifact metadata for an async request export job.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "getRequestExport",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestExportId"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Export job details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestExportJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete async request export job",
+        "description": "Deletes a non-running async request export job and removes its stored artifact.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "deleteRequestExport",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestExportId"
+          }
+        ],
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Export job deleted."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/request-exports/{export_id}/cancel": {
+      "post": {
+        "summary": "Cancel async request export job",
+        "description": "Cancels a queued or running async request export job and cleans up any partial artifact.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "cancelRequestExport",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestExportId"
+          }
+        ],
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated export job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestExportJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/request-exports/{export_id}/download": {
+      "get": {
+        "summary": "Download completed request export artifact",
+        "description": "Streams the gzip-compressed CSV or JSONL export artifact for a completed async export job.",
+        "tags": [
+          "requests"
+        ],
+        "operationId": "downloadRequestExport",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestExportId"
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Gzip-compressed export artifact.",
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "description": "Export artifact has expired or is no longer available."
+          }
+        }
+      }
+    },
     "/api/v1/request-metadata/gateway-epochs": {
       "get": {
         "operationId": "list_request_metadata_gateway_epochs",
@@ -27159,6 +28104,9 @@
           },
           {
             "$ref": "#/components/parameters/RequestHasPayload"
+          },
+          {
+            "$ref": "#/components/parameters/RequestExportFields"
           }
         ],
         "responses": {
@@ -27221,6 +28169,9 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/RequestExportFields"
           },
           {
             "$ref": "#/components/parameters/RouteQuery"
@@ -30775,6 +31726,116 @@
           {
             "managementToken": [
               "read",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/export": {
+      "get": {
+        "operationId": "get_export_settings",
+        "summary": "Get installation export field controls",
+        "description": "Returns installation-wide denied export fields and the catalog of available export fields.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportSettingsResponse"
+                }
+              }
+            },
+            "description": "Export settings"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "settings",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "settings",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "update_export_settings",
+        "summary": "Update installation export field controls",
+        "description": "Updates installation-wide denied fields that are blocked across all synchronous and asynchronous request log exports.",
+        "parameters": [
+          {
+            "description": "Optional ETag for optimistic concurrency",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExportSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportSettingsResponse"
+                }
+              }
+            },
+            "description": "Updated export settings"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "settings",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "settings",
               "installation"
             ]
           }
@@ -37424,6 +38485,28 @@
           "type": "string"
         }
       },
+      "RequestExportFields": {
+        "description": "Comma-separated or repeated list of export column/field names to include. Omit to include all permitted fields.",
+        "in": "query",
+        "name": "fields",
+        "required": false,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "RequestExportId": {
+        "description": "Async request export job identifier.",
+        "in": "path",
+        "name": "export_id",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
       "RequestHasPayload": {
         "description": "Filter requests by whether a non-expired locally retained redacted payload is available.",
         "in": "query",
@@ -38582,6 +39665,30 @@
                 "$ref": "#/components/schemas/PromptLabelTarget"
               }
             }
+          },
+          "collection_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "source_publication_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "source_revision_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "shared": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -38822,6 +39929,30 @@
           },
           "retired": {
             "type": "boolean"
+          },
+          "collection_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "source_publication_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "source_revision_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "shared": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -38870,6 +40001,14 @@
             "maxLength": 16384,
             "writeOnly": true,
             "description": "Replacement Entra OBO middle-tier client secret. Required when enabling Entra or changing the issuer, client ID, or token endpoint. Never returned."
+          },
+          "collection_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Optional prompt collection UUID in the same project (prompts only). Omit to keep current assignment; pass null to unassign."
           }
         },
         "required": [
@@ -39922,7 +41061,7 @@
             },
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true
           },
           "tokens_per_minute": {
@@ -44002,7 +45141,8 @@
               "unknown",
               "healthy",
               "unavailable",
-              "quota_limited"
+              "quota_limited",
+              "deactivated"
             ],
             "type": "string"
           },
@@ -50230,7 +51370,7 @@
           "scopes": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -50241,6 +51381,7 @@
                 "tools",
                 "agents",
                 "traces_write",
+                "logs_write",
                 "delegate"
               ]
             }
@@ -50646,7 +51787,7 @@
             },
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true
           },
           "tokens_per_minute": {
@@ -52016,6 +53157,42 @@
           "configuration"
         ],
         "type": "object"
+      },
+      "CreateRequestExportRequest": {
+        "type": "object",
+        "required": [
+          "format"
+        ],
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "jsonl"
+            ]
+          },
+          "jsonl_format": {
+            "type": "string",
+            "enum": [
+              "eval_record",
+              "openai_messages"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50000
+          },
+          "filters": {
+            "$ref": "#/components/schemas/RequestExportFilters"
+          }
+        }
       },
       "CreateRequestFeedbackRequest": {
         "description": "Weighted feedback payload targeting a specific request path parameter.",
@@ -54348,6 +55525,80 @@
           "estimated_cost",
           "unpriced_requests"
         ]
+      },
+      "ExportFieldRestrictionsResponse": {
+        "type": "object",
+        "required": [
+          "denied_fields",
+          "can_read_payloads",
+          "payload_fields",
+          "formats"
+        ],
+        "properties": {
+          "denied_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "can_read_payloads": {
+            "type": "boolean"
+          },
+          "payload_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "formats": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "ExportSettingsResponse": {
+        "type": "object",
+        "required": [
+          "denied_fields",
+          "available_fields"
+        ],
+        "properties": {
+          "denied_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "available_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "etag": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "updated_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "ExportSink": {
         "type": "object",
@@ -66138,6 +67389,107 @@
         },
         "required": []
       },
+      "PromptCollection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "etag": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "name",
+          "etag",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "PromptCollectionList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromptCollection"
+            },
+            "maxItems": 200
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "PromptCollectionWrite": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
       "PromptDefaultParameters": {
         "type": "object",
         "properties": {
@@ -66180,6 +67532,36 @@
         "required": [
           "messages",
           "variable_schema"
+        ]
+      },
+      "PromptForkWrite": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "collection_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "revision_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "project_id"
         ]
       },
       "PromptLabelTarget": {
@@ -66423,6 +67805,91 @@
           "output_tokens",
           "estimated_cost"
         ]
+      },
+      "PromptShare": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "publication_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "target_organization_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "target_name": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "publication_id",
+          "created_by",
+          "created_at"
+        ]
+      },
+      "PromptShareList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromptShare"
+            },
+            "maxItems": 200
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "PromptShareWrite": {
+        "type": "object",
+        "properties": {
+          "target_project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "target_organization_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
       },
       "PromptVariableProperty": {
         "type": "object",
@@ -69735,6 +71202,363 @@
           }
         ]
       },
+      "RequestExportAttributionFilter": {
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RequestExportFilters": {
+        "type": "object",
+        "properties": {
+          "route": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "api_key_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status_code": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status_class": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cache_result": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trace_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_class": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attribution_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attribution_value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attributions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestExportAttributionFilter"
+            }
+          },
+          "attribution_match": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_after": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_before": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has_feedback": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "feedback_min": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "feedback_max": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "search": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has_payload": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "guardrail_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guardrail_outcome": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RequestExportJob": {
+        "type": "object",
+        "required": [
+          "id",
+          "format",
+          "filters",
+          "effective_fields",
+          "status",
+          "row_count",
+          "max_rows",
+          "cancel_requested",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "created_by_user_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_token_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "jsonl"
+            ]
+          },
+          "jsonl_format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "eval_record",
+              "openai_messages",
+              null
+            ]
+          },
+          "filters": {
+            "$ref": "#/components/schemas/RequestExportFilters"
+          },
+          "requested_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "effective_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "failed",
+              "cancelled",
+              "expired"
+            ]
+          },
+          "row_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "max_rows": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "cancel_requested": {
+            "type": "boolean"
+          },
+          "artifact_content_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "artifact_filename": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "artifact_bytes": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "artifact_sha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "completed_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        }
+      },
+      "RequestExportJobListResponse": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestExportJob"
+            }
+          }
+        }
+      },
       "RequestFeedbackEntry": {
         "description": "One weighted feedback entry attached to a logged request.",
         "properties": {
@@ -70340,7 +72164,7 @@
         "type": "object"
       },
       "RequestOrigin": {
-        "description": "caller: an API key's request. shadow: a mirrored request. classifier: a selector's classification call. cache_embedding: a semantic-cache embedding call charged to the requesting key. probe: an active health probe. playground: a console member's Playground call. batch_settlement: one settled batch result, linked to the batch creation request and charged to its key. Shadow, probe and Playground requests belong to the installation and carry no key. retained_settlement: verified retained billing coverage linked to its original submission.",
+        "description": "caller: an API key's request. shadow: a mirrored request. classifier: a selector's classification call. cache_embedding: a semantic-cache embedding call charged to the requesting key. probe: an active health probe. playground: a console member's Playground call. batch_settlement: one settled batch result, linked to the batch creation request and charged to its key. Shadow, probe and Playground requests belong to the installation and carry no key. retained_settlement: verified retained billing coverage linked to its original submission. external_log: an externally executed LLM call ingested via POST /v1/logs.",
         "enum": [
           "caller",
           "shadow",
@@ -70349,7 +72173,8 @@
           "probe",
           "playground",
           "batch_settlement",
-          "retained_settlement"
+          "retained_settlement",
+          "external_log"
         ],
         "type": "string"
       },
@@ -76597,7 +78422,7 @@
             },
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true
           },
           "tokens_per_minute": {
@@ -77044,6 +78869,20 @@
           "enabled",
           "prices_public"
         ]
+      },
+      "UpdateExportSettingsRequest": {
+        "type": "object",
+        "required": [
+          "denied_fields"
+        ],
+        "properties": {
+          "denied_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "UpdateExportSinkRequest": {
         "type": "object",
@@ -79115,7 +80954,7 @@
           "scopes": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -79126,6 +80965,7 @@
                 "tools",
                 "agents",
                 "traces_write",
+                "logs_write",
                 "delegate"
               ]
             }

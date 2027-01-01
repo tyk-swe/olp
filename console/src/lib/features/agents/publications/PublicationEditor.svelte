@@ -3,6 +3,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import type { Snippet } from 'svelte';
   import Button from '#lib/components/Button.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -18,7 +19,7 @@
   import TruncatedValue from '#lib/components/TruncatedValue.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { userLookup } from '#lib/domain/entityLookup.svelte.js';
-  import { publicationKeys, type PublicationKind } from '#lib/domain/publications/api.js';
+  import { publicationKeys, type PromptCollection, type PublicationKind } from '#lib/domain/publications/api.js';
   import { readResult } from '#lib/editing/result.js';
   import { listServers } from '#lib/features/agents/servers/serverApi.js';
   import MCPConnectPanel from '#lib/features/agents/MCPConnectPanel.svelte';
@@ -55,7 +56,10 @@
     inspected,
     status,
     projects,
+    collections = [],
     servers,
+    canShare = false,
+    canFork = false,
     draft = $bindable(),
     onWrite,
     onAbandon,
@@ -63,7 +67,9 @@
     onSavePricing,
     onAddTool,
     onInspect,
-    onPublicationUpdated
+    onPublicationUpdated,
+    onShare,
+    onFork
   }: {
     kind: PublicationKind;
     current: Publication | null;
@@ -76,7 +82,10 @@
     inspected: Revision | null;
     status: Snippet;
     projects: readonly { id: string; name: string }[];
+    collections?: readonly PromptCollection[];
     servers: Awaited<ReturnType<typeof listServers>>;
+    canShare?: boolean;
+    canFork?: boolean;
     draft: PublicationEditorDraft;
     onWrite: (action: PublicationAction, revisionID?: string) => void;
     onAbandon: (origin: HTMLButtonElement) => void;
@@ -85,6 +94,8 @@
     onAddTool: (name: string) => void;
     onInspect: (revisionID?: string) => void;
     onPublicationUpdated?: (updated: Publication) => void;
+    onShare?: () => void;
+    onFork?: (revisionID?: string) => void;
   } = $props();
 
   const formID = $props.id();
@@ -103,7 +114,14 @@
   const users = userLookup(() => Boolean(current));
 
   const revisionList = $derived(revisionsQuery.data ?? []);
+  const isSharedReadOnly = $derived(Boolean(current?.shared));
+  const effectiveCanManage = $derived(canManage && !isSharedReadOnly);
   const projectSource = staticOptions(() => projects.map((project) => ({ value: project.id, label: project.name })));
+  const collectionSource = staticOptions(() =>
+    collections
+      .filter((item) => item.project_id === draft.form.project)
+      .map((item) => ({ value: item.id, label: item.name }))
+  );
   const revisionSource = staticOptions(() =>
     revisionList.map((item) => ({
       value: item.id,
@@ -156,11 +174,17 @@
   );
 
   function changeProject() {
-    draft = { ...draft, server: null, serverID: '', pricing: null, form: { ...draft.form, tools: [] } };
+    draft = {
+      ...draft,
+      server: null,
+      serverID: '',
+      pricing: null,
+      form: { ...draft.form, collectionId: '', tools: [] }
+    };
   }
 
   async function assignLabel(label: 'staging' | 'production', revisionID: string) {
-    if (!current || busy || !canManage || !revisionID) return;
+    if (!current || busy || !effectiveCanManage || !revisionID) return;
     if (label === 'production') {
       const confirmed = await confirmAction({
         title: `Set production to ${revisionID.slice(0, 8)}?`,
@@ -174,7 +198,7 @@
   }
 
   async function loadIntoDraft(item: RevisionSummary) {
-    if (!current || busy || !canManage || loadingRevisionID) return;
+    if (!current || busy || !effectiveCanManage || loadingRevisionID) return;
     loadingRevisionID = item.id;
     loadError = '';
     const result = await readResult(() => getRevision(kind, current.id, item.id));
@@ -189,7 +213,7 @@
   }
 
   async function retirePublication() {
-    if (!current || busy || !canManage) return;
+    if (!current || busy || !effectiveCanManage) return;
     const confirmed = await confirmAction({
       title: `Retire ${current.name}?`,
       body: 'Retiring revokes this publication and prevents further use.',
@@ -202,17 +226,35 @@
 </script>
 
 <section class="card stack-card" aria-label="Publication editor">
-  <h2>{current ? 'Review publication' : 'New draft'}</h2>
+  <div class="editor-heading">
+    <h2>{current ? 'Review publication' : 'New draft'}</h2>
+    {#if isSharedReadOnly}
+      <StatusBadge label="Shared · read-only" tone="accent" />
+    {/if}
+  </div>
+  {#if isSharedReadOnly}
+    <Callout tone="info" title="Shared prompt (read-only)">
+      This prompt is shared with your project or organization. You can inspect revisions or fork it into one of your
+      projects to make edits.
+    </Callout>
+  {/if}
+  {#if current?.source_publication_id}
+    <p class="section-help">
+      Forked from prompt <code>{current.source_publication_id}</code>{#if current.source_revision_id}
+        (revision <code>{current.source_revision_id}</code>){/if}.
+    </p>
+  {/if}
   <form
     novalidate
     class="stack"
     id={formID}
     onsubmit={(event) => {
       event.preventDefault();
+      if (!effectiveCanManage) return;
       void onWrite('save');
     }}
   >
-    <fieldset class="stack" disabled={busy || !canManage}>
+    <fieldset class="stack" disabled={busy || !effectiveCanManage}>
       <FormRequiredLegend />
       <InputField label="Name" required bind:value={draft.form.name} />
       <FormField label="Project" required>
@@ -227,6 +269,19 @@
           />
         {/snippet}
       </FormField>
+      {#if kind === 'prompts' && !isSharedReadOnly}
+        <FormField label="Collection">
+          {#snippet control(attributes)}
+            <EntityPicker
+              {...attributes}
+              source={collectionSource}
+              emptyLabel="Uncategorized"
+              disabled={busy || !effectiveCanManage || !draft.form.project}
+              bind:value={draft.form.collectionId}
+            />
+          {/snippet}
+        </FormField>
+      {/if}
 
       {#if kind === 'toolsets'}
         <PublicationTools
@@ -265,7 +320,7 @@
       <div class="page-actions">
         <Button
           disabled={busy ||
-            !canManage ||
+            !effectiveCanManage ||
             unsaved ||
             !!draft.credential ||
             !!draft.entraClientSecret ||
@@ -370,7 +425,7 @@
               {#if kind === 'prompts'}
                 <Button
                   small
-                  disabled={busy || !canManage || Boolean(loadingRevisionID)}
+                  disabled={busy || !effectiveCanManage || Boolean(loadingRevisionID)}
                   busy={loadingRevisionID === item.id}
                   srContext={item.id.slice(0, 8)}
                   onclick={() => loadIntoDraft(item)}
@@ -380,7 +435,7 @@
                 <Button
                   small
                   disabled={busy ||
-                    !canManage ||
+                    !effectiveCanManage ||
                     unsaved ||
                     (item.labels.includes('staging') && (item.label_weights?.staging ?? 100) === 100)}
                   busy={busyKey === `staging:${item.id}`}
@@ -392,7 +447,7 @@
                 <Button
                   small
                   disabled={busy ||
-                    !canManage ||
+                    !effectiveCanManage ||
                     unsaved ||
                     (item.labels.includes('production') && (item.label_weights?.production ?? 100) === 100)}
                   busy={busyKey === `production:${item.id}`}
@@ -432,14 +487,14 @@
         </Button>
         {#if kind === 'prompts'}
           <Button
-            disabled={busy || !canManage || !draft.revisionID || unsaved}
+            disabled={busy || !effectiveCanManage || !draft.revisionID || unsaved}
             busy={busyKey === 'staging' || busyKey === `staging:${draft.revisionID}`}
             onclick={() => assignLabel('staging', draft.revisionID)}
           >
             Set staging
           </Button>
           <Button
-            disabled={busy || !canManage || !draft.revisionID || unsaved}
+            disabled={busy || !effectiveCanManage || !draft.revisionID || unsaved}
             busy={busyKey === 'production' || busyKey === `production:${draft.revisionID}`}
             onclick={() => assignLabel('production', draft.revisionID)}
           >
@@ -458,17 +513,17 @@
       <PromptLabelSplitPanel
         publication={current}
         revisions={revisionList}
-        {canManage}
+        canManage={effectiveCanManage}
         disabled={busy || unsaved}
         onUpdated={(updated) => onPublicationUpdated?.(updated)}
       />
       {#key current.id}
         <PromptRevisionMetrics
           publication={current}
-          canManage={canManage && !busy && !unsaved}
+          canManage={effectiveCanManage && !busy && !unsaved}
           onUpdated={(updated) => onPublicationUpdated?.(updated)}
         />
-        <PromptEvalPanel publication={current} revisions={revisionList} {canManage} />
+        <PromptEvalPanel publication={current} revisions={revisionList} canManage={effectiveCanManage} />
       {/key}
     {:else if kind === 'toolsets' && current.revision_id && !current.retired}
       <div class="stack">
@@ -478,7 +533,12 @@
     <div class="stack">
       <h3>Retire</h3>
       <div class="page-actions">
-        <Button variant="danger" disabled={busy || !canManage} busy={busyKey === 'retire'} onclick={retirePublication}>
+        <Button
+          variant="danger"
+          disabled={busy || !effectiveCanManage}
+          busy={busyKey === 'retire'}
+          onclick={retirePublication}
+        >
           Retire publication
         </Button>
       </div>
@@ -486,9 +546,28 @@
   {/if}
   {@render status()}
   <div class="form-actions is-sticky">
-    <Button variant="primary" type="submit" form={formID} disabled={busy || !canManage} busy={busyKey === 'save'}>
+    <Button
+      variant="primary"
+      type="submit"
+      form={formID}
+      disabled={busy || !effectiveCanManage}
+      busy={busyKey === 'save'}
+    >
       Save draft
     </Button>
+    {#if kind === 'prompts' && current && canShare && !isSharedReadOnly && onShare}
+      <Button disabled={busy} busy={busyKey === 'share'} onclick={onShare}>Share</Button>
+    {/if}
+    {#if kind === 'prompts' && current && canFork && onFork}
+      <Button
+        variant={isSharedReadOnly ? 'primary' : 'secondary'}
+        disabled={busy}
+        busy={busyKey === 'fork'}
+        onclick={() => onFork(draft.revisionID || undefined)}
+      >
+        Fork
+      </Button>
+    {/if}
     {#if playgroundHref}
       <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
       <a class="button" href={playgroundHref}>
@@ -504,6 +583,15 @@
 </section>
 
 <style>
+  .editor-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .editor-heading h2 {
+    margin: 0;
+  }
   .revisions-header {
     display: flex;
     flex-wrap: wrap;

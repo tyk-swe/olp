@@ -15,6 +15,7 @@
 
   import { useExportController } from '#lib/editing/exportController.svelte.js';
   import SaveLogsToDatasetDialog from '#lib/features/agents/publications/SaveLogsToDatasetDialog.svelte';
+  import RequestExportPanel from './RequestExportPanel.svelte';
   import { exportRequestsCsv, exportRequestsJsonl, type JsonlExportFormat } from '#lib/features/usage/history/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
@@ -60,9 +61,13 @@
   });
   const role = useRole();
   const canSaveLogsToDataset = $derived(role.allows('POST /api/v1/evals/datasets/{dataset_id}/items/from-logs'));
+  const canManageAsyncExports = $derived(role.allows('POST /api/v1/request-exports'));
   const exportFilters = $derived(apiRequestFilters(listState.applied));
 
   let saveLogsOpen = $state(false);
+  let exportPanelOpen = $state(false);
+  let selectedCsvFields = $state<string[] | undefined>(undefined);
+  let selectedJsonlFields = $state<string[] | undefined>(undefined);
 
   $effect(() => {
     void listState.applied;
@@ -77,7 +82,7 @@
 
   function exportCsv() {
     void exports.run('csv', {
-      fetch: (signal) => exportRequestsCsv(exportFilters, signal),
+      fetch: (signal) => exportRequestsCsv(exportFilters, signal, selectedCsvFields),
       filename: 'olp-requests.csv',
       type: 'text/csv'
     });
@@ -85,7 +90,7 @@
 
   function exportJsonl(format: JsonlExportFormat = 'eval_record') {
     void exports.run('jsonl', {
-      fetch: (signal) => exportRequestsJsonl(exportFilters, format, signal),
+      fetch: (signal) => exportRequestsJsonl(exportFilters, format, signal, selectedJsonlFields),
       filename: 'olp-requests.jsonl',
       type: 'application/x-ndjson'
     });
@@ -100,6 +105,14 @@
 {:else if view === 'sessions' && sessions}
   <SessionResultsList {sessions} {listState} {queryProblem} {pollInterval} {onPollChange} />
 {:else}
+  {#if exportPanelOpen && canManageAsyncExports}
+    <RequestExportPanel
+      filters={exportFilters}
+      bind:selectedCsvFields
+      bind:selectedJsonlFields
+      onClose={() => (exportPanelOpen = false)}
+    />
+  {/if}
   <RequestResultsList
     {requests}
     {listState}
@@ -112,6 +125,8 @@
     {onClearSession}
     onExport={exportCsv}
     onExportJsonl={exportJsonl}
+    {exportPanelOpen}
+    onToggleExportPanel={canManageAsyncExports ? () => (exportPanelOpen = !exportPanelOpen) : undefined}
     onSaveToDataset={canSaveLogsToDataset ? () => (saveLogsOpen = true) : undefined}
   />
 {/if}

@@ -62,7 +62,7 @@ type HealthObservation struct {
 }
 
 func (o HealthObservation) Validate() error {
-	if !slices.Contains([]string{"healthy", "unavailable", "quota_limited"}, o.Status) || o.ObservedAt.IsZero() || o.RetryAt != nil && (o.Status == "healthy" || o.RetryAt.Year() < 1 || o.RetryAt.Year() > 9999) {
+	if !slices.Contains([]string{"healthy", "unavailable", "quota_limited", "deactivated"}, o.Status) || o.ObservedAt.IsZero() || o.RetryAt != nil && (o.Status == "healthy" || o.Status == "deactivated" || o.RetryAt.Year() < 1 || o.RetryAt.Year() > 9999) {
 		return Refuse(400, "code_health_invalid")
 	}
 	return nil

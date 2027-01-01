@@ -42,7 +42,7 @@ const insertFactSQL = `INSERT INTO olp.attempt_usage_facts
          container_sessions, invocation_count, agent_principal_id, delegation_pair_digest, member_principal_id,
          unpriced_cause, response_cache, cache_avoided_cost, cache_budget_cost, cache_budget_charge)
     VALUES (@attempt_id::uuid, @event_id::uuid, @request_id::uuid, @request_started_at, @attempt_ordinal,
-            NULLIF(@api_key_id, '')::uuid, @budget_group_id::uuid, @provider_id::uuid, @route_slug,
+            NULLIF(@api_key_id, '')::uuid, @budget_group_id::uuid, NULLIF(@provider_id, '')::uuid, @route_slug,
             @upstream_model, @operation, @surface, @observed_at, @charge_status, @usage_observed, @usage_complete,
             @input_tokens, @output_tokens, @cached_input_tokens, @cache_write_input_tokens,
             @cache_write_5m_input_tokens, @cache_write_1h_input_tokens,

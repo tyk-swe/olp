@@ -355,7 +355,7 @@
           "scopes": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 7,
+            "maxItems": 8,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -366,6 +366,7 @@
                 "tools",
                 "agents",
                 "traces_write",
+                "logs_write",
                 "delegate"
               ]
             }

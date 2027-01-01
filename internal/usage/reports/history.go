@@ -583,7 +583,58 @@ func ReadRequestExport(ctx context.Context, q database.Queryer, filters RequestF
 	return items, rows.Err()
 }
 
-const attemptColumns = `SELECT a.routing, a.id::text, a.ordinal::int, a.provider_id::text, p.name, a.provider_request_id,
+// ReadRequestExportBatch reads one keyset-paginated batch of request rows
+// ordered by (r.started_at DESC, r.id DESC) for streaming async CSV exports.
+// It returns the rows and the cursor for the next batch (nil when exhausted).
+func ReadRequestExportBatch(
+	ctx context.Context,
+	q database.Queryer,
+	filters RequestFilters,
+	cursor *usage.Cursor,
+	batchSize int,
+	includeContainerSessions bool,
+) ([]RequestExportRow, *usage.Cursor, error) {
+	if batchSize < 1 {
+		batchSize = 500
+	}
+	query := buildRequestPageQuery(filters, requestPageQueryOptions{
+		cursor:                   cursor,
+		limit:                    int64(batchSize) + 1,
+		includeContainerSessions: includeContainerSessions,
+	})
+	rows, err := q.Query(ctx, query.sql(), query.args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	items := make([]RequestExportRow, 0, batchSize)
+	for rows.Next() {
+		var item RequestExportRow
+		var targets []any
+		if includeContainerSessions {
+			targets = item.scanTargets()
+		} else {
+			targets = item.RequestListItem.scanTargets()
+		}
+		if err := rows.Scan(targets...); err != nil {
+			return nil, nil, err
+		}
+		item.normalize()
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	var next *usage.Cursor
+	if len(items) > batchSize {
+		items = items[:batchSize]
+		last := items[len(items)-1]
+		next = &usage.Cursor{At: last.StartedAt, ID: last.ID}
+	}
+	return items, next, nil
+}
+
+const attemptColumns = `SELECT a.routing, a.id::text, a.ordinal::int, COALESCE(a.provider_id::text, ''), COALESCE(p.name, ''), a.provider_request_id,
         a.upstream_model, a.started_at, a.completed_at, a.status_code::int, a.error_class,
         a.committed, a.latency_ms::bigint, a.first_byte_ms::bigint, f.charge_status,
         f.usage_observed, f.usage_complete, f.input_tokens, f.output_tokens, f.cached_input_tokens,
@@ -595,7 +646,7 @@ const attemptColumns = `SELECT a.routing, a.id::text, a.ordinal::int, a.provider
         f.pricing_revision_id::text, f.commitment_weight::text,
         f.commitment_amount::text, f.commitment_period,
         f.discount_id::text, f.charge::text, f.rate_card_revision_id::text,a.guardrail_decisions,f.training_tokens,f.storage_byte_seconds::text,f.cache_token_seconds::text,f.container_sessions,f.invocation_count
-    FROM olp.attempts a JOIN olp.providers p ON p.id = a.provider_id
+    FROM olp.attempts a LEFT JOIN olp.providers p ON p.id = a.provider_id
     LEFT JOIN olp.attempt_usage_facts f ON f.request_id = a.request_id
         AND f.request_started_at = a.request_started_at AND f.attempt_ordinal = a.ordinal
     WHERE a.request_id = $1 AND a.request_started_at = $2 ORDER BY a.ordinal`

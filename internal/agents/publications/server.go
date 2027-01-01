@@ -2,7 +2,9 @@ package publications
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -10,6 +12,8 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -42,9 +46,21 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.access.Route(mux, "GET /api/v1/prompts/{publication_id}/metrics", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.metrics(r, p) })
 	s.access.Route(mux, "PUT /api/v1/prompts/{publication_id}/labels/{label}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.write(r, "prompt", "label") })
 	s.access.Route(mux, "POST /api/v1/prompts/{publication_id}/render", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.render(r, p) }, access.MaxBody(1<<20))
+	s.access.Route(mux, "GET /api/v1/prompts/{publication_id}/shares", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.listShares(r, p) })
+	s.access.Route(mux, "POST /api/v1/prompts/{publication_id}/shares", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.createShare(r) })
+	s.access.Route(mux, "DELETE /api/v1/prompts/{publication_id}/shares/{share_id}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.deleteShare(r) })
+	s.access.Route(mux, "POST /api/v1/prompts/{publication_id}/fork", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.forkPrompt(r) })
+	s.access.Route(mux, "GET /api/v1/prompt-collections", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.listCollections(r, p) })
+	s.access.Route(mux, "POST /api/v1/prompt-collections", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.createCollection(r) })
+	s.access.Route(mux, "GET /api/v1/prompt-collections/{collection_id}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.getCollection(r, p) })
+	s.access.Route(mux, "PUT /api/v1/prompt-collections/{collection_id}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.updateCollection(r) })
+	s.access.Route(mux, "DELETE /api/v1/prompt-collections/{collection_id}", func(r *http.Request, p authz.Principal) (httpkit.Reply, error) { return s.deleteCollection(r) })
 }
 
 func (s *Server) list(r *http.Request, p authz.Principal, kind string) (httpkit.Reply, error) {
+	if kind == "prompt" {
+		return s.listPrompts(r, p)
+	}
 	page, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -66,6 +82,53 @@ func (s *Server) list(r *http.Request, p authz.Principal, kind string) (httpkit.
 	return httpkit.ListReplyBy(items, page, func(item publicationSummary) string { return item.ID }), rows.Err()
 }
 
+func (s *Server) listPrompts(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	page, err := httpkit.Page(r)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	q := r.URL.Query()
+	collectionID := strings.TrimSpace(q.Get("collection_id"))
+	if collectionID != "" && !ids.Valid(collectionID) {
+		return httpkit.Reply{}, problem.Invalid("collection_id", "Use a valid collection UUID.")
+	}
+	scope := strings.TrimSpace(q.Get("scope"))
+	switch scope {
+	case "", "all", "owned", "shared":
+	default:
+		return httpkit.Reply{}, problem.Invalid("scope", "Use all, owned, or shared.")
+	}
+
+	projectIDs := p.ProjectIDs()
+	orgIDs := p.OrganizationIDs()
+
+	query := `SELECT p.id::text,p.kind,p.project_id::text,p.name,p.etag::text,p.latest_revision_id::text,p.retired,p.collection_id::text,p.source_publication_id::text,p.source_revision_id::text FROM olp.agent_publications p WHERE p.kind='prompt' AND NOT p.retired AND p.id<$1 AND CASE $5::text
+		WHEN 'owned' THEN $2 OR p.project_id=ANY($3::uuid[])
+		WHEN 'shared' THEN ($2 AND EXISTS(SELECT 1 FROM olp.prompt_shares s WHERE s.publication_id=p.id))
+			OR (NOT $2 AND NOT (p.project_id=ANY($3::uuid[])) AND EXISTS(SELECT 1 FROM olp.prompt_shares s WHERE s.publication_id=p.id AND (s.target_project_id=ANY($3::uuid[]) OR s.target_organization_id=ANY($4::uuid[]))))
+		ELSE $2 OR p.project_id=ANY($3::uuid[]) OR EXISTS(SELECT 1 FROM olp.prompt_shares s WHERE s.publication_id=p.id AND (s.target_project_id=ANY($3::uuid[]) OR s.target_organization_id=ANY($4::uuid[])))
+	END AND (NULLIF($6::text,'') IS NULL OR p.collection_id=NULLIF($6::text,'')::uuid) ORDER BY p.id DESC LIMIT $7`
+	rows, err := s.access.Pool.Query(r.Context(), query, page.Before, p.AllProjects, projectIDs, orgIDs, scope, collectionID, page.Limit+1)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	defer rows.Close()
+	items, collectErr := pgx.CollectRows(rows, func(row pgx.CollectableRow) (publicationSummary, error) {
+		var item publicationSummary
+		err := row.Scan(&item.ID, &item.Kind, &item.ProjectID, &item.Name, &item.ETag, &item.RevisionID, &item.Retired, &item.CollectionID, &item.SourcePublicationID, &item.SourceRevisionID)
+		if err == nil && !p.AllProjects {
+			if _, owned := p.Projects[item.ProjectID]; !owned {
+				item.Shared = true
+			}
+		}
+		return item, err
+	})
+	if collectErr != nil {
+		return httpkit.Reply{}, collectErr
+	}
+	return httpkit.ListReplyBy(items, page, func(item publicationSummary) string { return item.ID }), rows.Err()
+}
+
 func (s *Server) visible(r *http.Request, p authz.Principal, kind string) (*agent.Publication, error) {
 	return visibleWith(r, s.access.Pool, p, kind)
 }
@@ -80,6 +143,16 @@ func visibleWith(r *http.Request, q database.Queryer, p authz.Principal, kind st
 		return nil, mapConflict(err)
 	}
 	if err = p.Project(&d.ProjectID, authz.View); err != nil {
+		if kind == "prompt" && errors.Is(err, problem.NotFound) && !d.Retired {
+			shared, shareErr := HasPromptShare(r.Context(), q, d.ID, p)
+			if shareErr != nil {
+				return nil, shareErr
+			}
+			if shared {
+				d.Shared = true
+				return d, nil
+			}
+		}
 		return nil, err
 	}
 	return d, nil
@@ -134,13 +207,17 @@ func (s *Server) revision(r *http.Request, p authz.Principal, kind string) (http
 }
 
 type publicationSummary struct {
-	ID         string  `json:"id"`
-	Kind       string  `json:"kind"`
-	ProjectID  string  `json:"project_id"`
-	Name       string  `json:"name"`
-	ETag       string  `json:"etag"`
-	RevisionID *string `json:"revision_id"`
-	Retired    bool    `json:"retired"`
+	ID                  string  `json:"id"`
+	Kind                string  `json:"kind"`
+	ProjectID           string  `json:"project_id"`
+	Name                string  `json:"name"`
+	ETag                string  `json:"etag"`
+	RevisionID          *string `json:"revision_id"`
+	Retired             bool    `json:"retired"`
+	CollectionID        *string `json:"collection_id,omitempty"`
+	SourcePublicationID *string `json:"source_publication_id,omitempty"`
+	SourceRevisionID    *string `json:"source_revision_id,omitempty"`
+	Shared              bool    `json:"shared,omitempty"`
 }
 
 func New(a *access.Server, policy *egress.Policy, validate func(context.Context, agent.Definition) error, store secrets.SecretStore, publish func(context.Context, pgx.Tx, string) error) *Server {

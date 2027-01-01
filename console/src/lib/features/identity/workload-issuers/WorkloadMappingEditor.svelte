@@ -23,6 +23,7 @@
     { value: 'tools', label: 'Tools' },
     { value: 'agents', label: 'Agents' },
     { value: 'traces_write', label: 'Traces write' },
+    { value: 'logs_write', label: 'Logs write' },
     { value: 'delegate', label: 'Delegate' }
   ];
 

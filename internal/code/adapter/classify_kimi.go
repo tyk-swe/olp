@@ -51,6 +51,20 @@ var (
 )
 
 func classifyKimi(_ Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		if envelope, ok := extractKimiEnvelope(body); ok {
+			var errType, errCode, message string
+			if fields, structured := envelope.structuredFields(); structured {
+				errType, errCode, message = fields["type"], fields["code"], fields["message"]
+			} else if msg, ok := envelope.message(); ok {
+				message = msg
+			}
+			if isAccountDeactivated(errType, errCode, message) {
+				return deactivatedClassification("kimi_account_deactivated"), true
+			}
+		}
+		return classifyStandardRevocation(body, "kimi_account_deactivated")
+	}
 	if status != 429 {
 		return Classification{}, false
 	}

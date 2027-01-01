@@ -26,11 +26,12 @@ const (
 	OriginPlayground         Origin = "playground"
 	OriginBatchSettlement    Origin = "batch_settlement"
 	OriginRetainedSettlement Origin = "retained_settlement"
+	OriginExternalLog        Origin = "external_log"
 )
 
 func (o Origin) known() bool {
 	switch o {
-	case OriginCaller, OriginShadow, OriginClassifier, OriginCacheEmbedding, OriginProbe, OriginPlayground, OriginBatchSettlement, OriginRetainedSettlement:
+	case OriginCaller, OriginShadow, OriginClassifier, OriginCacheEmbedding, OriginProbe, OriginPlayground, OriginBatchSettlement, OriginRetainedSettlement, OriginExternalLog:
 		return true
 	default:
 		return false
