@@ -3,7 +3,9 @@
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import KeyValueField from '#lib/components/KeyValueField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import { requestKeys } from '#lib/domain/requests/api.js';
   import { useRouteLookup } from '#lib/domain/routes/lookup.svelte.js';
   import SaveToDatasetDialog from '#lib/features/agents/publications/SaveToDatasetDialog.svelte';
@@ -11,6 +13,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { createRequestFeedback, type RequestDetail } from './api.js';
+  import { buildFeedbackMetadata } from './feedbackMetadata.js';
   import RequestCodeExportDialog from './RequestCodeExportDialog.svelte';
 
   let { data }: { data: RequestDetail } = $props();
@@ -23,14 +26,21 @@
   let scoreFormOpen = $state(false);
   let customScore = $state('1');
   let customWeight = $state('1');
+  let customComment = $state('');
+  let customTagsJson = $state('');
   let feedbackError = $state('');
   let feedbackNotice = $state('');
 
+  // Derived so that a refetch of the same request does not discard typed feedback.
+  const requestId = $derived(data.id);
+
   $effect(() => {
-    void data.id;
+    void requestId;
     exportOpen = false;
     saveDatasetOpen = false;
     scoreFormOpen = false;
+    customComment = '';
+    customTagsJson = '';
     feedbackError = '';
     feedbackNotice = '';
   });
@@ -38,12 +48,19 @@
   const routeLookup = useRouteLookup(() => data.route);
 
   const feedbackMutation = createMutation(() => ({
-    mutationFn: (payload: { value: number; weight: number }) =>
-      createRequestFeedback(data.id, { value: payload.value, weight: payload.weight, source: 'console' }),
+    mutationFn: (payload: { value: number; weight: number; metadata?: Record<string, unknown> }) =>
+      createRequestFeedback(data.id, {
+        value: payload.value,
+        weight: payload.weight,
+        source: 'console',
+        ...(payload.metadata ? { metadata: payload.metadata } : {})
+      }),
     onSuccess: async (entry) => {
       feedbackError = '';
       feedbackNotice = `Saved score ${entry.value > 0 ? `+${entry.value}` : entry.value}`;
       scoreFormOpen = false;
+      customComment = '';
+      customTagsJson = '';
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: requestKeys.detail(data.id) }),
         queryClient.invalidateQueries({ queryKey: ['requests', 'page'] })
@@ -91,9 +108,14 @@
       feedbackError = 'Weight must be a number from 0 to 1.';
       return;
     }
+    const built = buildFeedbackMetadata(customComment, customTagsJson, { omitEmpty: true });
+    if (!built.ok) {
+      feedbackError = built.error;
+      return;
+    }
     feedbackError = '';
     feedbackNotice = '';
-    feedbackMutation.mutate({ value: score, weight });
+    feedbackMutation.mutate({ value: score, weight, metadata: built.metadata });
   }
 </script>
 
@@ -164,6 +186,20 @@
         bind:value={customWeight}
       />
     </div>
+    <TextareaField
+      label="Comment (optional)"
+      name="feedback_comment"
+      rows={2}
+      placeholder="Explain what worked or failed..."
+      bind:value={customComment}
+    />
+    <KeyValueField
+      label="Tags (optional)"
+      keyPlaceholder="category"
+      valuePlaceholder="hallucination"
+      showJson={false}
+      bind:value={customTagsJson}
+    />
     <div class="weighted-feedback-actions">
       <Button small type="submit" busy={feedbackMutation.isPending}>Save score</Button>
       <Button small onclick={() => (scoreFormOpen = false)}>Cancel</Button>
@@ -208,14 +244,14 @@
     gap: 0.375rem;
   }
   .weighted-feedback-form {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: 0.5rem;
-    padding: 0.625rem 0.75rem;
+    display: grid;
+    gap: 0.625rem;
+    width: min(100%, 34rem);
+    padding: 0.75rem;
   }
   .weighted-feedback-fields {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
     gap: 0.5rem;
   }
   .weighted-feedback-actions {

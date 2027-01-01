@@ -46,6 +46,9 @@ func (s *API) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/requests", s.listRequests)
 	s.Access.Route(mux, "GET /api/v1/requests/sessions", s.listRequestSessions)
 	s.Access.Route(mux, "POST /api/v1/feedback", s.createFeedback)
+	s.Access.Route(mux, "PATCH /api/v1/feedback/{feedback_id}", s.updateFeedback)
+	s.Access.Route(mux, "PUT /api/v1/feedback/{feedback_id}", s.updateFeedback)
+	s.Access.Route(mux, "DELETE /api/v1/feedback/{feedback_id}", s.deleteFeedback)
 	s.Access.Route(mux, "GET /api/v1/requests/{request_id}", s.getRequest)
 	s.Access.Route(mux, "GET /api/v1/requests/{request_id}/payload", s.getRequestPayload)
 	s.Access.Route(mux, "POST /api/v1/requests/{request_id}/feedback", s.createRequestFeedback)
@@ -520,6 +523,15 @@ func authorizeRequestProject(ctx context.Context, q database.Queryer, p authz.Pr
 	return keyProject, nil
 }
 
+// authorizeFeedbackMutation lets a caller change their own entry; anyone else's
+// takes a project manager.
+func authorizeFeedbackMutation(p authz.Principal, entry reports.FeedbackEntry, keyProject *string) error {
+	if userID := p.UserID(); userID != "" && entry.CreatedBy != nil && *entry.CreatedBy == userID {
+		return nil
+	}
+	return p.Project(keyProject, authz.Change)
+}
+
 func (s *API) createFeedback(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	var body createFeedbackBody
 	if err := httpkit.Decode(r, &body); err != nil {
@@ -596,6 +608,109 @@ func (s *API) persistFeedback(r *http.Request, p authz.Principal, target reports
 		return httpkit.Reply{}, err
 	}
 	return httpkit.Reply{Status: http.StatusCreated, Body: entry}, nil
+}
+
+func (s *API) updateFeedback(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "feedback_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	var body feedbackFields
+	if err := httpkit.Decode(r, &body); err != nil {
+		return httpkit.Reply{}, err
+	}
+	input := reports.UpdateFeedbackInput{
+		Value:    body.Value,
+		Weight:   body.Weight,
+		Source:   body.Source,
+		Metadata: body.Metadata,
+	}
+	if !input.HasAnyField() {
+		return httpkit.Reply{}, problem.Fail(http.StatusBadRequest, "invalid_feedback", "Provide at least one feedback field to update.")
+	}
+	ctx := r.Context()
+	tx, err := s.Access.Pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	record, err := reports.LookupFeedbackByID(ctx, tx, id)
+	if err != nil {
+		return httpkit.Reply{}, mapRequestNotFound(err, "The feedback entry does not exist.")
+	}
+	keyProject, err := authorizeRequestProject(ctx, tx, p, record.APIKeyID, "The feedback entry does not exist.")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	if err = authorizeFeedbackMutation(p, record.Entry, keyProject); err != nil {
+		return httpkit.Reply{}, err
+	}
+	validated, err := input.Validate(record.Entry)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	updated, err := reports.UpdateFeedback(ctx, tx, id, validated)
+	if err != nil {
+		return httpkit.Reply{}, mapRequestNotFound(err, "The feedback entry does not exist.")
+	}
+	if err = access.AuditBatch(ctx, tx, r, p.Actor(), []access.AuditItem{{
+		Action:    "request.feedback.update",
+		Resource:  "request_feedback",
+		ID:        id,
+		Outcome:   "success",
+		ProjectID: keyProject,
+		Before:    record.Entry,
+		After:     updated,
+	}}); err != nil {
+		return httpkit.Reply{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(updated), nil
+}
+
+func (s *API) deleteFeedback(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "feedback_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	ctx := r.Context()
+	tx, err := s.Access.Pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	record, err := reports.LookupFeedbackByID(ctx, tx, id)
+	if err != nil {
+		return httpkit.Reply{}, mapRequestNotFound(err, "The feedback entry does not exist.")
+	}
+	keyProject, err := authorizeRequestProject(ctx, tx, p, record.APIKeyID, "The feedback entry does not exist.")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	if err = authorizeFeedbackMutation(p, record.Entry, keyProject); err != nil {
+		return httpkit.Reply{}, err
+	}
+	if err = reports.DeleteFeedback(ctx, tx, id); err != nil {
+		return httpkit.Reply{}, mapRequestNotFound(err, "The feedback entry does not exist.")
+	}
+	if err = access.AuditBatch(ctx, tx, r, p.Actor(), []access.AuditItem{{
+		Action:    "request.feedback.delete",
+		Resource:  "request_feedback",
+		ID:        id,
+		Outcome:   "success",
+		ProjectID: keyProject,
+		Before:    record.Entry,
+	}}); err != nil {
+		return httpkit.Reply{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.Reply{Status: http.StatusNoContent}, nil
 }
 
 func (s *API) listTraces(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

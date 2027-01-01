@@ -228,11 +228,42 @@ func TestSessionTagsAndFeedbackExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, err := (reports.CreateFeedbackInput{Value: new(2.5)}).Validate()
+	input, err := (reports.CreateFeedbackInput{Value: new(2.5), Metadata: json.RawMessage(`{"text":"initial note","category":"tone"}`)}).Validate()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reports.InsertFeedback(ctx, pool, target, input, &f.ownerID); err != nil {
+	createdFB, err := reports.InsertFeedback(ctx, pool, target, input, &f.ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := reports.LookupFeedbackByID(ctx, pool, createdFB.ID)
+	if err != nil || rec.Entry.ID != createdFB.ID {
+		t.Fatalf("LookupFeedbackByID = (%+v, %v)", rec, err)
+	}
+	updatedInput, err := (reports.UpdateFeedbackInput{
+		Value:    new(3.5),
+		Metadata: json.RawMessage(`{"text":"updated note","category":"accuracy"}`),
+	}).Validate(rec.Entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updatedFB, err := reports.UpdateFeedback(ctx, pool, createdFB.ID, updatedInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updatedFB.Value != 3.5 {
+		t.Fatalf("updated feedback value = %v, want 3.5", updatedFB.Value)
+	}
+	var updatedMeta map[string]string
+	if err := json.Unmarshal(updatedFB.Metadata, &updatedMeta); err != nil || updatedMeta["text"] != "updated note" || updatedMeta["category"] != "accuracy" {
+		t.Fatalf("updated feedback metadata = %s, %v", updatedFB.Metadata, err)
+	}
+	// Restore value to 2.5 so subsequent assertions remain unchanged, then test delete at end.
+	restoreInput, err := (reports.UpdateFeedbackInput{Value: new(2.5)}).Validate(updatedFB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reports.UpdateFeedback(ctx, pool, createdFB.ID, restoreInput); err != nil {
 		t.Fatal(err)
 	}
 	mustExec(t, pool, `INSERT INTO olp.request_captured_payloads (request_id,input,output,tool_calls,byte_size,expires_at) VALUES ($1,$2::jsonb,'redacted refund approved',$3::jsonb,64,now()+interval '1 minute')`,
@@ -308,6 +339,21 @@ func TestSessionTagsAndFeedbackExport(t *testing.T) {
 	expiredExport, err := reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord, true)
 	if err != nil || len(expiredExport.PayloadReads) != 0 || !strings.Contains(string(expiredExport.Data), `"payload_available":false`) || strings.Contains(string(expiredExport.Data), "redacted") {
 		t.Fatalf("expired capture in export: %s, %+v, %v", expiredExport.Data, expiredExport.PayloadReads, err)
+	}
+	if err := reports.DeleteFeedback(ctx, pool, createdFB.ID); err != nil {
+		t.Fatalf("DeleteFeedback: %v", err)
+	}
+	afterDeleteEntries, err := reports.ReadRequestFeedback(ctx, pool, target.RequestID, target.StartedAt)
+	if err != nil || len(afterDeleteEntries) != 0 {
+		t.Fatalf("ReadRequestFeedback after delete = (%+v, %v), want empty", afterDeleteEntries, err)
+	}
+	afterDeleteList, _, err := reports.ListRequests(ctx, pool, filters, nil, 10)
+	if err != nil || len(afterDeleteList) != 0 {
+		t.Fatalf("ListRequests after feedback delete = (%+v, %v), want empty", afterDeleteList, err)
+	}
+	afterDeleteExport, err := reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord, false)
+	if err != nil || len(afterDeleteExport.Data) != 0 {
+		t.Fatalf("JSONL export after feedback delete = (%q, %v), want empty", afterDeleteExport.Data, err)
 	}
 }
 

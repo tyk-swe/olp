@@ -1,7 +1,7 @@
 import type { RequestFilters } from '#lib/domain/requests/api.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { unwrap } from '#lib/management/http.js';
+import { ensureOk, unwrap } from '#lib/management/http.js';
 import { compactQuery } from '#lib/management/query.js';
 
 export type RequestDetail = components['schemas']['RequestDetailResponse'];
@@ -9,6 +9,7 @@ export type RequestPayload = components['schemas']['RequestPayloadResponse'];
 export type RequestAttempt = components['schemas']['AttemptResponse'];
 export type RequestFeedbackEntry = components['schemas']['RequestFeedbackEntry'];
 export type CreateRequestFeedbackRequest = components['schemas']['CreateRequestFeedbackRequest'];
+export type UpdateFeedbackRequest = components['schemas']['UpdateFeedbackRequest'];
 export type JsonlExportFormat = 'eval_record' | 'openai_messages';
 
 export async function getRequest(requestId: string, signal?: AbortSignal): Promise<RequestDetail> {
@@ -63,4 +64,14 @@ export async function createRequestFeedback(
       body
     })
   );
+}
+
+export async function updateFeedback(feedbackId: string, body: UpdateFeedbackRequest): Promise<RequestFeedbackEntry> {
+  return unwrap(
+    await apiClient.PATCH('/api/v1/feedback/{feedback_id}', { params: { path: { feedback_id: feedbackId } }, body })
+  );
+}
+
+export async function deleteFeedback(feedbackId: string): Promise<void> {
+  ensureOk(await apiClient.DELETE('/api/v1/feedback/{feedback_id}', { params: { path: { feedback_id: feedbackId } } }));
 }

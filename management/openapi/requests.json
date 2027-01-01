@@ -283,6 +283,177 @@
         ]
       }
     },
+    "/api/v1/feedback/{feedback_id}": {
+      "patch": {
+        "operationId": "update_feedback",
+        "summary": "Update a feedback entry",
+        "description": "Update the score, weight, source, or bounded metadata of an existing feedback entry within the caller's authorized projects. Changing another user's entry requires managing the project. Records an audit log event.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/FeedbackIdPath"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestFeedbackEntry"
+                }
+              }
+            },
+            "description": "Updated feedback entry"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "requests"
+        ]
+      },
+      "put": {
+        "operationId": "replace_feedback",
+        "summary": "Update a feedback entry by ID",
+        "description": "Update the score, weight, source, or bounded metadata of an existing feedback entry within the caller's authorized projects. Changing another user's entry requires managing the project. Records an audit log event.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/FeedbackIdPath"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestFeedbackEntry"
+                }
+              }
+            },
+            "description": "Updated feedback entry"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "requests"
+        ]
+      },
+      "delete": {
+        "operationId": "delete_feedback",
+        "summary": "Delete a feedback entry",
+        "description": "Permanently remove a feedback entry within the caller's authorized projects and record an audit log event. Removing another user's entry requires managing the project.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/FeedbackIdPath"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Feedback entry deleted"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "usage"
+            ]
+          },
+          {
+            "managementToken": [
+              "usage"
+            ]
+          }
+        ],
+        "tags": [
+          "requests"
+        ]
+      }
+    },
     "/api/v1/requests/{request_id}": {
       "get": {
         "operationId": "get_request",
@@ -3366,6 +3537,37 @@
         "required": [
           "value"
         ],
+        "type": "object"
+      },
+      "UpdateFeedbackRequest": {
+        "description": "Fields to update on an existing feedback entry. Omitted fields retain their existing values.",
+        "properties": {
+          "value": {
+            "description": "Feedback score from -10 to 10.",
+            "format": "double",
+            "maximum": 10,
+            "minimum": -10,
+            "type": "number"
+          },
+          "weight": {
+            "description": "Weight from 0 to 1.",
+            "format": "double",
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "source": {
+            "description": "Feedback source identifier (1 to 64 printable characters).",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "description": "Bounded JSON object metadata (at most 8192 bytes).",
+            "type": "object"
+          }
+        },
         "type": "object"
       },
       "RequestFeedbackEntry": {

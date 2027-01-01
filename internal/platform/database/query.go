@@ -36,6 +36,10 @@ func IsForeignKeyViolation(err error, constraints ...string) bool {
 	return isSQLState(err, "23503", constraints...)
 }
 
+func IsCheckViolation(err error, constraints ...string) bool {
+	return isSQLState(err, "23514", constraints...)
+}
+
 func isSQLState(err error, code string, constraints ...string) bool {
 	pg, ok := errors.AsType[*pgconn.PgError](err)
 	if !ok || pg.Code != code {
