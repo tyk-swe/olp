@@ -315,3 +315,123 @@ func TestExternalLogsEndToEndIngestionPricingIdempotencyAndAnalytics(t *testing.
 		t.Fatalf("feedback request_id = %q, want %q", entry.RequestID, matchedResp.RequestID)
 	}
 }
+
+func TestExternalLogsPortkeyLatencyAndTimestamps(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	fixture := newUsageFixture(t, pool)
+
+	writerAuth := keyauthority.Authority{
+		ID:        fixture.keyID,
+		LookupID:  strings.ReplaceAll(fixture.keyID, "-", ""),
+		ProjectID: &fixture.projectID,
+		Policy:    keyauthority.KeyPolicy{Scopes: []string{"logs_write"}},
+	}
+	ingester := newExternalLogsIngester(t, pool, fixture.generationID, logKeys{
+		externalLogWriterSecret: writerAuth,
+	})
+
+	decodeAccepted := func(t *testing.T, rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, want 202 (%s)", rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			RequestID string `json:"request_id"`
+			Status    string `json:"status"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if resp.RequestID == "" || resp.Status != "accepted" {
+			t.Fatalf("unexpected response: %+v", resp)
+		}
+		return resp.RequestID
+	}
+
+	// 1. Portkey payload with numeric response.time (no response_time, no timestamp).
+	beforePortkey := time.Now().UTC().Add(-time.Second)
+	portkeyBody := `{
+		"request": {"provider": "openai", "body": {"model": "` + vendor.Model + `"}},
+		"response": {"status": 200, "time": 420},
+		"usage": {"prompt_tokens": 100, "completion_tokens": 50}
+	}`
+	portkeyID := decodeAccepted(t, postExternalLogs(t, ingester, externalLogWriterSecret, portkeyBody, nil))
+	afterPortkey := time.Now().UTC().Add(time.Second)
+
+	portkeyDetail, err := reports.GetRequest(ctx, pool, portkeyID)
+	if err != nil {
+		t.Fatalf("GetRequest(portkey): %v", err)
+	}
+	if portkeyDetail.TotalLatencyMS == nil || *portkeyDetail.TotalLatencyMS != 420 {
+		t.Fatalf("portkey TotalLatencyMS = %v, want 420", portkeyDetail.TotalLatencyMS)
+	}
+	if portkeyDetail.CompletedAt == nil || portkeyDetail.CompletedAt.Before(beforePortkey) || portkeyDetail.CompletedAt.After(afterPortkey) {
+		t.Fatalf("portkey CompletedAt = %v, want between %s and %s", portkeyDetail.CompletedAt, beforePortkey, afterPortkey)
+	}
+	if gotDiff := portkeyDetail.CompletedAt.Sub(portkeyDetail.StartedAt); gotDiff != 420*time.Millisecond {
+		t.Fatalf("portkey completed-started = %s, want 420ms", gotDiff)
+	}
+
+	// 2. Backfilled log with numeric response.time and explicit timestamp within the 7-day window.
+	backfillTime := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+	backfillBody := `{
+		"timestamp": "` + backfillTime.Format(time.RFC3339) + `",
+		"request": {"provider": "openai", "body": {"model": "` + vendor.Model + `"}},
+		"response": {"status": 200, "time": 310},
+		"usage": {"prompt_tokens": 80, "completion_tokens": 20}
+	}`
+	backfillID := decodeAccepted(t, postExternalLogs(t, ingester, externalLogWriterSecret, backfillBody, nil))
+
+	backfillDetail, err := reports.GetRequest(ctx, pool, backfillID)
+	if err != nil {
+		t.Fatalf("GetRequest(backfill): %v", err)
+	}
+	if backfillDetail.TotalLatencyMS == nil || *backfillDetail.TotalLatencyMS != 310 {
+		t.Fatalf("backfill TotalLatencyMS = %v, want 310", backfillDetail.TotalLatencyMS)
+	}
+	if backfillDetail.CompletedAt == nil || !backfillDetail.CompletedAt.Equal(backfillTime) {
+		t.Fatalf("backfill CompletedAt = %v, want %s", backfillDetail.CompletedAt, backfillTime)
+	}
+	if !backfillDetail.StartedAt.Equal(backfillTime.Add(-310 * time.Millisecond)) {
+		t.Fatalf("backfill StartedAt = %s, want %s", backfillDetail.StartedAt, backfillTime.Add(-310*time.Millisecond))
+	}
+
+	// 3. Legacy payload with RFC3339 response.time and numeric response_time.
+	legacyTime := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	legacyBody := `{
+		"request": {"provider": "openai", "body": {"model": "` + vendor.Model + `"}},
+		"response": {"status": 200, "time": "` + legacyTime.Format(time.RFC3339) + `", "response_time": 185},
+		"usage": {"prompt_tokens": 60, "completion_tokens": 15}
+	}`
+	legacyID := decodeAccepted(t, postExternalLogs(t, ingester, externalLogWriterSecret, legacyBody, nil))
+
+	legacyDetail, err := reports.GetRequest(ctx, pool, legacyID)
+	if err != nil {
+		t.Fatalf("GetRequest(legacy): %v", err)
+	}
+	if legacyDetail.TotalLatencyMS == nil || *legacyDetail.TotalLatencyMS != 185 {
+		t.Fatalf("legacy TotalLatencyMS = %v, want 185", legacyDetail.TotalLatencyMS)
+	}
+	if legacyDetail.CompletedAt == nil || !legacyDetail.CompletedAt.Equal(legacyTime) {
+		t.Fatalf("legacy CompletedAt = %v, want %s", legacyDetail.CompletedAt, legacyTime)
+	}
+
+	// 4. Reject invalid and conflicting payloads with HTTP 400.
+	invalidCases := []struct {
+		name string
+		body string
+	}{
+		{"outside replay window timestamp", `{"timestamp":"` + time.Now().UTC().AddDate(0, 0, -8).Format(time.RFC3339) + `","response":{"status":200,"time":420}}`},
+		{"conflicting latency", `{"response":{"status":200,"time":420,"response_time":500}}`},
+		{"conflicting timestamps", `{"timestamp":"` + legacyTime.Format(time.RFC3339) + `","response":{"status":200,"time":"` + backfillTime.Format(time.RFC3339) + `"}}`},
+		{"negative response.time", `{"response":{"status":200,"time":-5}}`},
+	}
+	for _, tc := range invalidCases {
+		rec := postExternalLogs(t, ingester, externalLogWriterSecret, tc.body, nil)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400 (%s)", tc.name, rec.Code, rec.Body.String())
+		}
+	}
+}
