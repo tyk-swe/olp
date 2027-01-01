@@ -13,11 +13,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/usage"
+	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
 const (
@@ -445,5 +448,453 @@ func TestAnthropicUsageNormalization(t *testing.T) {
 	if u.InputTokens == nil || *u.InputTokens != 230 || u.OutputTokens == nil || *u.OutputTokens != 40 ||
 		u.CachedInputTokens == nil || *u.CachedInputTokens != 80 || u.CacheWriteInputTokens == nil || *u.CacheWriteInputTokens != 50 {
 		t.Fatalf("unexpected normalized usage: %+v", u.UsageQuantities)
+	}
+}
+
+func TestAnthropicUsageUnconditionalCacheSummationAndPricing(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name           string
+		body           string
+		wantInput      int64
+		wantUncached   string
+		wantCached     int64
+		wantCacheWrite int64
+		wantOutput     *int64
+	}{
+		{
+			name: "response.body input_tokens greater than cache sum",
+			body: `{
+				"request": {"url": "https://api.anthropic.com/v1/messages", "provider": "anthropic"},
+				"response": {
+					"status": 200,
+					"body": {
+						"model": "claude-sonnet-4-5-20250929",
+						"usage": {"input_tokens": 500, "output_tokens": 60, "cache_read_input_tokens": 120, "cache_creation_input_tokens": 30}
+					}
+				}
+			}`,
+			wantInput:      650,
+			wantUncached:   "0.0005",
+			wantCached:     120,
+			wantCacheWrite: 30,
+			wantOutput:     new(int64(60)),
+		},
+		{
+			name: "top-level usage input_tokens equal to cache sum",
+			body: `{
+				"request": {"provider": "anthropic"},
+				"response": {"status": 200},
+				"usage": {"input_tokens": 150, "output_tokens": 40, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 50}
+			}`,
+			wantInput:      300,
+			wantUncached:   "0.00015",
+			wantCached:     100,
+			wantCacheWrite: 50,
+			wantOutput:     new(int64(40)),
+		},
+		{
+			name: "partial LogUsage fallback omits output_tokens",
+			body: `{
+				"request": {"provider": "anthropic"},
+				"response": {"status": 200},
+				"usage": {"input_tokens": 400, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 50}
+			}`,
+			wantInput:      550,
+			wantUncached:   "0.0004",
+			wantCached:     100,
+			wantCacheWrite: 50,
+			wantOutput:     nil,
+		},
+	}
+
+	price := &rates.Price{
+		Model:     "claude-sonnet-4-5-20250929",
+		Operation: "generation",
+		TokenRates: rates.TokenRates{
+			InputPerMillion:           new("3.00"),
+			CachedInputPerMillion:     new("0.30"),
+			CacheWriteInputPerMillion: new("3.75"),
+			OutputPerMillion:          new("15.00"),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := newFakeStore()
+			ingester, _, _ := newTestIngester(store)
+			rec := postLogs(ingester, "logs-key", jsonType, tc.body, nil)
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("status = %d, want 202: %s", rec.Code, rec.Body.String())
+			}
+			ev := store.emitted[0]
+			if ev.InputTokens == nil || *ev.InputTokens != tc.wantInput {
+				t.Fatalf("InputTokens = %v, want %d", ev.InputTokens, tc.wantInput)
+			}
+			if ev.CachedInputTokens == nil || *ev.CachedInputTokens != tc.wantCached {
+				t.Fatalf("CachedInputTokens = %v, want %d", ev.CachedInputTokens, tc.wantCached)
+			}
+			if ev.CacheWriteInputTokens == nil || *ev.CacheWriteInputTokens != tc.wantCacheWrite {
+				t.Fatalf("CacheWriteInputTokens = %v, want %d", ev.CacheWriteInputTokens, tc.wantCacheWrite)
+			}
+			if tc.wantOutput == nil {
+				if ev.OutputTokens != nil {
+					t.Fatalf("OutputTokens = %v, want nil", *ev.OutputTokens)
+				}
+				return
+			}
+			if ev.OutputTokens == nil || *ev.OutputTokens != *tc.wantOutput {
+				t.Fatalf("OutputTokens = %v, want %d", ev.OutputTokens, *tc.wantOutput)
+			}
+
+			pricing := rates.EvaluatePrice(price, *ev.Attempts[0].Usage, ev.RequestStartedAt, true, nil)
+			if !pricing.Complete {
+				t.Fatalf("expected complete pricing, got %+v", pricing)
+			}
+			var gotUncached string
+			for _, line := range pricing.Lines {
+				if line.Component == "input_per_million" {
+					gotUncached = line.Quantity
+				}
+			}
+			if gotUncached != tc.wantUncached {
+				t.Fatalf("billed uncached input quantity = %q, want %q (lines=%+v)", gotUncached, tc.wantUncached, pricing.Lines)
+			}
+		})
+	}
+}
+
+func TestOpenAIResponsesUsageDetails(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name           string
+		body           string
+		wantInput      int64
+		wantOutput     *int64
+		wantCached     int64
+		wantCacheWrite int64
+	}{
+		{
+			name: "response.body.usage with /responses URL",
+			body: `{
+				"request": {"url": "https://api.openai.com/v1/responses", "provider": "openai"},
+				"response": {
+					"status": 200,
+					"body": {
+						"id": "resp_1",
+						"object": "response",
+						"model": "gpt-4.1",
+						"status": "completed",
+						"output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "hello"}]}],
+						"usage": {
+							"input_tokens": 200,
+							"output_tokens": 50,
+							"total_tokens": 250,
+							"input_tokens_details": {"cached_tokens": 80, "cache_write_tokens": 20}
+						}
+					}
+				}
+			}`,
+			wantInput:      200,
+			wantOutput:     new(int64(50)),
+			wantCached:     80,
+			wantCacheWrite: 20,
+		},
+		{
+			name: "top-level usage with /responses URL",
+			body: `{
+				"request": {"url": "https://api.openai.com/v1/responses", "provider": "openai"},
+				"response": {"status": 200},
+				"usage": {
+					"input_tokens": 300,
+					"output_tokens": 40,
+					"input_tokens_details": {"cached_tokens": 100, "cache_write_tokens": 25}
+				}
+			}`,
+			wantInput:      300,
+			wantOutput:     new(int64(40)),
+			wantCached:     100,
+			wantCacheWrite: 25,
+		},
+		{
+			name: "top-level usage without URL falls back to LogUsage with input_tokens_details",
+			body: `{
+				"request": {"provider": "openai"},
+				"response": {"status": 200},
+				"usage": {
+					"input_tokens": 150,
+					"input_tokens_details": {"cached_tokens": 60, "cache_write_tokens": 15}
+				}
+			}`,
+			wantInput:      150,
+			wantOutput:     nil,
+			wantCached:     60,
+			wantCacheWrite: 15,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := newFakeStore()
+			ingester, _, _ := newTestIngester(store)
+			rec := postLogs(ingester, "logs-key", jsonType, tc.body, nil)
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("status = %d, want 202: %s", rec.Code, rec.Body.String())
+			}
+			ev := store.emitted[0]
+			if ev.InputTokens == nil || *ev.InputTokens != tc.wantInput {
+				t.Fatalf("InputTokens = %v, want %d", ev.InputTokens, tc.wantInput)
+			}
+			if tc.wantOutput == nil {
+				if ev.OutputTokens != nil {
+					t.Fatalf("OutputTokens = %v, want nil", *ev.OutputTokens)
+				}
+			} else if ev.OutputTokens == nil || *ev.OutputTokens != *tc.wantOutput {
+				t.Fatalf("OutputTokens = %v, want %d", ev.OutputTokens, *tc.wantOutput)
+			}
+			if ev.CachedInputTokens == nil || *ev.CachedInputTokens != tc.wantCached {
+				t.Fatalf("CachedInputTokens = %v, want %d", ev.CachedInputTokens, tc.wantCached)
+			}
+			if ev.CacheWriteInputTokens == nil || *ev.CacheWriteInputTokens != tc.wantCacheWrite {
+				t.Fatalf("CacheWriteInputTokens = %v, want %d", ev.CacheWriteInputTokens, tc.wantCacheWrite)
+			}
+		})
+	}
+}
+
+func TestOpenAIResponsesPayloadCapture(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "with /responses request URL",
+			body: `{
+				"request": {
+					"url": "https://api.openai.com/v1/responses",
+					"provider": "openai",
+					"body": {"model": "gpt-4.1", "input": "hello"}
+				},
+				"response": {
+					"status": 200,
+					"body": {
+						"id": "resp_url",
+						"object": "response",
+						"model": "gpt-4.1",
+						"status": "completed",
+						"output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "world"}]}],
+						"usage": {"input_tokens": 10, "output_tokens": 5}
+					}
+				}
+			}`,
+		},
+		{
+			name: "without request URL using response body output array fallback",
+			body: `{
+				"request": {
+					"provider": "openai",
+					"body": {"model": "gpt-4.1", "input": "hello"}
+				},
+				"response": {
+					"status": 200,
+					"body": {
+						"id": "resp_fallback",
+						"model": "gpt-4.1",
+						"status": "completed",
+						"output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "world"}]}],
+						"usage": {"input_tokens": 10, "output_tokens": 5}
+					}
+				}
+			}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := newFakeStore()
+			mgr := capture.NewManager(nil, nil, "", nil, nil)
+			mgr.SeedPoliciesForTest(capture.Policy{
+				ID: "capture-responses",
+				Settings: capture.Settings{
+					SampleRatio: "1",
+					Include:     []capture.Include{capture.Input, capture.Output},
+					MaxBytes:    65536,
+					Enabled:     true,
+				},
+			})
+			store.capture = mgr
+			ingester, _, _ := newTestIngester(store)
+
+			rec := postLogs(ingester, "logs-key", jsonType, tc.body, nil)
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("status = %d, want 202: %s", rec.Code, rec.Body.String())
+			}
+			if len(store.emitted) != 1 || !store.emitted[0].PayloadCaptured {
+				t.Fatalf("expected PayloadCaptured=true, got %+v", store.emitted)
+			}
+		})
+	}
+}
+
+func TestPartialAndOLPShorthandUsageFallback(t *testing.T) {
+	t.Parallel()
+
+	t.Run("partial input-only and output-only logs accepted", func(t *testing.T) {
+		t.Parallel()
+		store := newFakeStore()
+		ingester, _, _ := newTestIngester(store)
+
+		for _, body := range []string{
+			`{"request":{"provider":"openai"},"response":{"status":200},"usage":{"input_tokens":42}}`,
+			`{"request":{"provider":"anthropic"},"response":{"status":200},"usage":{"output_tokens":19}}`,
+		} {
+			rec := postLogs(ingester, "logs-key", jsonType, body, nil)
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("status = %d, want 202: %s", rec.Code, rec.Body.String())
+			}
+		}
+		if store.emitted[0].InputTokens == nil || *store.emitted[0].InputTokens != 42 || store.emitted[0].OutputTokens != nil {
+			t.Fatalf("unexpected input-only usage: %+v", store.emitted[0].UsageQuantities)
+		}
+		if store.emitted[1].OutputTokens == nil || *store.emitted[1].OutputTokens != 19 || store.emitted[1].InputTokens != nil {
+			t.Fatalf("unexpected output-only usage: %+v", store.emitted[1].UsageQuantities)
+		}
+	})
+
+	t.Run("OLP shorthand cached_input_tokens preserved on Responses and Anthropic", func(t *testing.T) {
+		t.Parallel()
+		store := newFakeStore()
+		ingester, _, _ := newTestIngester(store)
+
+		for _, body := range []string{
+			`{"request":{"url":"https://api.openai.com/v1/responses","provider":"openai"},"response":{"status":200},"usage":{"input_tokens":100,"output_tokens":20,"cached_input_tokens":30,"cache_write_input_tokens":10}}`,
+			`{"request":{"provider":"anthropic"},"response":{"status":200},"usage":{"input_tokens":100,"output_tokens":20,"cached_input_tokens":30,"cache_write_input_tokens":10}}`,
+		} {
+			rec := postLogs(ingester, "logs-key", jsonType, body, nil)
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("status = %d, want 202: %s", rec.Code, rec.Body.String())
+			}
+		}
+		for i, ev := range store.emitted {
+			if ev.InputTokens == nil || *ev.InputTokens != 100 ||
+				ev.OutputTokens == nil || *ev.OutputTokens != 20 ||
+				ev.CachedInputTokens == nil || *ev.CachedInputTokens != 30 ||
+				ev.CacheWriteInputTokens == nil || *ev.CacheWriteInputTokens != 10 {
+				t.Fatalf("case %d: unexpected OLP shorthand usage: %+v", i, ev.UsageQuantities)
+			}
+		}
+	})
+
+	t.Run("overflow and subset invariant violations rejected", func(t *testing.T) {
+		t.Parallel()
+		store := newFakeStore()
+		ingester, _, _ := newTestIngester(store)
+
+		for _, body := range []string{
+			`{"request":{"provider":"anthropic"},"response":{"status":200},"usage":{"input_tokens":9223372036854775807,"cache_read_input_tokens":1}}`,
+			`{"request":{"provider":"openai"},"response":{"status":200},"usage":{"input_tokens":50,"cached_input_tokens":60}}`,
+		} {
+			rec := postLogs(ingester, "logs-key", jsonType, body, nil)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("body=%s: status = %d, want 400 (%s)", body, rec.Code, rec.Body.String())
+			}
+		}
+	})
+}
+
+func TestExternalLogsProtocolUsageParity(t *testing.T) {
+	t.Parallel()
+
+	anthropicBody := `{
+		"id": "msg_parity_1",
+		"type": "message",
+		"role": "assistant",
+		"model": "claude-sonnet-4-5-20250929",
+		"stop_reason": "end_turn",
+		"content": [{"type": "text", "text": "hello"}],
+		"usage": {
+			"input_tokens": 500,
+			"output_tokens": 75,
+			"cache_read_input_tokens": 180,
+			"cache_creation_input_tokens": 60,
+			"cache_creation": {"ephemeral_5m_input_tokens": 40, "ephemeral_1h_input_tokens": 20}
+		}
+	}`
+
+	responsesBody := `{
+		"id": "resp_parity_1",
+		"object": "response",
+		"status": "completed",
+		"model": "gpt-4.1",
+		"output": [{"type": "message", "id": "msg_1", "status": "completed", "role": "assistant", "content": [{"type": "output_text", "text": "hello"}]}],
+		"usage": {
+			"input_tokens": 320,
+			"output_tokens": 45,
+			"total_tokens": 365,
+			"input_tokens_details": {"cached_tokens": 120, "cache_write_tokens": 30},
+			"output_tokens_details": {"reasoning_tokens": 10}
+		}
+	}`
+
+	cases := []struct {
+		name     string
+		format   wire.Format
+		provider string
+		url      string
+		respBody string
+	}{
+		{
+			name:     "anthropic messages",
+			format:   wire.Anthropic,
+			provider: "anthropic",
+			url:      "https://api.anthropic.com/v1/messages",
+			respBody: anthropicBody,
+		},
+		{
+			name:     "openai responses",
+			format:   wire.Responses,
+			provider: "openai",
+			url:      "https://api.openai.com/v1/responses",
+			respBody: responsesBody,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			completion, err := protocols.Decode(tc.format, tc.format, []byte(tc.respBody), "test-route", "")
+			if err != nil {
+				t.Fatalf("protocols.Decode failed: %v", err)
+			}
+			want := usage.ObservedAttemptUsage(completion.Usage, true, "generation").UsageQuantities
+
+			store := newFakeStore()
+			ingester, _, _ := newTestIngester(store)
+			logPayload := `{"request":{"url":"` + tc.url + `","provider":"` + tc.provider + `"},"response":{"status":200,"body":` + tc.respBody + `}}`
+			rec := postLogs(ingester, "logs-key", jsonType, logPayload, nil)
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("POST /v1/logs status = %d, want 202: %s", rec.Code, rec.Body.String())
+			}
+			got := store.emitted[0].UsageQuantities
+			assertEqualPtr := func(field string, a, b *int64) {
+				t.Helper()
+				if (a == nil) != (b == nil) || (a != nil && *a != *b) {
+					t.Errorf("%s mismatch: logs=%v protocols=%v", field, a, b)
+				}
+			}
+			assertEqualPtr("InputTokens", got.InputTokens, want.InputTokens)
+			assertEqualPtr("OutputTokens", got.OutputTokens, want.OutputTokens)
+			assertEqualPtr("CachedInputTokens", got.CachedInputTokens, want.CachedInputTokens)
+			assertEqualPtr("CacheWriteInputTokens", got.CacheWriteInputTokens, want.CacheWriteInputTokens)
+			assertEqualPtr("CacheWrite5MInputTokens", got.CacheWrite5MInputTokens, want.CacheWrite5MInputTokens)
+			assertEqualPtr("CacheWrite1HInputTokens", got.CacheWrite1HInputTokens, want.CacheWrite1HInputTokens)
+		})
 	}
 }

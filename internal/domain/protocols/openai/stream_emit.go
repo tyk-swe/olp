@@ -59,6 +59,16 @@ func responsesErrorEventValue(root oif.Value) *wire.UpstreamError {
 	return errorObjectValue(errVal)
 }
 
+// DecodeChatUsage decodes a Chat Completions usage JSON object into wire.Usage.
+func DecodeChatUsage(usageVal oif.Value) (*wire.Usage, error) {
+	return chatUsageValue(usageVal)
+}
+
+// DecodeResponseUsage decodes an OpenAI Responses usage JSON object into wire.Usage.
+func DecodeResponseUsage(usageVal oif.Value) (*wire.Usage, error) {
+	return responseUsageValue(usageVal)
+}
+
 func chatUsageValue(usageVal oif.Value) (*wire.Usage, error) {
 	if usageVal.Kind() == oif.Absent || usageVal.Kind() == oif.Null {
 		return nil, nil
