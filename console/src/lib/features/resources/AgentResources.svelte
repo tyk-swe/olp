@@ -9,17 +9,11 @@
   import InputField from '#lib/components/InputField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
-  import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { selectActiveRoutes, routeQueries } from '#lib/domain/routes/api.js';
   import { errorMessage } from '#lib/management/http.js';
-  import {
-    agentSubmissionFingerprint,
-    ResourceRequestError,
-    prepareAgentRequest,
-    runAgentRequest,
-    type AgentAction
-  } from './lifecycle';
+  import { defaultAgentDefinition, useAgentResourceExecutor } from './agentExecution.svelte.js';
+  import type { AgentAction } from './lifecycle';
 
   import ResourceCredential from './ResourceCredential.svelte';
   import { registerFormDialogGuard } from '#lib/components/FormDialog.svelte';
@@ -27,28 +21,25 @@
   import { useResourceSessionKey } from './sessionKey.svelte.js';
 
   let { onChanged = () => {} }: { onChanged?: () => void } = $props();
-  const mutation = useMutation<'definition'>();
+  const agentExecutor = useAgentResourceExecutor();
   let section = $state<HTMLElement>();
   const routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
   const eligible = $derived(
     (routes.data ?? []).filter((item) => item.latest_revision.operations.includes('agent_resource'))
   );
   let route = $state('');
-  const initialDefinition = '{\n  "description": "My agent",\n  "system_instruction": "Give concise answers."\n}';
-  let definition = $state(initialDefinition);
-  let savedDefinition = $state(initialDefinition);
+  let definition = $state(defaultAgentDefinition);
+  let savedDefinition = $state(defaultAgentDefinition);
   const dirty = $derived(definition !== savedDefinition);
   let id = $state('');
   let result = $state('');
   let nextPage = $state('');
-  let controller: AbortController | undefined;
-  registerFormDialogGuard({ dirty: () => dirty, busy: () => mutation.busy });
-  guardUnsavedChanges(() => dirty || mutation.busy);
+  registerFormDialogGuard({ dirty: () => dirty, busy: () => agentExecutor.busy });
+  guardUnsavedChanges(() => dirty || agentExecutor.busy);
   const sessionKey = useResourceSessionKey(() => {
-    controller?.abort();
-    controller = undefined;
+    agentExecutor.abort();
     route = id = result = nextPage = '';
-    definition = savedDefinition = initialDefinition;
+    definition = savedDefinition = defaultAgentDefinition;
   });
   const canCreate = $derived(
     !routes.isPending && !routes.isError && eligible.some((item) => item.slug === route) && !!sessionKey.value.trim()
@@ -60,42 +51,26 @@
 
   function clearResponse() {
     result = nextPage = '';
-    mutation.dismiss();
+    agentExecutor.dismiss();
   }
   async function run(action: AgentAction, pageToken?: string) {
-    if (mutation.busy || (action === 'create' && !canCreate)) return;
-    const fingerprint = action === 'create' ? agentSubmissionFingerprint(route, definition) : null;
-    if (fingerprint && !mutation.check(fingerprint)) return focusFormError(section);
-    const prepared = prepareAgentRequest({ action, apiKey: sessionKey.value, route, id, body: definition, pageToken });
-    if (!mutation.check(prepared)) return;
-    const owner = new AbortController();
-    controller = owner;
-    const accept = (response: Awaited<ReturnType<typeof runAgentRequest>>) => {
-      result = response.text || 'Resource deleted.';
-      if (response.id) id = response.id;
-      if (action === 'create') savedDefinition = definition;
-      if (action === 'create' || action === 'delete') onChanged();
-      nextPage = response.nextPageToken ?? '';
-    };
-    const feedback = {
-      key: action === 'list' && pageToken ? 'list-next' : action,
-      failure: (cause: unknown) => {
-        if (owner.signal.aborted) return '';
-        if (cause instanceof ResourceRequestError && cause.resourceId) id = cause.resourceId;
-        return errorMessage(cause, 'The resource request could not be completed.');
+    if (agentExecutor.busy || (action === 'create' && !canCreate)) return;
+    await agentExecutor.execute(
+      { action, apiKey: sessionKey.value, route, id, body: definition, pageToken },
+      {
+        onInvalidField: () => focusFormError(section),
+        onResponse: (response) => {
+          result = response.text || 'Resource deleted.';
+          if (response.id) id = response.id;
+          if (action === 'create') savedDefinition = definition;
+          if (action === 'create' || action === 'delete') onChanged();
+          nextPage = response.nextPageToken ?? '';
+        },
+        onError: (error) => {
+          if (error.resourceId) id = error.resourceId;
+        }
       }
-    };
-    if (fingerprint) {
-      await mutation.submit(
-        [fingerprint.value, sessionKey.value.trim()],
-        (_intent, submissionKey) => runAgentRequest(prepared.value, { submissionKey, signal: owner.signal }),
-        accept,
-        feedback
-      );
-    } else {
-      await mutation.run(() => runAgentRequest(prepared.value, { signal: owner.signal }), accept, feedback);
-    }
-    if (controller === owner) controller = undefined;
+    );
   }
 
   const confirmDelete = async () => {
@@ -116,25 +91,29 @@
     <h2 id="agent-resources-title">Managed agents</h2>
   </div>
   <div class="resource-fields">
-    <ResourceCredential busy={mutation.busy} onChange={clearResponse} />
+    <ResourceCredential busy={agentExecutor.busy} onChange={clearResponse} />
   </div>
   <div class="form-actions">
     <Button
       variant="primary"
-      busy={mutation.key === 'list'}
+      busy={agentExecutor.key === 'list'}
       onclick={() => run('list')}
-      disabled={mutation.busy || !sessionKey.value.trim()}
+      disabled={agentExecutor.busy || !sessionKey.value.trim()}
     >
       List my agents
     </Button>
     {#if nextPage}
-      <Button busy={mutation.key === 'list-next'} onclick={() => run('list', nextPage)} disabled={mutation.busy}>
+      <Button
+        busy={agentExecutor.key === 'list-next'}
+        onclick={() => run('list', nextPage)}
+        disabled={agentExecutor.busy}
+      >
         Next page
       </Button>
     {/if}
-    {#if mutation.busy}<Button variant="quiet" onclick={() => controller?.abort()}>Stop waiting</Button>{/if}
+    {#if agentExecutor.busy}<Button variant="quiet" onclick={() => agentExecutor.abort()}>Stop waiting</Button>{/if}
   </div>
-  <Advanced label="Create or manage an agent by ID" defer={false} open={Boolean(mutation.fieldErrors.definition)}>
+  <Advanced label="Create or manage an agent by ID" defer={false} open={Boolean(agentExecutor.fieldErrors.definition)}>
     <QueryView
       query={routes}
       loading="Loading published routes…"
@@ -150,24 +129,24 @@
         placeholder="Choose a route"
         options={eligible.map((item) => ({ value: item.slug, label: item.slug }))}
         bind:value={route}
-        disabled={mutation.busy}
+        disabled={agentExecutor.busy}
       />
     </QueryView>
     <JsonField
       label="Agent definition (JSON)"
       rootType="object"
-      error={mutation.fieldErrors.definition}
-      template={'{\n  "description": "My agent",\n  "system_instruction": "Give concise answers."\n}'}
+      error={agentExecutor.fieldErrors.definition}
+      template={defaultAgentDefinition}
       rows={7}
       bind:value={definition}
-      disabled={mutation.busy}
+      disabled={agentExecutor.busy}
     />
     <div class="form-actions">
       <Button
         variant="primary"
-        busy={mutation.key === 'create'}
+        busy={agentExecutor.key === 'create'}
         onclick={() => run('create')}
-        disabled={mutation.busy || !canCreate}
+        disabled={agentExecutor.busy || !canCreate}
       >
         Create agent
       </Button>
@@ -176,29 +155,29 @@
       label="Agent resource ID"
       class="mono"
       bind:value={id}
-      disabled={mutation.busy}
+      disabled={agentExecutor.busy}
       placeholder="agent_resource_…"
     />
     <div class="form-actions">
       <Button
-        busy={mutation.key === 'get'}
+        busy={agentExecutor.key === 'get'}
         onclick={() => run('get')}
-        disabled={mutation.busy || !id || !sessionKey.value}
+        disabled={agentExecutor.busy || !id || !sessionKey.value}
       >
         Inspect agent
       </Button>
       <Button
         variant="danger"
-        busy={mutation.key === 'delete'}
+        busy={agentExecutor.key === 'delete'}
         onclick={confirmDelete}
-        disabled={mutation.busy || !id || !sessionKey.value}
+        disabled={agentExecutor.busy || !id || !sessionKey.value}
       >
         Delete agent
       </Button>
     </div>
   </Advanced>
-  {#if mutation.busy}<p class="inline-status" role="status">Waiting for the resource operation…</p>{/if}
-  <FormErrorSummary message={mutation.error} />
+  {#if agentExecutor.busy}<p class="inline-status" role="status">Waiting for the resource operation…</p>{/if}
+  <FormErrorSummary message={agentExecutor.error} />
   {#if result}
     <CodeBlock label="Agent resource result">{result}</CodeBlock>
   {/if}

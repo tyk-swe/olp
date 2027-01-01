@@ -44,6 +44,11 @@
   const actionBusy = $derived(jobAction.key || null);
   const actionError = $derived(jobAction.error || null);
 
+  $effect(() => {
+    void jobId;
+    jobAction.reset();
+  });
+
   const polling = useJobPolling({
     jobId: () => jobId,
     filters,
@@ -64,7 +69,11 @@
         queryClient.setQueryData(batchJobKeys.detail(targetJobId), updated);
         void queryClient.invalidateQueries({ queryKey: batchJobKeys.pages() });
       },
-      { key: 'refresh', failure: (error) => errorMessage(error, 'The batch status could not be refreshed.') }
+      {
+        key: 'refresh',
+        failure: (error) =>
+          jobId === targetJobId ? errorMessage(error, 'The batch status could not be refreshed.') : ''
+      }
     );
   }
 
@@ -88,7 +97,10 @@
         void queryClient.invalidateQueries({ queryKey: batchJobKeys.pages() });
         notify('Cancellation requested at the upstream provider.');
       },
-      { key: 'cancel', failure: (error) => errorMessage(error, 'The batch job could not be cancelled.') }
+      {
+        key: 'cancel',
+        failure: (error) => (jobId === targetJobId ? errorMessage(error, 'The batch job could not be cancelled.') : '')
+      }
     );
   }
 
@@ -114,7 +126,10 @@
         if (!current()) return;
         await goto(resolve(`batch-jobs/${created.id}${page.url.search}`));
       },
-      { key: 'retry', failure: (error) => errorMessage(error, 'Failed lines could not be retried.') }
+      {
+        key: 'retry',
+        failure: (error) => (jobId === targetJobId ? errorMessage(error, 'Failed lines could not be retried.') : '')
+      }
     );
   }
 
@@ -128,7 +143,8 @@
       },
       {
         key: `download-${stream}`,
-        failure: (error) => errorMessage(error, `The batch ${stream} JSONL could not be downloaded.`)
+        failure: (error) =>
+          jobId === targetJobId ? errorMessage(error, `The batch ${stream} JSONL could not be downloaded.`) : ''
       }
     );
   }
@@ -148,18 +164,20 @@
     <BatchJobList bind:listState {...listProps} />
   {/snippet}
   {#snippet detail(job)}
-    <BatchJobDetail
-      {job}
-      {canOperate}
-      {canDownload}
-      {canRetry}
-      {actionBusy}
-      {actionError}
-      onRefresh={refreshNow}
-      onCancel={cancelJob}
-      onRetry={retryFailed}
-      onDownload={downloadStream}
-      onSettlementChanged={() => void polling.detail.refetch()}
-    />
+    {#key job.id}
+      <BatchJobDetail
+        {job}
+        {canOperate}
+        {canDownload}
+        {canRetry}
+        {actionBusy}
+        {actionError}
+        onRefresh={refreshNow}
+        onCancel={cancelJob}
+        onRetry={retryFailed}
+        onDownload={downloadStream}
+        onSettlementChanged={() => void polling.detail.refetch()}
+      />
+    {/key}
   {/snippet}
 </AsyncJobsPage>
