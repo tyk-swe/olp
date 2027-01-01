@@ -1,6 +1,7 @@
 package code
 
 import (
+	"container/list"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -22,21 +23,43 @@ const (
 )
 
 type codexPaceEntry struct {
+	accountID    string
 	lastDispatch time.Time
 	lastFailure  time.Time
 	streak       int
 	counter      uint64
+	elem         *list.Element
 }
 
 type codexPacer struct {
 	mu      sync.Mutex
-	entries map[string]codexPaceEntry
+	entries map[string]*codexPaceEntry
+	order   list.List
 }
 
 func newCodexPacer() *codexPacer {
 	return &codexPacer{
-		entries: make(map[string]codexPaceEntry),
+		entries: make(map[string]*codexPaceEntry),
 	}
+}
+
+func (p *codexPacer) getOrCreateLocked(accountID string, now time.Time) *codexPaceEntry {
+	if p.entries == nil {
+		p.entries = make(map[string]*codexPaceEntry)
+	}
+	if entry, ok := p.entries[accountID]; ok {
+		if entry.elem != nil {
+			p.order.MoveToBack(entry.elem)
+		}
+		return entry
+	}
+	if len(p.entries) >= codexPacerMaxEntries {
+		p.evictLocked(now)
+	}
+	entry := &codexPaceEntry{accountID: accountID}
+	entry.elem = p.order.PushBack(entry)
+	p.entries[accountID] = entry
+	return entry
 }
 
 func (p *codexPacer) ReserveDelay(accountID string, now time.Time) time.Duration {
@@ -45,7 +68,7 @@ func (p *codexPacer) ReserveDelay(accountID string, now time.Time) time.Duration
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	entry := p.entryLocked(accountID, now)
+	entry := p.getOrCreateLocked(accountID, now)
 	if !entry.lastFailure.IsZero() && now.Sub(entry.lastFailure) > codexPacerDecayTTL {
 		entry.streak = 0
 		entry.lastFailure = time.Time{}
@@ -64,7 +87,6 @@ func (p *codexPacer) ReserveDelay(accountID string, now time.Time) time.Duration
 	} else {
 		entry.lastDispatch = now
 	}
-	p.entries[accountID] = entry
 	return delay
 }
 
@@ -83,7 +105,27 @@ func (p *codexPacer) RecordSuccess(accountID string, now time.Time) {
 	if entry.lastDispatch.Before(now) {
 		entry.lastDispatch = now
 	}
-	p.entries[accountID] = entry
+	if entry.elem != nil {
+		p.order.MoveToBack(entry.elem)
+	}
+}
+
+func (p *codexPacer) RecordThrottle(accountID string, now, retryAt time.Time) {
+	if p == nil || accountID == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	entry := p.getOrCreateLocked(accountID, now)
+	if !entry.lastFailure.IsZero() && now.Sub(entry.lastFailure) <= codexPacerDecayTTL {
+		entry.streak++
+	} else {
+		entry.streak = 1
+	}
+	entry.lastFailure = now
+	if retryAt.After(entry.lastDispatch) {
+		entry.lastDispatch = retryAt
+	}
 }
 
 func (p *codexPacer) EscalateCooldown(accountID string, c codeadapter.Classification, now time.Time) codeadapter.Classification {
@@ -95,14 +137,13 @@ func (p *codexPacer) EscalateCooldown(accountID string, c codeadapter.Classifica
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	entry := p.entryLocked(accountID, now)
+	entry := p.getOrCreateLocked(accountID, now)
 	if !entry.lastFailure.IsZero() && now.Sub(entry.lastFailure) <= codexPacerDecayTTL {
 		entry.streak++
 	} else {
 		entry.streak = 1
 	}
 	entry.lastFailure = now
-	p.entries[accountID] = entry
 	if entry.streak < 2 {
 		return c
 	}
@@ -119,28 +160,35 @@ func (p *codexPacer) EscalateCooldown(accountID string, c codeadapter.Classifica
 	return c
 }
 
-func (p *codexPacer) entryLocked(accountID string, now time.Time) codexPaceEntry {
-	if p.entries == nil {
-		p.entries = make(map[string]codexPaceEntry)
-	}
-	if len(p.entries) >= codexPacerMaxEntries {
-		p.evictLocked(now)
-	}
-	return p.entries[accountID]
-}
-
 func (p *codexPacer) evictLocked(now time.Time) {
-	for id, entry := range p.entries {
+	for elem := p.order.Front(); elem != nil; {
+		next := elem.Next()
+		entry, ok := elem.Value.(*codexPaceEntry)
+		if !ok || entry == nil {
+			p.order.Remove(elem)
+			elem = next
+			continue
+		}
 		lastSeen := entry.lastDispatch
 		if entry.lastFailure.After(lastSeen) {
 			lastSeen = entry.lastFailure
 		}
-		if lastSeen.IsZero() || now.Sub(lastSeen) > codexPacerDecayTTL {
-			delete(p.entries, id)
+		if !lastSeen.IsZero() && now.Sub(lastSeen) <= codexPacerDecayTTL {
+			break
 		}
+		p.order.Remove(elem)
+		delete(p.entries, entry.accountID)
+		elem = next
 	}
-	if len(p.entries) >= codexPacerMaxEntries {
-		p.entries = make(map[string]codexPaceEntry)
+	for len(p.entries) >= codexPacerMaxEntries {
+		elem := p.order.Front()
+		if elem == nil {
+			break
+		}
+		p.order.Remove(elem)
+		if entry, ok := elem.Value.(*codexPaceEntry); ok && entry != nil {
+			delete(p.entries, entry.accountID)
+		}
 	}
 }
 
@@ -192,6 +240,14 @@ func (f *Forwarder) recordCodexSuccess(attempt *codeAttempt) {
 		return
 	}
 	f.pacer.RecordSuccess(accountID, f.clock().UTC())
+}
+
+func (f *Forwarder) recordCodexThrottle(attempt *codeAttempt, now, retryAt time.Time) {
+	accountID, ok := f.codexPacerAccount(attempt)
+	if !ok {
+		return
+	}
+	f.pacer.RecordThrottle(accountID, now, retryAt)
 }
 
 func (f *Forwarder) escalateCodexCooldown(attempt *codeAttempt, c codeadapter.Classification, now time.Time) codeadapter.Classification {

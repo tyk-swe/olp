@@ -3,6 +3,7 @@ import { toasts } from '#lib/components/toasts.svelte.js';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
+import { evalKeys } from './evalApi.js';
 import SaveLogsToDatasetDialog from './SaveLogsToDatasetDialog.svelte';
 
 describe('SaveLogsToDatasetDialog', () => {
@@ -271,5 +272,48 @@ describe('SaveLogsToDatasetDialog', () => {
 
     await eventually(() => expect(reportedError(datasetSelect)).toBe('Choose a target dataset.'));
     expect(target.querySelector('.callout')).toBeNull();
+  });
+
+  it('syncs scoped and unscoped dataset caches when creating a new dataset from logs', async () => {
+    toasts.clear();
+    let closed = false;
+    const existing = { id: 'ds-alpha', project_id: 'proj-alpha', name: 'Alpha Eval', item_count: 1 };
+    const created = { id: 'ds-logs-new', project_id: 'proj-alpha', name: 'Log Regression', item_count: 0 };
+
+    serve(
+      routes({
+        'GET /api/v1/evals/datasets': () => json({ items: [] }),
+        'GET /api/v1/projects': () => json({ items: [{ id: 'proj-alpha', name: 'Alpha' }], next_cursor: null }),
+        'POST /api/v1/evals/datasets': () => json(created, 201),
+        'POST /api/v1/evals/datasets/ds-logs-new/items/from-logs': () =>
+          json({ created_count: 3, skipped_count: 0, item_count: 3 }, 200)
+      }),
+      ['read', 'usage', 'configure', 'read_payloads']
+    );
+
+    const { target, client } = mountWithState(
+      SaveLogsToDatasetDialog,
+      { filters: { route: 'support-chat' }, onClose: () => (closed = true) },
+      {
+        attach: true,
+        configureClient: (queryClient) => {
+          queryClient.setQueryData(evalKeys.datasets('proj-alpha'), { items: [existing] });
+        }
+      }
+    );
+
+    await eventually(() => expect(findControl(target, 'Project', HTMLSelectElement).value).toBe('proj-alpha'));
+    setFieldValue(findControl(target, 'New dataset name', HTMLInputElement), 'Log Regression');
+    clickButton(target, 'Save to dataset');
+
+    await eventually(() => expect(closed).toBe(true));
+    expect(client.getQueryData<{ items: Array<{ id: string }> }>(evalKeys.datasets('proj-alpha'))?.items[0]?.id).toBe(
+      'ds-logs-new'
+    );
+    expect(client.getQueryData<{ items: Array<{ id: string }> }>(evalKeys.datasets())?.items[0]?.id).toBe(
+      'ds-logs-new'
+    );
+    expect(client.getQueryState(evalKeys.datasets('proj-alpha'))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(evalKeys.datasets())?.isInvalidated).toBe(true);
   });
 });
