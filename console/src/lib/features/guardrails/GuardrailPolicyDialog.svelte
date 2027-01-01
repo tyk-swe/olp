@@ -95,7 +95,8 @@
     if (busy) return;
     activateMutation.dismiss();
     const form = event.currentTarget;
-    const { project, ...body } = $state.snapshot(draft);
+    const submitted = $state.snapshot(draft);
+    const { project, ...body } = submitted;
     const allowedIds = new Set(projectDefinitions.map((value) => value.id));
     if (body.entries.some((entry) => !allowedIds.has(entry.guardrail_id))) {
       saveMutation.check(
@@ -112,7 +113,7 @@
         if (!current()) return;
         if (editor === policyEditor) {
           selectedPolicy = saved;
-          baseline = $state.snapshot(draft);
+          baseline = submitted;
           notify('Policy draft saved');
         }
         await refresh(current);

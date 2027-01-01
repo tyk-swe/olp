@@ -206,7 +206,7 @@
         if (!current()) return;
         if (editor === definitionEditor) {
           selected = saved;
-          baseline = $state.snapshot(draft);
+          baseline = input;
           notify('Draft saved. Activate it when it is ready');
         }
         await refresh(current);
