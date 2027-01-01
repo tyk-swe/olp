@@ -88,6 +88,7 @@ func UsageEvent(e Envelope) (*usage.Event, error) {
 		ErrorClass:           ptr.NonZero(e.ErrorClass),
 		LatencyMS:            Milliseconds(e.Duration),
 		PayloadCaptured:      e.PayloadCaptured,
+		PayloadOptedOut:      e.PayloadOptedOut,
 		Attempts:             make([]usage.Attempt, 0, len(e.Attempts)),
 	}
 	if e.SpanContext.IsValid() {

@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,6 +35,8 @@ type Identity struct {
 	delegationAssertion         string
 	guardrailMetadata           bool
 	cacheDirectives             string
+	captureHeader               []string
+	portkeyNoLog                bool
 	id                          string
 	durableID                   string
 	clientIP                    string
@@ -79,6 +82,19 @@ func (s *Admission) mintedRequest(clientIP string, release *release.Release) inc
 	return incoming{base: Identity{id: ids.New(), clientIP: clientIP, startedAt: s.Now(), now: s.Now, release: release}}
 }
 
+// listsToken reports whether any header value, read as a comma-separated list,
+// has the token. A proxy can add its own value ahead of the caller's.
+func listsToken(values []string, token string) bool {
+	for _, value := range values {
+		for item := range strings.SplitSeq(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(item), token) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // begin assigns the request identity, pins the release, and sets the
 // headers every inference response carries.
 func (s *Admission) begin(w http.ResponseWriter, r *http.Request) incoming {
@@ -104,6 +120,7 @@ func (s *Admission) begin(w http.ResponseWriter, r *http.Request) incoming {
 			startedAt: s.Now(), now: s.Now, release: release, trace: telemetry.RequestFromContext(r.Context()), counted: s.counted,
 			permit: concurrency.PermitFromContext(r.Context()), delegationAssertion: strings.TrimSpace(r.Header.Get("X-OLP-Agent-Identity")),
 			cacheDirectives: strings.Join(r.Header.Values("X-OLP-Cache"), ","), guardrailMetadata: r.Header.Get("X-OLP-Guardrails") == "true",
+			captureHeader: slices.Clone(r.Header.Values("X-OLP-Capture")), portkeyNoLog: listsToken(r.Header.Values("X-Portkey-Debug"), "false"),
 		},
 		callerCredential: readCallerCredential(r.Header), body: measured,
 	}
@@ -159,7 +176,7 @@ func (s *Admission) Preflight(w http.ResponseWriter, r *http.Request) {
 	if requested != "" && h.Get("Access-Control-Allow-Origin") != "" {
 		h.Set("Access-Control-Allow-Headers", requested)
 	} else {
-		h.Set("Access-Control-Allow-Headers", "Authorization, Idempotency-Key, X-Api-Key, X-Goog-Api-Key, X-Goog-Api-Client, X-Goog-Upload-Protocol, X-Goog-Upload-Command, X-Goog-Upload-Header-Content-Length, X-Goog-Upload-Header-Content-Type, X-Goog-Upload-Offset, Anthropic-Version, Anthropic-Beta, Anthropic-Dangerous-Direct-Browser-Access, Content-Type, X-Request-Id, X-OLP-Routing, X-OLP-Cache, OpenAI-Organization, OpenAI-Project, OpenAI-Beta, X-OLP-API-Key, X-OLP-Client-Contract, X-OLP-Route, X-OLP-Attribution, X-OLP-Guardrails, X-OLP-End-User, X-OLP-Provider-Credential, X-OLP-Continuation, X-OLP-Continuation-Handle, X-OLP-Submission-ID, X-OLP-Delegating-Key, X-OLP-Delegation-Consent, X-OLP-Agent-Identity, X-Stainless-Lang, X-Stainless-Package-Version, X-Stainless-OS, X-Stainless-Arch, X-Stainless-Runtime, X-Stainless-Runtime-Version, X-Stainless-Retry-Count, X-Stainless-Timeout, X-Stainless-Helper-Method")
+		h.Set("Access-Control-Allow-Headers", "Authorization, Idempotency-Key, X-Api-Key, X-Goog-Api-Key, X-Goog-Api-Client, X-Goog-Upload-Protocol, X-Goog-Upload-Command, X-Goog-Upload-Header-Content-Length, X-Goog-Upload-Header-Content-Type, X-Goog-Upload-Offset, Anthropic-Version, Anthropic-Beta, Anthropic-Dangerous-Direct-Browser-Access, Content-Type, X-Request-Id, X-OLP-Routing, X-OLP-Cache, X-OLP-Capture, x-portkey-debug, OpenAI-Organization, OpenAI-Project, OpenAI-Beta, X-OLP-API-Key, X-OLP-Client-Contract, X-OLP-Route, X-OLP-Attribution, X-OLP-Guardrails, X-OLP-End-User, X-OLP-Provider-Credential, X-OLP-Continuation, X-OLP-Continuation-Handle, X-OLP-Submission-ID, X-OLP-Delegating-Key, X-OLP-Delegation-Consent, X-OLP-Agent-Identity, X-Stainless-Lang, X-Stainless-Package-Version, X-Stainless-OS, X-Stainless-Arch, X-Stainless-Runtime, X-Stainless-Runtime-Version, X-Stainless-Retry-Count, X-Stainless-Timeout, X-Stainless-Helper-Method")
 	}
 	h.Set("Access-Control-Max-Age", "600")
 	w.WriteHeader(http.StatusNoContent)

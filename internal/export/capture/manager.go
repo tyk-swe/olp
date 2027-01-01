@@ -198,32 +198,78 @@ func (p pinned) engineFor(project string) (*guardrails.Engine, bool) {
 
 func (unavailable) engineFor(string) (*guardrails.Engine, bool) { return nil, false }
 
-func (m *Manager) Resolve(project, route, key, endUser, requestID string) *Collector {
+// Resolution describes how a capture policy resolved a caller's opt-out request.
+type Resolution uint8
+
+const (
+	ResolutionNone Resolution = iota
+	ResolutionBypassed
+	ResolutionEnforced
+)
+
+func (r Resolution) OptedOut() bool {
+	return r == ResolutionBypassed
+}
+
+func (r Resolution) HeaderValue() string {
+	switch r {
+	case ResolutionBypassed:
+		return "bypassed"
+	case ResolutionEnforced:
+		return "enforced"
+	default:
+		return ""
+	}
+}
+
+func (m *Manager) Resolve(project, route, key, endUser, requestID string, clientOptOut bool) (*Collector, Resolution) {
 	cached := m.cache.Load()
 	if cached == nil || time.Since(cached.at) > cacheTTL {
-		return nil
+		return nil, ResolutionNone
 	}
 	policy, ok := cached.match(project, route, key, endUser, time.Now())
 	if !ok || !sampled(policy.ratio, policy.ID, requestID) {
-		return nil
+		return nil, ResolutionNone
+	}
+	if clientOptOut && policy.AllowClientOptOut {
+		m.drop(dropClientOptOut)
+		return nil, ResolutionBypassed
 	}
 	engine, ok := policy.redaction.engineFor(project)
 	if !ok {
 		m.redactionFailed.Add(1)
 		m.drop(dropRedactionUnavailable)
-		return nil
+		return nil, ResolutionNone
 	}
 	if m.collectors.Add(1) > maxCollectors {
 		m.collectors.Add(-1)
 		m.drop(dropCollectorLimit)
-		return nil
+		return nil, ResolutionNone
 	}
-	return &Collector{manager: m, policyID: policy.ID, etag: policy.ETag, requestID: requestID, maxBytes: policy.MaxBytes, include: policy.Include, redactor: engine, expiresAt: policy.ExpiresAt, localRetention: policy.LocalRetentionEnabled}
+	resolution := ResolutionNone
+	if clientOptOut {
+		resolution = ResolutionEnforced
+	}
+	return &Collector{manager: m, policyID: policy.ID, etag: policy.ETag, requestID: requestID, maxBytes: policy.MaxBytes, include: policy.Include, redactor: engine, expiresAt: policy.ExpiresAt, localRetention: policy.LocalRetentionEnabled}, resolution
 }
 
 func (m *Manager) drop(reason dropReason) {
 	m.dropped.Add(1)
 	m.droppedByReason[reason].Add(1)
+}
+
+// SeedPoliciesForTest installs static unredacted capture policies directly into
+// the manager cache for in-process gateway tests without a database.
+func (m *Manager) SeedPoliciesForTest(policies ...Policy) {
+	items := make([]active, len(policies))
+	for i, p := range policies {
+		ratio, ok := new(big.Rat).SetString(p.SampleRatio)
+		if !ok {
+			panic("capture policy " + p.ID + " has an unreadable sample ratio")
+		}
+		items[i] = active{Policy: p, ratio: ratio, redaction: unredacted{}}
+	}
+	m.cache.Store(newSnapshot(items, time.Now()))
 }
 
 func (m *Manager) Run(ctx context.Context) {

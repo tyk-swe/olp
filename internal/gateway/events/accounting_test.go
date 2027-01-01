@@ -1,11 +1,14 @@
 package events
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
@@ -92,6 +95,24 @@ func TestKeylessTerminalAttribution(t *testing.T) {
 	event, err := UsageEvent(got)
 	if err != nil || event == nil || event.ProviderID != nil || event.FirstByteMS != nil || event.UsageComplete {
 		t.Fatalf("unattempted probe %+v %v", event, err)
+	}
+}
+
+func TestCaptureSurvivesCallerDisconnect(t *testing.T) {
+	t.Parallel()
+	manager := capture.NewManager(nil, nil, "", nil, nil)
+	manager.SeedPoliciesForTest(capture.Policy{ID: "policy", Settings: capture.Settings{SampleRatio: "1", Include: []capture.Include{capture.Input}, MaxBytes: 65536, Enabled: true}})
+	collector, _ := manager.Resolve("project", "route", "key", "", "request", false)
+	input, err := oif.ParseJSON([]byte(`{"messages":[{"role":"user","content":"hi"}]}`), oif.Limits{MaxBytes: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	sink := &terminalSink{}
+	NewRecorder(sink, nil, nil, nil).Record(ctx, Envelope{Route: "route"}, Terminal{Capture: collector, Input: input})
+	if len(sink.received) != 1 || !sink.received[0].PayloadCaptured {
+		t.Fatalf("payload not captured after the request context ended: %+v", sink.received)
 	}
 }
 

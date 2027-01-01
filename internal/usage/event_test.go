@@ -97,6 +97,33 @@ func TestEncodedEventBytesAreStable(t *testing.T) {
 	}
 }
 
+func TestPayloadOptedOutRoundTripAndValidation(t *testing.T) {
+	ev := metadataEvent()
+	ev.PayloadOptedOut = true
+	raw, err := Encode(ev)
+	if err != nil {
+		t.Fatalf("Encode: %v", err)
+	}
+	if !strings.Contains(string(raw), `"payload_opted_out":true`) {
+		t.Fatalf("encoded event missing payload_opted_out: %s", raw)
+	}
+	decoded, err := Decode(raw)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if !decoded.PayloadOptedOut || decoded.PayloadCaptured {
+		t.Fatalf("decoded PayloadOptedOut=%v PayloadCaptured=%v, want true/false", decoded.PayloadOptedOut, decoded.PayloadCaptured)
+	}
+	if _, err := Validate(decoded); err != nil {
+		t.Fatalf("Validate opted-out event: %v", err)
+	}
+
+	decoded.PayloadCaptured = true
+	if _, err := Validate(decoded); err == nil {
+		t.Fatal("Validate accepted event with both payload_captured and payload_opted_out true")
+	}
+}
+
 func TestInconsistentWireEvidenceIsRejected(t *testing.T) {
 	const encoded = `"observed":true,"complete":false,"billing_uncertain":true`
 	for _, flags := range []string{

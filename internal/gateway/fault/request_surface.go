@@ -6,7 +6,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/surface"
 )
 
-const exposedHeaders = "X-OLP-Reasoning-State, X-OLP-Cache, Age, X-OLP-Guardrails, X-Request-Id, Retry-After, X-Should-Retry, X-OLP-Delivery-Replay, X-OLP-Resource-ID, " +
+const exposedHeaders = "X-OLP-Reasoning-State, X-OLP-Cache, X-OLP-Capture, Age, X-OLP-Guardrails, X-Request-Id, Retry-After, X-Should-Retry, X-OLP-Delivery-Replay, X-OLP-Resource-ID, " +
 	"X-OLP-Mutation-Status, X-Goog-Upload-URL, X-Goog-Upload-Status, X-Goog-Upload-Size-Received, " +
 	"X-OLP-Attempts, X-OLP-Retries, X-OLP-Fallbacks, X-OLP-Fallback-Reason, X-OLP-Overhead-Duration-Ms, " +
 	"X-OLP-Route-Revision, X-OLP-Provider, X-OLP-Upstream-Model, X-OLP-Cost, " +

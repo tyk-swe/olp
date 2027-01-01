@@ -124,7 +124,7 @@ func TestCollectorLifecycleSpoilageAndLimits(t *testing.T) {
 			ratio:     big.NewRat(1, 1),
 			redaction: r,
 		}}, time.Now()))
-		c := m.Resolve(project, "route-1", "", "", "req-1")
+		c, _ := m.Resolve(project, "route-1", "", "", "req-1", false)
 		if c == nil {
 			t.Fatal("Resolve returned nil collector")
 		}

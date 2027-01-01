@@ -2665,6 +2665,10 @@
           "payload_captured": {
             "type": "boolean"
           },
+          "payload_opted_out": {
+            "type": "boolean",
+            "description": "True when a matched capture policy honored a per-request caller opt-out signal."
+          },
           "audio_input_tokens": {
             "format": "int64",
             "minimum": 0,

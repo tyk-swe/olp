@@ -67,7 +67,9 @@ func (r *Recorder) Record(ctx context.Context, source Envelope, t Terminal) {
 		env.CacheLookupReason = t.Cache.LookupReason
 	}
 	t.traceTerminal(env)
-	env.PayloadCaptured = t.captureTerminal(ctx, env)
+	// A caller that hangs up once it has its response must not lose the capture,
+	// which a policy may make mandatory. Redaction carries its own time budget.
+	env.PayloadCaptured = t.captureTerminal(context.WithoutCancel(ctx), env)
 	r.completeHTTP(t.Deferred, env)
 	r.recordBusiness(env, &t)
 	r.sink.Terminal(env)

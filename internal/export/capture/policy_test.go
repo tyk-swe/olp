@@ -130,7 +130,7 @@ func TestActiveMatchesSelectors(t *testing.T) {
 
 func TestCaptureDropMetrics(t *testing.T) {
 	t.Parallel()
-	for _, reason := range []string{"redaction_unavailable", "redaction_failed", "collector_limit", "too_large", "budget_exceeded", "queue_full", "spoiled", "empty", "stale"} {
+	for _, reason := range []string{"redaction_unavailable", "redaction_failed", "collector_limit", "too_large", "budget_exceeded", "queue_full", "spoiled", "empty", "stale", "client_opt_out"} {
 		t.Run(reason, func(t *testing.T) {
 			t.Parallel()
 			m := NewManager(nil, nil, "", nil, nil)
@@ -154,6 +154,8 @@ func TestCaptureDropMetrics(t *testing.T) {
 				for range cap(m.queue) {
 					m.queue <- queued{}
 				}
+			case "client_opt_out":
+				policy.AllowClientOptOut = true
 			}
 			m.cache.Store(newSnapshot([]active{policy}, time.Now()))
 			ctx, cancel := context.WithCancel(t.Context())
@@ -161,7 +163,7 @@ func TestCaptureDropMetrics(t *testing.T) {
 			if reason == "stale" {
 				cancel()
 			}
-			if c := m.Resolve(project, "", "", "", "request"); c != nil {
+			if c, _ := m.Resolve(project, "", "", "", "request", reason == "client_opt_out"); c != nil {
 				switch reason {
 				case "empty":
 				case "spoiled":
@@ -192,7 +194,7 @@ func TestCaptureDropMetrics(t *testing.T) {
 					}
 				}
 			}
-			if len(reasons) != 9 || reasons[reason] != 1 || m.dropped.Load() != 1 {
+			if len(reasons) != len(reasonLabels) || reasons[reason] != 1 || m.dropped.Load() != 1 {
 				t.Fatalf("drop reasons %v, total %d", reasons, m.dropped.Load())
 			}
 			var wantRedactionFailures int64
@@ -218,7 +220,7 @@ func TestCaptureSaturationGauges(t *testing.T) {
 		Policy: Policy{Settings: Settings{Include: []Include{Input}, MaxBytes: maxRecord}},
 		ratio:  big.NewRat(1, 1), redaction: unredacted{},
 	}}, time.Now()))
-	c := m.Resolve("project", "", "", "", "request")
+	c, _ := m.Resolve("project", "", "", "", "request", false)
 	if c == nil {
 		t.Fatal("expected collector")
 	}
@@ -274,13 +276,13 @@ func TestManagerResolvePrecedenceAndSelectors(t *testing.T) {
 			testActivePolicy("unscoped", Settings{}),
 		}, now))
 
-		if c := m.Resolve("proj-a", "route-a", "k1", "u1", "req-1"); c == nil || c.policyID != "route-only" {
+		if c, _ := m.Resolve("proj-a", "route-a", "k1", "u1", "req-1", false); c == nil || c.policyID != "route-only" {
 			t.Fatalf("got %v, want route-only", c)
 		}
-		if c := m.Resolve("proj-a", "other-route", "k1", "u1", "req-2"); c == nil || c.policyID != "project-wildcard" {
+		if c, _ := m.Resolve("proj-a", "other-route", "k1", "u1", "req-2", false); c == nil || c.policyID != "project-wildcard" {
 			t.Fatalf("got %v, want project-wildcard", c)
 		}
-		if c := m.Resolve("other-proj", "other-route", "k1", "u1", "req-3"); c == nil || c.policyID != "unscoped" {
+		if c, _ := m.Resolve("other-proj", "other-route", "k1", "u1", "req-3", false); c == nil || c.policyID != "unscoped" {
 			t.Fatalf("got %v, want unscoped", c)
 		}
 	})
@@ -294,7 +296,7 @@ func TestManagerResolvePrecedenceAndSelectors(t *testing.T) {
 			testActivePolicy("project-route-second", Settings{ProjectID: new("proj-a"), Route: new("route-a")}),
 			testActivePolicy("project-wildcard", Settings{ProjectID: new("proj-a")}),
 		}, now))
-		if c := m.Resolve("proj-a", "route-a", "", "", "req-1"); c == nil || c.policyID != "route-only-first" {
+		if c, _ := m.Resolve("proj-a", "route-a", "", "", "req-1", false); c == nil || c.policyID != "route-only-first" {
 			t.Fatalf("got %v, want route-only-first", c)
 		}
 
@@ -303,7 +305,7 @@ func TestManagerResolvePrecedenceAndSelectors(t *testing.T) {
 			testActivePolicy("project-route-first", Settings{ProjectID: new("proj-a"), Route: new("route-a")}),
 			testActivePolicy("route-only-second", Settings{Route: new("route-a")}),
 		}, now))
-		if c := m.Resolve("proj-a", "route-a", "", "", "req-2"); c == nil || c.policyID != "project-route-first" {
+		if c, _ := m.Resolve("proj-a", "route-a", "", "", "req-2", false); c == nil || c.policyID != "project-route-first" {
 			t.Fatalf("got %v, want project-route-first", c)
 		}
 	})
@@ -318,13 +320,13 @@ func TestManagerResolvePrecedenceAndSelectors(t *testing.T) {
 			testActivePolicy("later-route-only", Settings{Route: new("route-a")}),
 		}, now))
 
-		if c := m.Resolve("proj-a", "route-a", "key-2", "user-1", "req-1"); c == nil || c.policyID != "matching-project-route" {
+		if c, _ := m.Resolve("proj-a", "route-a", "key-2", "user-1", "req-1", false); c == nil || c.policyID != "matching-project-route" {
 			t.Fatalf("got %v, want matching-project-route", c)
 		}
-		if c := m.Resolve("proj-a", "route-a", "key-3", "user-1", "req-2"); c == nil || c.policyID != "later-route-only" {
+		if c, _ := m.Resolve("proj-a", "route-a", "key-3", "user-1", "req-2", false); c == nil || c.policyID != "later-route-only" {
 			t.Fatalf("got %v, want later-route-only", c)
 		}
-		if c := m.Resolve("proj-a", "route-a", "key-1", "user-2", "req-3"); c == nil || c.policyID != "later-route-only" {
+		if c, _ := m.Resolve("proj-a", "route-a", "key-1", "user-2", "req-3", false); c == nil || c.policyID != "later-route-only" {
 			t.Fatalf("got %v, want later-route-only", c)
 		}
 	})
@@ -340,14 +342,44 @@ func TestManagerResolvePrecedenceAndSelectors(t *testing.T) {
 			}),
 		}, now))
 
-		if c := m.Resolve("proj-a", "any", "key-2", "user-2", "req-1"); c == nil || c.policyID != "scoped" {
+		if c, _ := m.Resolve("proj-a", "any", "key-2", "user-2", "req-1", false); c == nil || c.policyID != "scoped" {
 			t.Fatalf("expected match, got %v", c)
 		}
-		if c := m.Resolve("proj-a", "any", "key-3", "user-2", "req-2"); c != nil {
+		if c, _ := m.Resolve("proj-a", "any", "key-3", "user-2", "req-2", false); c != nil {
 			t.Fatalf("unexpected match for unlisted key: %v", c)
 		}
-		if c := m.Resolve("proj-a", "any", "key-1", "user-3", "req-3"); c != nil {
+		if c, _ := m.Resolve("proj-a", "any", "key-1", "user-3", "req-3", false); c != nil {
 			t.Fatalf("unexpected match for unlisted user: %v", c)
+		}
+	})
+
+	t.Run("client opt-out respects allow_client_opt_out", func(t *testing.T) {
+		t.Parallel()
+		m := NewManager(nil, nil, "", nil, nil)
+		m.cache.Store(newSnapshot([]active{
+			testActivePolicy("allow-opt-out", Settings{Route: new("route-allow"), AllowClientOptOut: true}),
+			testActivePolicy("enforced", Settings{Route: new("route-enforce"), AllowClientOptOut: false}),
+		}, now))
+
+		c, res := m.Resolve("proj-a", "route-allow", "", "", "req-1", true)
+		if c != nil || res != ResolutionBypassed || !res.OptedOut() || res.HeaderValue() != "bypassed" {
+			t.Fatalf("allow opt-out: got collector=%v res=%v", c, res)
+		}
+		if got := m.droppedByReason[dropClientOptOut].Load(); got != 1 {
+			t.Fatalf("client_opt_out drops = %d, want 1", got)
+		}
+
+		c, res = m.Resolve("proj-a", "route-enforce", "", "", "req-2", true)
+		if c == nil || c.policyID != "enforced" || res != ResolutionEnforced || res.OptedOut() || res.HeaderValue() != "enforced" {
+			t.Fatalf("enforced opt-out: got collector=%v res=%v", c, res)
+		}
+		if got := m.droppedByReason[dropClientOptOut].Load(); got != 1 {
+			t.Fatalf("client_opt_out drops changed on enforced policy: got %d, want 1", got)
+		}
+
+		c, res = m.Resolve("proj-a", "route-unmatched", "", "", "req-3", true)
+		if c != nil || res != ResolutionNone || res.OptedOut() || res.HeaderValue() != "" {
+			t.Fatalf("unmatched opt-out: got collector=%v res=%v", c, res)
 		}
 	})
 }
@@ -500,7 +532,7 @@ func BenchmarkManagerResolveUnrelatedPolicies(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		if c := m.Resolve("proj-missing", "route-missing", "key-1", "user-1", "req-1"); c != nil {
+		if c, _ := m.Resolve("proj-missing", "route-missing", "key-1", "user-1", "req-1", false); c != nil {
 			b.Fatal("unexpected match")
 		}
 	}
@@ -528,7 +560,7 @@ func BenchmarkManagerResolveSameProjectSelectors(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		if c := m.Resolve(project, "route-1", "00000000-0000-4000-8000-999999999999", missingUser, "req-1"); c != nil {
+		if c, _ := m.Resolve(project, "route-1", "00000000-0000-4000-8000-999999999999", missingUser, "req-1", false); c != nil {
 			b.Fatal("unexpected match")
 		}
 	}

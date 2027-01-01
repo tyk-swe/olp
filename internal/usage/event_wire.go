@@ -43,6 +43,7 @@ type wireEvent struct {
 	EvaluatorGuardrailID *string              `json:"evaluator_guardrail_id"`
 	HTTPOutcomePending   bool                 `json:"http_outcome_pending,omitempty"`
 	PayloadCaptured      bool                 `json:"payload_captured"`
+	PayloadOptedOut      bool                 `json:"payload_opted_out,omitempty"`
 	BudgetBoundary       string               `json:"budget_boundary,omitempty"`
 	EventID              *string              `json:"event_id"`
 	RequestID            *string              `json:"request_id"`

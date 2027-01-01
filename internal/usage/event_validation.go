@@ -53,9 +53,12 @@ func Validate(e *Event) (*Validated, error) {
 	if !validBudgetBoundary(e.BudgetBoundary, e.ErrorClass) {
 		return nil, fmt.Errorf("%w: invalid budget boundary", ErrInvalidEvent)
 	}
+	if e.PayloadCaptured && e.PayloadOptedOut {
+		return nil, fmt.Errorf("%w: payload cannot be both captured and opted out", ErrInvalidEvent)
+	}
 	hasAttempts := len(e.Attempts) > 0
 	if e.HTTPOutcomePending {
-		if !hasAttempts || e.StatusCode != nil || e.ErrorClass != nil || e.Committed || e.FirstByteMS != nil || e.PayloadCaptured || e.BudgetBoundary != "" {
+		if !hasAttempts || e.StatusCode != nil || e.ErrorClass != nil || e.Committed || e.FirstByteMS != nil || e.PayloadCaptured || e.PayloadOptedOut || e.BudgetBoundary != "" {
 			return nil, fmt.Errorf("%w: pending HTTP outcome carries finalized request metadata", ErrInvalidEvent)
 		}
 		final := e.Attempts[len(e.Attempts)-1]

@@ -19,6 +19,7 @@ type HTTPCompletion struct {
 	FirstByteMS                   *int64
 	BudgetBoundary                string
 	PayloadCaptured               bool
+	PayloadOptedOut               bool
 	Attempt                       HTTPAttemptCompletion
 }
 
@@ -64,6 +65,9 @@ func (c HTTPCompletion) Validate() error {
 	default:
 		return fmt.Errorf("%w: HTTP completion client state is invalid", ErrInvalidEvent)
 	}
+	if c.PayloadCaptured && c.PayloadOptedOut {
+		return fmt.Errorf("%w: HTTP completion payload cannot be both captured and opted out", ErrInvalidEvent)
+	}
 	return nil
 }
 
@@ -90,7 +94,7 @@ func completePendingHTTP(event *Event, c HTTPCompletion) error {
 	event.RequestCompletedAt, event.StatusCode, event.ErrorClass = c.CompletedAt, c.StatusCode, c.ErrorClass
 	event.LatencyMS, event.FirstByteMS = c.LatencyMS, c.FirstByteMS
 	event.Committed = c.Attempt.Committed
-	event.BudgetBoundary, event.PayloadCaptured = c.BudgetBoundary, c.PayloadCaptured
+	event.BudgetBoundary, event.PayloadCaptured, event.PayloadOptedOut = c.BudgetBoundary, c.PayloadCaptured, c.PayloadOptedOut
 	final.CompletedAt, final.StatusCode, final.ErrorClass = c.Attempt.CompletedAt, c.Attempt.StatusCode, c.Attempt.ErrorClass
 	final.Committed, final.LatencyMS, final.FirstByteMS = c.Attempt.Committed, c.Attempt.LatencyMS, c.Attempt.FirstByteMS
 	if final.Routing != nil && final.Routing.Interaction != nil && c.Attempt.ClientState != "" {
@@ -103,7 +107,7 @@ func completePendingHTTP(event *Event, c HTTPCompletion) error {
 func sameHTTPCompletion(event *Event, c HTTPCompletion) bool {
 	final := &event.Attempts[len(event.Attempts)-1]
 	return event.RequestCompletedAt.Equal(c.CompletedAt) && equalOptional(event.StatusCode, c.StatusCode) && equalOptional(event.ErrorClass, c.ErrorClass) &&
-		event.LatencyMS == c.LatencyMS && equalOptional(event.FirstByteMS, c.FirstByteMS) && event.BudgetBoundary == c.BudgetBoundary && event.PayloadCaptured == c.PayloadCaptured &&
+		event.LatencyMS == c.LatencyMS && equalOptional(event.FirstByteMS, c.FirstByteMS) && event.BudgetBoundary == c.BudgetBoundary && event.PayloadCaptured == c.PayloadCaptured && event.PayloadOptedOut == c.PayloadOptedOut &&
 		final.CompletedAt.Equal(c.Attempt.CompletedAt) && equalOptional(final.StatusCode, c.Attempt.StatusCode) && equalOptional(final.ErrorClass, c.Attempt.ErrorClass) &&
 		final.Committed == c.Attempt.Committed && final.LatencyMS == c.Attempt.LatencyMS && equalOptional(final.FirstByteMS, c.Attempt.FirstByteMS) &&
 		(c.Attempt.ClientState == "" || final.Routing == nil || final.Routing.Interaction == nil || final.Routing.Interaction.ClientState == c.Attempt.ClientState)

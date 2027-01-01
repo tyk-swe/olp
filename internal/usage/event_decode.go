@@ -18,7 +18,7 @@ func (w wireEvent) decode() (*Event, error) {
 	if w.CacheResult != "" && w.CacheResult != "hit" && w.CacheResult != "semantic-hit" && w.CacheResult != "miss" && w.CacheResult != "bypass" {
 		return nil, errors.New("invalid cache result")
 	}
-	event := &Event{UsageQuantities: w.UsageQuantities, TraceID: w.TraceID, CacheLookupReason: w.CacheLookupReason, CacheResult: w.CacheResult, Version: WireVersion, HTTPOutcomePending: w.HTTPOutcomePending, PayloadCaptured: w.PayloadCaptured}
+	event := &Event{UsageQuantities: w.UsageQuantities, TraceID: w.TraceID, CacheLookupReason: w.CacheLookupReason, CacheResult: w.CacheResult, Version: WireVersion, HTTPOutcomePending: w.HTTPOutcomePending, PayloadCaptured: w.PayloadCaptured, PayloadOptedOut: w.PayloadOptedOut}
 	if err := w.decodeAuthority(event); err != nil {
 		return nil, err
 	}

@@ -32,7 +32,7 @@ func RequestCSV(items []RequestExportRow) ([]byte, error) {
 		"input_tokens", "output_tokens", "cached_input_tokens", "cache_write_input_tokens", "cache_write_5m_input_tokens", "cache_write_1h_input_tokens",
 		"audio_input_tokens", "cached_audio_input_tokens", "audio_output_tokens", "image_input_tokens", "cached_image_input_tokens", "image_output_tokens",
 		"training_tokens", "storage_byte_seconds", "cache_token_seconds", "container_sessions",
-		"estimated_cost", "charge", "currency", "unpriced", "usage_complete", "end_user_digest", "session_id", "payload_captured",
+		"estimated_cost", "charge", "currency", "unpriced", "usage_complete", "end_user_digest", "session_id", "payload_captured", "payload_opted_out",
 	}); err != nil {
 		return nil, err
 	}
@@ -51,7 +51,7 @@ func RequestCSV(items []RequestExportRow) ([]byte, error) {
 			csvOptional(item.ImageInputTokens), csvOptional(item.CachedImageInputTokens), csvOptional(item.ImageOutputTokens),
 			csvOptional(item.TrainingTokens), csvOptional(item.StorageByteSeconds), csvOptional(item.CacheTokenSeconds), containerSessionsCSV(item.ContainerSessions),
 			csvOptional(item.EstimatedCost), csvOptional(item.Charge), csvOptional(item.Currency),
-			csvOptional(item.Unpriced), csvOptional(item.UsageComplete), item.EndUserDigest, csvOptional(item.SessionID), strconv.FormatBool(item.PayloadCaptured),
+			csvOptional(item.Unpriced), csvOptional(item.UsageComplete), item.EndUserDigest, csvOptional(item.SessionID), strconv.FormatBool(item.PayloadCaptured), strconv.FormatBool(item.PayloadOptedOut),
 		}
 		for i, value := range row {
 			row[i] = exportfmt.SanitizeCSVCell(value)

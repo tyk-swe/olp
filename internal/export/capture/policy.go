@@ -63,6 +63,7 @@ type Settings struct {
 	ExpiresAt                *time.Time `json:"expires_at"`
 	LocalRetentionEnabled    bool       `json:"local_retention_enabled"`
 	LocalRetentionTTLSeconds *int       `json:"local_retention_ttl_seconds"`
+	AllowClientOptOut        bool       `json:"allow_client_opt_out"`
 }
 
 type Policy struct {

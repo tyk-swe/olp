@@ -83,6 +83,7 @@ type createRequest struct {
 	ExpiresAt                *time.Time        `json:"expires_at"`
 	LocalRetentionEnabled    bool              `json:"local_retention_enabled"`
 	LocalRetentionTTLSeconds *int              `json:"local_retention_ttl_seconds"`
+	AllowClientOptOut        *bool             `json:"allow_client_opt_out"`
 }
 
 func (c createRequest) settings(projectID *string) capture.Settings {
@@ -91,6 +92,7 @@ func (c createRequest) settings(projectID *string) capture.Settings {
 		Redact: ptr.NonNil(c.Redact), KeyIDs: ptr.NonNil(c.KeyIDs), EndUsers: ptr.NonNil(c.EndUsers), MaxBytes: c.MaxBytes,
 		Enabled: c.Enabled == nil || *c.Enabled, ExpiresAt: c.ExpiresAt,
 		LocalRetentionEnabled: c.LocalRetentionEnabled, LocalRetentionTTLSeconds: c.LocalRetentionTTLSeconds,
+		AllowClientOptOut: c.AllowClientOptOut == nil || *c.AllowClientOptOut,
 	}
 }
 
@@ -106,6 +108,7 @@ type updateRequest struct {
 	ExpiresAt                nullable.Nullable[time.Time] `json:"expires_at,omitempty"`
 	LocalRetentionEnabled    *bool                        `json:"local_retention_enabled"`
 	LocalRetentionTTLSeconds nullable.Nullable[int]       `json:"local_retention_ttl_seconds,omitempty"`
+	AllowClientOptOut        *bool                        `json:"allow_client_opt_out"`
 }
 
 func (u updateRequest) apply(s capture.Settings) capture.Settings {
@@ -119,6 +122,7 @@ func (u updateRequest) apply(s capture.Settings) capture.Settings {
 		Include: patched(u.Include, s.Include), Redact: patched([]string(u.Redact), s.Redact), KeyIDs: patched(u.KeyIDs, s.KeyIDs),
 		EndUsers: patched(u.EndUsers, s.EndUsers), MaxBytes: ptr.Or(u.MaxBytes, s.MaxBytes), Enabled: ptr.Or(u.Enabled, s.Enabled),
 		ExpiresAt: u.expiry(s.ExpiresAt), LocalRetentionEnabled: localEnabled, LocalRetentionTTLSeconds: localTTL,
+		AllowClientOptOut: ptr.Or(u.AllowClientOptOut, s.AllowClientOptOut),
 	}
 }
 
@@ -147,7 +151,7 @@ func (u updateRequest) expiry(current *time.Time) *time.Time {
 func (u updateRequest) disablesOnly() bool {
 	return u.Enabled != nil && !*u.Enabled && u.SinkID == nil && u.SampleRatio == nil && u.Include == nil &&
 		u.Redact == nil && u.KeyIDs == nil && u.EndUsers == nil && u.MaxBytes == nil && !u.ExpiresAt.IsSpecified() &&
-		u.LocalRetentionEnabled == nil && !u.LocalRetentionTTLSeconds.IsSpecified()
+		u.LocalRetentionEnabled == nil && !u.LocalRetentionTTLSeconds.IsSpecified() && u.AllowClientOptOut == nil
 }
 
 type resolved struct {
@@ -277,7 +281,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		id := ids.New()
 		if _, err := tx.Exec(r.Context(), createPolicySQL, id, scope.project, settings.Route, scope.sink, settings.SampleRatio, settings.Include,
 			settings.Redact, settings.MaxBytes, settings.Enabled, ids.New(), p.UserID(), settings.KeyIDs, settings.EndUsers, settings.ExpiresAt,
-			settings.LocalRetentionEnabled, settings.LocalRetentionTTLSeconds); err != nil {
+			settings.LocalRetentionEnabled, settings.LocalRetentionTTLSeconds, settings.AllowClientOptOut); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if err := capture.StorePins(r.Context(), tx, id, pins); err != nil {
@@ -311,7 +315,7 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		}
 		if _, err := tx.Exec(r.Context(), updatePolicySQL, current.ID, sink, settings.SampleRatio, settings.Include, settings.Redact,
 			settings.MaxBytes, settings.Enabled, ids.New(), settings.KeyIDs, settings.EndUsers, settings.ExpiresAt,
-			settings.LocalRetentionEnabled, settings.LocalRetentionTTLSeconds); err != nil {
+			settings.LocalRetentionEnabled, settings.LocalRetentionTTLSeconds, settings.AllowClientOptOut); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		policy, err := readPolicy(r.Context(), tx, getPolicySQL, current.ID)
