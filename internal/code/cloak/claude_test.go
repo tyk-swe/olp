@@ -3,8 +3,12 @@ package cloak
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestClaudeComputeBuildHashUTF16Sampling(t *testing.T) {
@@ -362,5 +366,219 @@ func TestClaudeWireHeaderOrderIncludesXClaudeHeaders(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func extractClaudeCloakIDs(t *testing.T, req CloakedRequest) (sessionHeader, metadataSession, ccPromptID, promptHeader, clientReqID string) {
+	t.Helper()
+
+	sessionHeader = req.Headers.Get("X-Claude-Code-Session-Id")
+	promptHeader = req.Headers.Get("X-Claude-Code-Prompt-Id")
+	clientReqID = req.Headers.Get("X-Client-Request-Id")
+
+	var body struct {
+		Metadata struct {
+			UserID string `json:"user_id"`
+		} `json:"metadata"`
+		System []struct {
+			Text string `json:"text"`
+		} `json:"system"`
+	}
+	if err := json.Unmarshal(req.Body, &body); err != nil {
+		t.Fatalf("unmarshal cloaked body: %v\nbody=%s", err, req.Body)
+	}
+	var uid struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := json.Unmarshal([]byte(body.Metadata.UserID), &uid); err != nil {
+		t.Fatalf("unmarshal metadata.user_id %q: %v", body.Metadata.UserID, err)
+	}
+	metadataSession = uid.SessionID
+
+	for _, blk := range body.System {
+		const marker = "cc_prompt_id="
+		if _, rest, ok := strings.Cut(blk.Text, marker); ok {
+			ccPromptID, _, _ = strings.Cut(rest, ";")
+			break
+		}
+	}
+	return sessionHeader, metadataSession, ccPromptID, promptHeader, clientReqID
+}
+
+func TestClaudeCloakFailoverIsolatesSessionAndRequestIDs(t *testing.T) {
+	t.Parallel()
+
+	const (
+		callerSessionID = "99999999-8888-7777-6666-555555555555"
+		callerReqID     = "11111111-2222-3333-4444-555555555555"
+		callerPromptID  = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+		payload         = `{"model":"claude-sonnet-4-6","max_tokens":64,"messages":[{"role":"user","content":"hello world"}]}`
+	)
+
+	for _, tc := range []struct {
+		name         string
+		native       bool
+		wantCCPrompt bool
+	}{
+		{name: "non-native", native: false, wantCCPrompt: true},
+		{name: "native-oauth", native: true, wantCCPrompt: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			engine := NewEngine(nil)
+			makeInput := func(accountID string) RequestInput {
+				return RequestInput{
+					Profile:          ProfileClaudeCodeCLI,
+					Path:             "/v1/messages",
+					AccountID:        accountID,
+					IsOAuth:          true,
+					ClaudeCodeNative: tc.native,
+					Headers: http.Header{
+						"X-Claude-Code-Session-Id": {callerSessionID},
+						"X-Client-Request-Id":      {callerReqID},
+						"X-Claude-Code-Prompt-Id":  {callerPromptID},
+					},
+					Body: []byte(payload),
+				}
+			}
+
+			acct1Attempt1, err := engine.Cloak(makeInput("acct-1"))
+			if err != nil {
+				t.Fatalf("Cloak(acct-1 attempt 1): %v", err)
+			}
+			acct1Attempt2, err := engine.Cloak(makeInput("acct-1"))
+			if err != nil {
+				t.Fatalf("Cloak(acct-1 attempt 2): %v", err)
+			}
+			acct2Attempt1, err := engine.Cloak(makeInput("acct-2"))
+			if err != nil {
+				t.Fatalf("Cloak(acct-2 attempt 1): %v", err)
+			}
+
+			s1a, m1a, cc1a, p1a, r1a := extractClaudeCloakIDs(t, acct1Attempt1)
+			s1b, m1b, cc1b, p1b, r1b := extractClaudeCloakIDs(t, acct1Attempt2)
+			s2a, m2a, cc2a, p2a, r2a := extractClaudeCloakIDs(t, acct2Attempt1)
+
+			for label, val := range map[string]string{
+				"acct1#1 session": s1a,
+				"acct1#1 meta":    m1a,
+				"acct1#1 prompt":  p1a,
+				"acct1#1 request": r1a,
+				"acct1#2 request": r1b,
+				"acct2#1 session": s2a,
+				"acct2#1 meta":    m2a,
+				"acct2#1 prompt":  p2a,
+				"acct2#1 request": r2a,
+			} {
+				if _, err := uuid.Parse(val); err != nil {
+					t.Fatalf("%s = %q is not a valid UUID: %v", label, val, err)
+				}
+			}
+
+			// Never forward caller-supplied identifiers verbatim.
+			if s1a == callerSessionID || s2a == callerSessionID {
+				t.Fatalf("X-Claude-Code-Session-Id leaked caller UUID: acct1=%q acct2=%q", s1a, s2a)
+			}
+			if p1a == callerPromptID || p2a == callerPromptID {
+				t.Fatalf("X-Claude-Code-Prompt-Id leaked caller UUID: acct1=%q acct2=%q", p1a, p2a)
+			}
+			if r1a == callerReqID || r1b == callerReqID || r2a == callerReqID {
+				t.Fatalf("X-Client-Request-Id leaked caller UUID: r1a=%q r1b=%q r2a=%q", r1a, r1b, r2a)
+			}
+
+			// Header and metadata.user_id.session_id must stay in sync.
+			if s1a != m1a || s1b != m1b || s2a != m2a {
+				t.Fatalf("session header/metadata mismatch: acct1#1=(%q,%q) acct1#2=(%q,%q) acct2#1=(%q,%q)", s1a, m1a, s1b, m1b, s2a, m2a)
+			}
+
+			// Same account remains deterministic for session and prompt IDs, but mints a fresh request ID per attempt.
+			if s1a != s1b {
+				t.Fatalf("same-account session ID not deterministic: %q vs %q", s1a, s1b)
+			}
+			if p1a != p1b {
+				t.Fatalf("same-account X-Claude-Code-Prompt-Id not deterministic: %q vs %q", p1a, p1b)
+			}
+			if r1a == r1b {
+				t.Fatalf("same-account X-Client-Request-Id was reused across attempts: %q", r1a)
+			}
+
+			// Distinct accounts must produce distinct session, prompt, and request IDs.
+			if s1a == s2a {
+				t.Fatalf("distinct accounts shared X-Claude-Code-Session-Id: %q", s1a)
+			}
+			if m1a == m2a {
+				t.Fatalf("distinct accounts shared metadata.user_id.session_id: %q", m1a)
+			}
+			if p1a == p2a {
+				t.Fatalf("distinct accounts shared X-Claude-Code-Prompt-Id: %q", p1a)
+			}
+			if r1a == r2a {
+				t.Fatalf("distinct accounts shared X-Client-Request-Id: %q", r1a)
+			}
+
+			if tc.wantCCPrompt {
+				if cc1a == "" || cc2a == "" {
+					t.Fatalf("expected cc_prompt_id in billing header: acct1=%q acct2=%q", cc1a, cc2a)
+				}
+				if cc1a != cc1b {
+					t.Fatalf("same-account cc_prompt_id not deterministic: %q vs %q", cc1a, cc1b)
+				}
+				if cc1a == cc2a {
+					t.Fatalf("distinct accounts shared cc_prompt_id: %q", cc1a)
+				}
+			}
+		})
+	}
+}
+
+func TestResolveClaudeSessionUUIDEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	// Non-UUID string candidate is account-scoped and deterministic.
+	a1 := resolveClaudeSessionUUID(RequestInput{AccountID: "acct-1", SessionID: "conv-abc"})
+	a1Again := resolveClaudeSessionUUID(RequestInput{AccountID: "acct-1", SessionID: "conv-abc"})
+	a2 := resolveClaudeSessionUUID(RequestInput{AccountID: "acct-2", SessionID: "conv-abc"})
+	if a1 != a1Again {
+		t.Fatalf("non-UUID candidate not deterministic for same account: %q vs %q", a1, a1Again)
+	}
+	if a1 == a2 {
+		t.Fatalf("non-UUID candidate collided across accounts: %q", a1)
+	}
+
+	// Empty AccountID falls back to AccountUUID, then "default".
+	u1 := resolveClaudeSessionUUID(RequestInput{AccountUUID: "uuid-1", SessionID: "conv-abc"})
+	u2 := resolveClaudeSessionUUID(RequestInput{AccountUUID: "uuid-2", SessionID: "conv-abc"})
+	if u1 == u2 {
+		t.Fatalf("AccountUUID fallback collided across accounts: %q", u1)
+	}
+	d1 := resolveClaudeSessionUUID(RequestInput{SessionID: "conv-abc"})
+	d2 := resolveClaudeSessionUUID(RequestInput{SessionID: "conv-abc"})
+	if d1 != d2 {
+		t.Fatalf("default seed not deterministic: %q vs %q", d1, d2)
+	}
+
+	// Empty candidates continue to generate fresh random UUIDs.
+	r1 := resolveClaudeSessionUUID(RequestInput{AccountID: "acct-1"})
+	r2 := resolveClaudeSessionUUID(RequestInput{AccountID: "acct-1"})
+	if _, err := uuid.Parse(r1); err != nil {
+		t.Fatalf("empty candidate result %q not a valid UUID: %v", r1, err)
+	}
+	if r1 == r2 {
+		t.Fatalf("empty candidates reused random UUID: %q", r1)
+	}
+
+	// Absent X-Claude-Code-Prompt-Id is not synthesized.
+	req, err := NewEngine(nil).Cloak(RequestInput{
+		Profile:   ProfileClaudeCodeCLI,
+		Path:      "/v1/messages",
+		AccountID: "acct-1",
+		Body:      []byte(`{"model":"claude-sonnet-4-6","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`),
+	})
+	if err != nil {
+		t.Fatalf("Cloak without prompt header: %v", err)
+	}
+	if got := req.Headers.Get("X-Claude-Code-Prompt-Id"); got != "" {
+		t.Fatalf("unexpected synthesized X-Claude-Code-Prompt-Id: %q", got)
 	}
 }

@@ -201,12 +201,15 @@ func buildClaudeHeaders(input RequestInput, body []byte, sessionID string, count
 	delHeaderCI(h, "X-Claude-Code-Session-Id")
 	h.Set("X-Claude-Code-Session-Id", sessionID)
 
-	reqID := strings.TrimSpace(getHeaderCI(input.Headers, "x-client-request-id"))
-	if !input.ClaudeCodeNative || reqID == "" {
-		reqID = uuid.NewString()
+	if promptID := strings.TrimSpace(getHeaderCI(input.Headers, "x-claude-code-prompt-id")); promptID != "" {
+		delHeaderCI(h, "x-claude-code-prompt-id")
+		h.Set("X-Claude-Code-Prompt-Id", deriveClaudePromptHeaderUUID(input, promptID))
+	} else {
+		delHeaderCI(h, "x-claude-code-prompt-id")
 	}
+
 	delHeaderCI(h, "x-client-request-id")
-	h.Set("X-Client-Request-Id", reqID)
+	h.Set("X-Client-Request-Id", uuid.NewString())
 
 	delHeaderCI(h, "Accept")
 	h.Set("Accept", "application/json")
