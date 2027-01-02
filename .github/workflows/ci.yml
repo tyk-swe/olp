@@ -114,8 +114,16 @@ jobs:
               - 'internal/code/**'
               - 'internal/gateway/code/**'
               - 'tests/qualification/**'
+              - 'tests/harness/**'
               - 'scripts/qualification*.sh'
+              - 'scripts/lib/test.sh'
+              - 'deploy/compose.dev.yaml'
+              - 'deploy/compose.test.yaml'
+              - 'deploy/compose.yaml'
+              - 'package.json'
+              - 'Makefile'
               - '.github/actions/qualification-sandbox/**'
+              - '.github/workflows/ci.yml'
   check-go:
     needs: changes
     if: needs.changes.outputs.code == 'true'
