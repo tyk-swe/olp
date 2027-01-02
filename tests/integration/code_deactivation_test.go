@@ -3,8 +3,10 @@
 package integration_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -13,8 +15,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/runner/bundles"
 	"github.com/tyk-swe/olp/internal/code/sessions"
 	"github.com/tyk-swe/olp/internal/code/sessions/accounts"
+	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -216,5 +221,277 @@ func TestCodeAccountPermanentDeactivationGrantLapseAndRotation(t *testing.T) {
 	}
 	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCodeAccountDeactivationAcquiresOrderedLocks(t *testing.T) {
+	t.Parallel()
+
+	t.Run("authority_exclusive", func(t *testing.T) {
+		t.Parallel()
+		pool, _ := harness.Database(t)
+		journey := seedCooldownJourney(t, pool)
+		now := time.Now().UTC().Truncate(time.Second)
+
+		tx, err := pool.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(t.Context()) }()
+		if err := database.Acquire(t.Context(), tx, database.Authority(database.Exclusive)); err != nil {
+			t.Fatal(err)
+		}
+
+		done := make(chan error, 1)
+		go func() {
+			done <- journey.store.DeactivateAccount(t.Context(), journey.first, "codex_account_deactivated", now)
+		}()
+
+		waitForWriters(t, pool, tx, 1)
+		if _, err := release.AdvanceAuthority(t.Context(), tx); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("DeactivateAccount after Authority(Exclusive) = %v", err)
+		}
+
+		var health string
+		var lapsedAt *time.Time
+		if err := pool.QueryRow(t.Context(), `SELECT a.health, g.lapsed_at FROM olp.code_accounts a JOIN olp.provider_grants g ON g.credential_id=a.credential_id WHERE a.id=$1`, journey.first).Scan(&health, &lapsedAt); err != nil {
+			t.Fatal(err)
+		}
+		if health != "deactivated" || lapsedAt == nil {
+			t.Fatalf("after deactivation: health=%q lapsed_at=%v, want deactivated and non-nil", health, lapsedAt)
+		}
+	})
+
+	t.Run("provider_exclusive", func(t *testing.T) {
+		t.Parallel()
+		pool, _ := harness.Database(t)
+		journey := seedCooldownJourney(t, pool)
+		now := time.Now().UTC().Truncate(time.Second)
+
+		tx, err := pool.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(t.Context()) }()
+		if err := database.Acquire(t.Context(), tx, database.Root("providers", journey.provider, database.Exclusive)); err != nil {
+			t.Fatal(err)
+		}
+
+		done := make(chan error, 1)
+		go func() {
+			done <- journey.store.DeactivateAccount(t.Context(), journey.first, "codex_account_deactivated", now)
+		}()
+
+		waitForWriters(t, pool, tx, 1)
+		if err := tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("DeactivateAccount after Root(providers, Exclusive) = %v", err)
+		}
+
+		var health string
+		var lapsedAt *time.Time
+		if err := pool.QueryRow(t.Context(), `SELECT a.health, g.lapsed_at FROM olp.code_accounts a JOIN olp.provider_grants g ON g.credential_id=a.credential_id WHERE a.id=$1`, journey.first).Scan(&health, &lapsedAt); err != nil {
+			t.Fatal(err)
+		}
+		if health != "deactivated" || lapsedAt == nil {
+			t.Fatalf("after deactivation: health=%q lapsed_at=%v, want deactivated and non-nil", health, lapsedAt)
+		}
+	})
+
+	t.Run("already_deactivated_and_missing_skip_locks", func(t *testing.T) {
+		t.Parallel()
+		pool, _ := harness.Database(t)
+		journey := seedCooldownJourney(t, pool)
+		now := time.Now().UTC().Truncate(time.Second)
+
+		if err := journey.store.DeactivateAccount(t.Context(), journey.first, "codex_account_deactivated", now); err != nil {
+			t.Fatalf("initial DeactivateAccount = %v", err)
+		}
+
+		tx, err := pool.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(t.Context()) }()
+		if err := database.Acquire(t.Context(), tx,
+			database.Authority(database.Exclusive),
+			database.Root("providers", journey.provider, database.Exclusive),
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		shortCtx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		if err := journey.store.DeactivateAccount(shortCtx, journey.first, "codex_account_deactivated", now.Add(time.Second)); err != nil {
+			t.Fatalf("already-deactivated DeactivateAccount = %v, want immediate nil", err)
+		}
+		if err := journey.store.DeactivateAccount(shortCtx, uuid.NewString(), "codex_account_deactivated", now.Add(time.Second)); err != nil {
+			t.Fatalf("missing-account DeactivateAccount = %v, want immediate nil", err)
+		}
+	})
+
+	t.Run("runner_backed_account_omits_provider_lock", func(t *testing.T) {
+		t.Parallel()
+		pool, _ := harness.Database(t)
+		journey := seedCooldownJourney(t, pool)
+		now := time.Now().UTC().Truncate(time.Second)
+
+		var userID string
+		if err := pool.QueryRow(t.Context(), `SELECT created_by::text FROM olp.code_accounts WHERE id=$1`, journey.first).Scan(&userID); err != nil {
+			t.Fatal(err)
+		}
+		buildID, runnerID := uuid.NewString(), uuid.NewString()
+		digest, err := (bundles.PostgresStore{Pool: pool}).Put(t.Context(), []byte("bundle"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, pool, `INSERT INTO olp.code_plugin_builds(id, digest, manifest, approved_by, bundle_digest) VALUES($1, $2, '{}', $3, $2)`, buildID, digest, userID)
+		mustExec(t, pool, `INSERT INTO olp.code_plugin_runners(id, project_id, owner_id, build_id, placement, name, provider, fingerprint, settings_digest, etag, execution_mode, desired_state, runtime_state)
+			VALUES($1, $2, $3, $4, 'managed', 'runner-deact', 'chat', $5, $5, $1, 'container', 'sleeping', 'sleeping')`,
+			runnerID, journey.route.ProjectID, userID, buildID, digest)
+		mustExec(t, pool, `INSERT INTO olp.code_accounts(id, project_id, runner_id, principal, name, models, etag, created_by)
+			VALUES($1, $2, $1, 'runner-principal', 'runner-account', '["model"]', $3, $4)`,
+			runnerID, journey.route.ProjectID, uuid.NewString(), userID)
+
+		tx, err := pool.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(t.Context()) }()
+		if err := database.Acquire(t.Context(), tx, database.Authority(database.Exclusive)); err != nil {
+			t.Fatal(err)
+		}
+
+		done := make(chan error, 1)
+		go func() {
+			done <- journey.store.DeactivateAccount(t.Context(), runnerID, "runner_deactivated", now)
+		}()
+
+		waitForWriters(t, pool, tx, 1)
+		if err := tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("runner DeactivateAccount = %v", err)
+		}
+
+		var health string
+		if err := pool.QueryRow(t.Context(), `SELECT health FROM olp.code_accounts WHERE id=$1`, runnerID).Scan(&health); err != nil {
+			t.Fatal(err)
+		}
+		if health != "deactivated" {
+			t.Fatalf("runner health = %q, want deactivated", health)
+		}
+	})
+}
+
+func TestCodeAccountDeactivationConcurrentWithGrantWriterAndAdmission(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	journey := seedCooldownJourney(t, pool)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	var credentialID string
+	if err := pool.QueryRow(t.Context(), `SELECT credential_id::text FROM olp.code_accounts WHERE id=$1`, journey.first).Scan(&credentialID); err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		grantWorkers = 4
+		admitWorkers = 4
+		iterations   = 6
+	)
+	start := make(chan struct{})
+	errCh := make(chan error, 1+grantWorkers*iterations+admitWorkers*iterations)
+	var wg sync.WaitGroup
+
+	// Concurrent DeactivateAccount on journey.first.
+	wg.Go(func() {
+		<-start
+		if err := journey.store.DeactivateAccount(t.Context(), journey.first, "codex_account_deactivated", now); err != nil {
+			errCh <- fmt.Errorf("DeactivateAccount: %w", err)
+		}
+	})
+
+	// Concurrent grant writers acquiring the same ordered locks as endGrant.
+	for worker := range grantWorkers {
+		wg.Go(func() {
+			<-start
+			for iter := range iterations {
+				tx, err := pool.Begin(t.Context())
+				if err != nil {
+					errCh <- fmt.Errorf("grant worker %d/%d begin: %w", worker, iter, err)
+					return
+				}
+				err = database.Acquire(t.Context(), tx,
+					database.Root("providers", journey.provider, database.Exclusive),
+					database.Authority(database.Exclusive),
+				)
+				if err != nil {
+					_ = tx.Rollback(t.Context())
+					errCh <- fmt.Errorf("grant worker %d/%d acquire: %w", worker, iter, err)
+					return
+				}
+				var provider string
+				if err := tx.QueryRow(t.Context(), `SELECT provider_id::text FROM olp.provider_credentials WHERE id=$1 AND revoked_at IS NULL FOR UPDATE`, credentialID).Scan(&provider); err != nil {
+					_ = tx.Rollback(t.Context())
+					errCh <- fmt.Errorf("grant worker %d/%d lock cred: %w", worker, iter, err)
+					return
+				}
+				if _, err := tx.Exec(t.Context(), `UPDATE olp.provider_grants SET updated_at=now() WHERE credential_id=$1`, credentialID); err != nil {
+					_ = tx.Rollback(t.Context())
+					errCh <- fmt.Errorf("grant worker %d/%d update grant: %w", worker, iter, err)
+					return
+				}
+				if _, err := release.AdvanceAuthority(t.Context(), tx); err != nil {
+					_ = tx.Rollback(t.Context())
+					errCh <- fmt.Errorf("grant worker %d/%d advance authority: %w", worker, iter, err)
+					return
+				}
+				if err := tx.Commit(t.Context()); err != nil {
+					errCh <- fmt.Errorf("grant worker %d/%d commit: %w", worker, iter, err)
+					return
+				}
+			}
+		})
+	}
+
+	// Concurrent session admissions acquiring lockCodeAdmission (Authority(Shared)).
+	for worker := range admitWorkers {
+		wg.Go(func() {
+			<-start
+			for iter := range iterations {
+				conv := fmt.Sprintf("concurrent-deact-%d-%d", worker, iter)
+				if _, err := journey.store.Admit(t.Context(), journey.admission("model", conv)); err != nil {
+					errCh <- fmt.Errorf("admit worker %d/%d: %w", worker, iter, err)
+					return
+				}
+			}
+		})
+	}
+
+	close(start)
+	wg.Wait()
+	close(errCh)
+
+	for err := range errCh {
+		t.Error(err)
+	}
+
+	var health string
+	var lapsedAt *time.Time
+	if err := pool.QueryRow(t.Context(), `SELECT a.health, g.lapsed_at FROM olp.code_accounts a JOIN olp.provider_grants g ON g.credential_id=a.credential_id WHERE a.id=$1`, journey.first).Scan(&health, &lapsedAt); err != nil {
+		t.Fatal(err)
+	}
+	if health != "deactivated" || lapsedAt == nil {
+		t.Fatalf("after concurrent deactivation: health=%q lapsed_at=%v, want deactivated and non-nil", health, lapsedAt)
 	}
 }
