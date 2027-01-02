@@ -17,11 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tyk-swe/olp/internal/code"
-)
-
-const (
-	kimiClientVersion = "2.10.1"
-	kimiUserAgent     = "kimi-code-cli/" + kimiClientVersion
+	"github.com/tyk-swe/olp/internal/code/identity"
 )
 
 const openCodeBase62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
@@ -98,9 +94,9 @@ func (e *Engine) cloakKimi(input RequestInput) (CloakedRequest, error) {
 
 	if !isMessages {
 		delHeaderCI(h, "User-Agent")
-		h.Set("User-Agent", kimiUserAgent)
+		h.Set("User-Agent", identity.KimiUserAgent)
 		h.Set("X-Msh-Platform", "kimi_code_cli")
-		h.Set("X-Msh-Version", kimiClientVersion)
+		h.Set("X-Msh-Version", identity.KimiClientVersion)
 		h.Set("X-Msh-Device-Name", kimiDeviceName())
 		h.Set("X-Msh-Device-Model", kimiDeviceModel())
 		h.Set("X-Msh-Device-Id", kimiDeviceID(input.AccountID))

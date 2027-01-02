@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/identity"
 )
 
 func TestOpenCodeKimiZhipuAndBetaSuppression(t *testing.T) {
@@ -55,7 +56,7 @@ func TestOpenCodeKimiZhipuAndBetaSuppression(t *testing.T) {
 			t.Fatalf("missing Kimi header %s", hdr)
 		}
 	}
-	if kimiChat.Headers.Get("User-Agent") != kimiUserAgent || kimiChat.Headers.Get("X-Msh-Platform") != "kimi_code_cli" || !isValidUUID(kimiChat.Headers.Get("X-Msh-Device-Id")) {
+	if kimiChat.Headers.Get("User-Agent") != identity.KimiUserAgent || kimiChat.Headers.Get("X-Msh-Version") != identity.KimiClientVersion || kimiChat.Headers.Get("X-Msh-Platform") != "kimi_code_cli" || !isValidUUID(kimiChat.Headers.Get("X-Msh-Device-Id")) {
 		t.Fatalf("unexpected Kimi Code CLI headers: %v", kimiChat.Headers)
 	}
 

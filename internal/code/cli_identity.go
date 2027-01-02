@@ -19,6 +19,9 @@ const (
 	AntigravityVersion    = identity.AntigravityVersion
 	AntigravityChangelist = identity.AntigravityChangelist
 	AntigravityUserAgent  = identity.AntigravityUserAgent
+
+	KimiClientVersion = identity.KimiClientVersion
+	KimiUserAgent     = identity.KimiUserAgent
 )
 
 // CodexTUIUserAgentForAccount deterministically assigns one realistic Codex TUI
