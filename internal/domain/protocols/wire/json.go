@@ -216,7 +216,7 @@ func Position(v oif.Value) (int, bool) {
 
 func SSEFrame(event, payload string) []byte {
 	data := payload
-	if strings.IndexAny(payload, "\r\n") >= 0 {
+	if strings.ContainsAny(payload, "\r\n") {
 		var compact bytes.Buffer
 		compact.Grow(len(payload))
 		if json.Compact(&compact, []byte(payload)) == nil {

@@ -267,7 +267,7 @@ func (f Frame) EncodeSpaced(opts EncodeOptions) []byte {
 }
 
 func sanitizeHeader(s string) string {
-	if strings.IndexAny(s, "\r\n") < 0 {
+	if !strings.ContainsAny(s, "\r\n") {
 		return s
 	}
 	var b strings.Builder
@@ -300,7 +300,7 @@ func forEachLine(s string, fn func(string)) {
 }
 
 func writeSingleLine(b *bytes.Buffer, s string) {
-	if strings.IndexAny(s, "\r\n") < 0 {
+	if !strings.ContainsAny(s, "\r\n") {
 		b.WriteString(s)
 		return
 	}
