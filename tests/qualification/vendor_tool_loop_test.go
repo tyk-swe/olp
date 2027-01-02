@@ -109,7 +109,7 @@ func writeSSE(w http.ResponseWriter, events ...map[string]any) {
 	}
 }
 
-func writeResponsesToolCall(w http.ResponseWriter, tool string, encrypted bool) {
+func responsesToolCallEvents(tool string, encrypted bool) []map[string]any {
 	reasoning := map[string]any{"id": "rs_fixture", "type": "reasoning", "summary": []any{}}
 	if encrypted {
 		reasoning["encrypted_content"] = fixtureReasoning
@@ -121,16 +121,20 @@ func writeResponsesToolCall(w http.ResponseWriter, tool string, encrypted bool) 
 		return map[string]any{"id": "resp_fixture", "object": "response", "created_at": 1, "model": vendorModel, "status": status, "error": nil, "incomplete_details": nil, "output": output, "usage": usage}
 	}
 	usage := map[string]int{"input_tokens": vendorInputTokens, "output_tokens": vendorOutputTokens, "total_tokens": vendorInputTokens + vendorOutputTokens}
-	writeSSE(w,
-		map[string]any{"type": "response.created", "sequence_number": 0, "response": response("in_progress", []any{}, nil)},
-		map[string]any{"type": "response.output_item.added", "sequence_number": 1, "output_index": 0, "item": map[string]any{"id": "rs_fixture", "type": "reasoning", "summary": []any{}}},
-		map[string]any{"type": "response.output_item.done", "sequence_number": 2, "output_index": 0, "item": reasoning},
-		map[string]any{"type": "response.output_item.added", "sequence_number": 3, "output_index": 1, "item": call("in_progress", "")},
-		map[string]any{"type": "response.function_call_arguments.delta", "sequence_number": 4, "item_id": "fc_fixture", "output_index": 1, "delta": "{}"},
-		map[string]any{"type": "response.function_call_arguments.done", "sequence_number": 5, "item_id": "fc_fixture", "output_index": 1, "arguments": "{}"},
-		map[string]any{"type": "response.output_item.done", "sequence_number": 6, "output_index": 1, "item": call("completed", "{}")},
-		map[string]any{"type": "response.completed", "sequence_number": 7, "response": response("completed", []any{reasoning, call("completed", "{}")}, usage)},
-	)
+	return []map[string]any{
+		{"type": "response.created", "sequence_number": 0, "response": response("in_progress", []any{}, nil)},
+		{"type": "response.output_item.added", "sequence_number": 1, "output_index": 0, "item": map[string]any{"id": "rs_fixture", "type": "reasoning", "summary": []any{}}},
+		{"type": "response.output_item.done", "sequence_number": 2, "output_index": 0, "item": reasoning},
+		{"type": "response.output_item.added", "sequence_number": 3, "output_index": 1, "item": call("in_progress", "")},
+		{"type": "response.function_call_arguments.delta", "sequence_number": 4, "item_id": "fc_fixture", "output_index": 1, "delta": "{}"},
+		{"type": "response.function_call_arguments.done", "sequence_number": 5, "item_id": "fc_fixture", "output_index": 1, "arguments": "{}"},
+		{"type": "response.output_item.done", "sequence_number": 6, "output_index": 1, "item": call("completed", "{}")},
+		{"type": "response.completed", "sequence_number": 7, "response": response("completed", []any{reasoning, call("completed", "{}")}, usage)},
+	}
+}
+
+func writeResponsesToolCall(w http.ResponseWriter, tool string, encrypted bool) {
+	writeSSE(w, responsesToolCallEvents(tool, encrypted)...)
 }
 
 func writeMessagesToolCall(w http.ResponseWriter, tool string) {

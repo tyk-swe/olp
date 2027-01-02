@@ -112,10 +112,17 @@ jobs:
               - '.github/**'
             code_qualification:
               - 'internal/code/**'
-              - 'internal/gateway/code/**'
+              - 'internal/gateway/**'
+              - 'internal/providers/**'
+              - 'internal/platform/egress/**'
+              - 'internal/connectors/**'
               - 'tests/qualification/**'
               - 'scripts/qualification*.sh'
               - '.github/actions/qualification-sandbox/**'
+              - '.github/workflows/ci.yml'
+              - 'Makefile'
+              - 'go.mod'
+              - 'go.sum'
   check-go:
     needs: changes
     if: needs.changes.outputs.code == 'true'
