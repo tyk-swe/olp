@@ -71,7 +71,7 @@ func (run attemptRun) send(plan attemptPlan, fact events.AttemptFact) (attemptSe
 	if end := run.authenticate(plan, exchange, req); end != nil {
 		return unsent, end
 	}
-	client, err := exchange.dispatchClient(plan.sending)
+	client, err := exchange.client(plan.sending)
 	if err != nil {
 		return unsent, ended(ClassCredential, nil)
 	}

@@ -91,7 +91,7 @@ func (s surface) realtime(w http.ResponseWriter, r *http.Request) {
 			refuse(e)
 			return
 		}
-		if e := t.reserve(ctx, route); e != nil {
+		if e := t.reserve(ctx); e != nil {
 			refuse(e)
 			return
 		}
@@ -183,7 +183,7 @@ func (t sessionTurn) pin(ctx context.Context, route *routing.Route) (*kernel.Pin
 	return p, nil
 }
 
-func (t sessionTurn) reserve(ctx context.Context, route *routing.Route) *fault.Error {
+func (t sessionTurn) reserve(ctx context.Context) *fault.Error {
 	if e := t.kernel.Retained.ReserveState(ctx, t.x, t.authority, realtimeSession); e != nil {
 		return e
 	}

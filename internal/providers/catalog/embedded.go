@@ -27,14 +27,6 @@ type Signed struct {
 	index, byCanonical map[string]map[string]*Model
 }
 
-type Match string
-
-const (
-	MatchID        Match = "id"
-	MatchAlias     Match = "alias"
-	MatchCanonical Match = "canonical_model"
-)
-
 func Load(document, signature []byte, keys signing.Keyring) (*Signed, error) {
 	keyID, err := keys.Verify(document, signature)
 	if err != nil {
@@ -116,7 +108,13 @@ var EmbeddedEstimation = sync.OnceValues(func() ([]Estimation, error) {
 	return section.Estimation, nil
 })
 
-func (s *Signed) Source() string { return "catalog@" + s.SHA256 }
+type Match string
+
+const (
+	MatchID        Match = "id"
+	MatchAlias     Match = "alias"
+	MatchCanonical Match = "canonical_model"
+)
 
 func (s *Signed) Lookup(vendorID string, names ...string) (*Model, Match, bool) {
 	models := s.index[vendorID]

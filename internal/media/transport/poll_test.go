@@ -45,7 +45,9 @@ type failingReadCloser struct{ err error }
 func (f failingReadCloser) Read([]byte) (int, error) { return 0, f.err }
 func (f failingReadCloser) Close() error             { return nil }
 
-func newPollHarness(t *testing.T, rt roundTripFunc, endpoint string, targetFn func(*Target)) poller {
+const pollEndpoint = "https://vendor.example.com"
+
+func newPollHarness(t *testing.T, rt roundTripFunc, targetFn func(*Target)) poller {
 	t.Helper()
 	policy := loopbackPolicy()
 	client := &http.Client{Transport: rt}
@@ -60,7 +62,7 @@ func newPollHarness(t *testing.T, rt roundTripFunc, endpoint string, targetFn fu
 			Kind:            connectors.KindOpenAI,
 			ProfileID:       "openai-chat",
 			ProfileRevision: connectors.ProfileRevision,
-			Endpoint:        endpoint,
+			Endpoint:        pollEndpoint,
 			AuthMode:        connectors.AuthAPIKey,
 		},
 		ConnectionScope: "provider/revision/slot/poll",
@@ -108,7 +110,7 @@ func TestPollerVisitAgainFinishedAndCleanup(t *testing.T) {
 		default:
 			return httpResponse(http.StatusNotFound, "text/plain", "missing"), nil
 		}
-	}, base, nil)
+	}, nil)
 
 	poll := &media.Poll{
 		Domains: []string{"vendor.example.com"},
@@ -156,7 +158,7 @@ func TestPollerFetchAndTerminalMismatches(t *testing.T) {
 		default:
 			return httpResponse(http.StatusNotFound, "text/plain", "404"), nil
 		}
-	}, base, nil)
+	}, nil)
 
 	asset, fail := p.fetch(media.Poll{
 		Next: func([]byte) (media.Step, *media.Error) {
@@ -204,7 +206,7 @@ func TestPollerAgainGuardsAndMaxStepsCeiling(t *testing.T) {
 		p := newPollHarness(t, func(*http.Request) (*http.Response, error) {
 			t.Fatal("unexpected HTTP call")
 			return nil, nil
-		}, base, nil)
+		}, nil)
 		_, fail := p.finish(&media.Poll{
 			Next: func([]byte) (media.Step, *media.Error) { return media.Again{}, nil },
 		}, []byte(`{}`))
@@ -217,7 +219,7 @@ func TestPollerAgainGuardsAndMaxStepsCeiling(t *testing.T) {
 		t.Parallel()
 		p := newPollHarness(t, func(*http.Request) (*http.Response, error) {
 			return httpResponse(http.StatusOK, "application/json", `{"step":2}`), nil
-		}, base, nil)
+		}, nil)
 		calls := 0
 		_, fail := p.finish(&media.Poll{
 			Next: func([]byte) (media.Step, *media.Error) {
@@ -239,7 +241,7 @@ func TestPollerAgainGuardsAndMaxStepsCeiling(t *testing.T) {
 		p := newPollHarness(t, func(*http.Request) (*http.Response, error) {
 			visits.Add(1)
 			return httpResponse(http.StatusOK, "application/json", `{"still":"running"}`), nil
-		}, base, nil)
+		}, nil)
 		_, fail := p.finish(&media.Poll{
 			Next: func(body []byte) (media.Step, *media.Error) {
 				if bytes.Equal(body, []byte(`{"init":true}`)) {
@@ -263,7 +265,7 @@ func TestPollerAgainGuardsAndMaxStepsCeiling(t *testing.T) {
 		p := newPollHarness(t, func(*http.Request) (*http.Response, error) {
 			t.Fatal("should not execute HTTP call after wait cancellation")
 			return nil, nil
-		}, base, nil)
+		}, nil)
 		p.ctx = ctx
 		_, fail := p.finish(&media.Poll{
 			Next: func([]byte) (media.Step, *media.Error) {
@@ -280,7 +282,7 @@ func TestPollerAgainGuardsAndMaxStepsCeiling(t *testing.T) {
 		var waited time.Duration
 		p := newPollHarness(t, func(*http.Request) (*http.Response, error) {
 			return httpResponse(http.StatusOK, "application/json", `{"done":true}`), nil
-		}, base, nil)
+		}, nil)
 		p.transport.deps.Wait = func(_ context.Context, d time.Duration) error {
 			waited = d
 			return nil
@@ -310,7 +312,6 @@ func TestPollerAgainGuardsAndMaxStepsCeiling(t *testing.T) {
 
 func TestPollerSecurityAndEgressGuards(t *testing.T) {
 	t.Parallel()
-	const base = "https://vendor.example.com"
 
 	for _, tc := range []struct {
 		name             string
@@ -377,7 +378,7 @@ func TestPollerSecurityAndEgressGuards(t *testing.T) {
 			p := newPollHarness(t, func(*http.Request) (*http.Response, error) {
 				called = true
 				return httpResponse(http.StatusOK, "application/json", `{"ok":true}`), nil
-			}, base, func(target *Target) {
+			}, func(target *Target) {
 				if tc.callerCredential {
 					*target = target.WithCaller([]byte("sk-caller"), &egress.Sensitive{})
 				}
@@ -409,7 +410,7 @@ func TestPollerNon2xxDrainAndBodyErrors(t *testing.T) {
 				Header:     http.Header{"Content-Type": []string{"text/plain"}},
 				Body:       smallBody,
 			}, nil
-		}, base, nil)
+		}, nil)
 
 		_, fail := p.visit(media.Visit{URL: base + "/poll"}, nil)
 		if fail == nil || fail.Class != upstream.ServerError {
@@ -426,7 +427,7 @@ func TestPollerNon2xxDrainAndBodyErrors(t *testing.T) {
 				Header:     http.Header{"Content-Type": []string{"text/plain"}},
 				Body:       hugeBody,
 			}, nil
-		}, base, nil)
+		}, nil)
 		_, fail = pHuge.visit(media.Visit{URL: base + "/poll"}, nil)
 		if fail == nil || fail.Class != upstream.ServerError {
 			t.Fatalf("huge non-2xx failure = %+v, want ServerError", fail)
@@ -444,7 +445,7 @@ func TestPollerNon2xxDrainAndBodyErrors(t *testing.T) {
 				Header:     http.Header{"Content-Type": []string{"application/json"}},
 				Body:       failingReadCloser{err: errors.New("connection reset")},
 			}, nil
-		}, base, nil)
+		}, nil)
 		_, fail := pErr.visit(media.Visit{URL: base + "/poll"}, nil)
 		if fail == nil || fail.Class != upstream.Connect {
 			t.Fatalf("read error = %+v, want Connect", fail)
@@ -452,7 +453,7 @@ func TestPollerNon2xxDrainAndBodyErrors(t *testing.T) {
 
 		pBig := newPollHarness(t, func(*http.Request) (*http.Response, error) {
 			return httpResponse(http.StatusOK, "application/json", strings.Repeat("a", 5000)), nil
-		}, base, nil)
+		}, nil)
 		_, fail = pBig.visit(media.Visit{URL: base + "/poll"}, nil)
 		if fail == nil || fail.Class != upstream.Protocol {
 			t.Fatalf("oversized poll response = %+v, want Protocol", fail)

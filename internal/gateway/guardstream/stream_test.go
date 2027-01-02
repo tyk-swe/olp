@@ -41,35 +41,33 @@ func bedrock(t *testing.T, event, payload string) []byte {
 type exchange struct {
 	family wire.Format
 	frames [][]byte
-	held   int
-	copies int
 }
 
 func textExchanges() []exchange {
 	return []exchange{
-		{family: wire.Chat, held: 2, copies: 1, frames: [][]byte{
+		{family: wire.Chat, frames: [][]byte{
 			sse(`{"choices":[{"index":0,"delta":{"content":"it is for"}}]}`),
 			sse(`{"choices":[{"index":0,"delta":{"content":"bidden here"}}]}`),
 			sse(`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`),
 		}},
-		{family: wire.Completions, held: 2, copies: 1, frames: [][]byte{
+		{family: wire.Completions, frames: [][]byte{
 			sse(`{"choices":[{"index":0,"text":"it is for"}]}`),
 			sse(`{"choices":[{"index":0,"text":"bidden here"}]}`),
 			sse(`{"choices":[{"index":0,"text":"","finish_reason":"stop"}]}`),
 		}},
-		{family: wire.Anthropic, held: 0, copies: 1, frames: [][]byte{
+		{family: wire.Anthropic, frames: [][]byte{
 			sse(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`),
 			sse(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"it is for"}}`),
 			sse(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"bidden here"}}`),
 			sse(`{"type":"content_block_stop","index":0}`),
 		}},
-		{family: wire.Responses, held: 2, copies: 3, frames: [][]byte{
+		{family: wire.Responses, frames: [][]byte{
 			sse(`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"it is for"}`),
 			sse(`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"bidden here"}`),
 			sse(`{"type":"response.output_text.done","output_index":0,"content_index":0,"text":"it is forbidden here"}`),
 			sse(`{"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"it is forbidden here"}]}]}}`),
 		}},
-		{family: wire.Gemini, held: 1, copies: 1, frames: [][]byte{
+		{family: wire.Gemini, frames: [][]byte{
 			sse(`{"candidates":[{"content":{"parts":[{"text":"it is for"}]}}]}`),
 			sse(`{"candidates":[{"content":{"parts":[{"text":"bidden here"}]},"finishReason":"STOP"}]}`),
 		}},
@@ -86,11 +84,11 @@ func (r run) all() []byte {
 	return bytes.Join(slices.Concat(r.emitted...), nil)
 }
 
-func play(t *testing.T, action guardrail.Action, strict bool, e exchange) run {
+func play(t *testing.T, action guardrail.Action, e exchange) run {
 	t.Helper()
 	result := run{}
 	stream, err := New(Config{
-		Engine: keywordEngine(t, action), Family: e.family, Window: 1 << 16, Strict: strict, ToolContext: t.Context(),
+		Engine: keywordEngine(t, action), Family: e.family, Window: 1 << 16, ToolContext: t.Context(),
 		Record: func(decisions []guardrail.Evidence) { result.recorded = append(result.recorded, decisions...) },
 	})
 	if err != nil {
@@ -149,7 +147,7 @@ func TestNativeTerminalEvents(t *testing.T) {
 
 func checkBlocked(t *testing.T, e exchange) run {
 	t.Helper()
-	got := play(t, guardrail.Block, false, e)
+	got := play(t, guardrail.Block, e)
 	if got.err == nil {
 		t.Fatalf("blocked content passed: %q", got.all())
 	}
@@ -201,7 +199,7 @@ func TestAnthropicPingsPassHeldFramesWithoutFillingTheWindow(t *testing.T) {
 }
 
 func TestBedrockTextThatMustChangeIsRefused(t *testing.T) {
-	got := play(t, guardrail.Redact, false, exchange{family: wire.Bedrock, frames: [][]byte{
+	got := play(t, guardrail.Redact, exchange{family: wire.Bedrock, frames: [][]byte{
 		bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"text":"it is for"}}`),
 		bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"text":"bidden here"}}`),
 		bedrock(t, "contentBlockStop", `{"contentBlockIndex":0}`),
@@ -255,7 +253,7 @@ func TestBedrockToolStreamEmptyArgsAndNonBlockEvents(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := play(t, guardrail.Block, false, exchange{family: wire.Bedrock, frames: tc.frames})
+			got := play(t, guardrail.Block, exchange{family: wire.Bedrock, frames: tc.frames})
 			if got.err != nil {
 				t.Fatalf("unexpected error: %v", got.err)
 			}
@@ -272,7 +270,7 @@ func TestBedrockToolStreamEmptyArgsAndNonBlockEvents(t *testing.T) {
 			bedrock(t, "contentBlockStart", `{"start":{"toolUse":{"name":"lookup"}}}`),
 			bedrock(t, "contentBlockDelta", `{"contentBlockIndex":null,"delta":{"toolUse":{"input":"forbidden"}}}`),
 		} {
-			got := play(t, guardrail.Block, false, exchange{family: wire.Bedrock, frames: [][]byte{frame}})
+			got := play(t, guardrail.Block, exchange{family: wire.Bedrock, frames: [][]byte{frame}})
 			if !errors.Is(got.err, guardrails.ErrSurface) || len(got.all()) != 0 {
 				t.Fatalf("unindexed tool: error = %v, output %q", got.err, got.all())
 			}
@@ -281,7 +279,7 @@ func TestBedrockToolStreamEmptyArgsAndNonBlockEvents(t *testing.T) {
 
 	t.Run("blocked_tool_with_non_block_events_during_block_0", func(t *testing.T) {
 		t.Parallel()
-		got := play(t, guardrail.Block, false, exchange{family: wire.Bedrock, frames: [][]byte{
+		got := play(t, guardrail.Block, exchange{family: wire.Bedrock, frames: [][]byte{
 			bedrock(t, "contentBlockStart", `{"contentBlockIndex":0,"start":{"toolUse":{"toolUseId":"tool_1","name":"lookup"}}}`),
 			bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"toolUse":{"input":"{\"query\":\"for"}}}`),
 			bedrock(t, "metadata", `{"usage":{"inputTokens":1,"outputTokens":1}}`),

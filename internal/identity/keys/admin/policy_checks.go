@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"errors"
-	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
@@ -36,9 +35,6 @@ func validateKeyCIDRs(cidrs []string) error {
 	return nil
 }
 
-func checkKeyRouteGroups(r *http.Request, q database.Queryer, names []string, projectID *string) error {
-	return checkRouteGroupNames(r.Context(), q, names, projectID)
-}
 func checkRouteGroupNames(ctx context.Context, q database.Queryer, names []string, projectID *string) error {
 	if len(names) == 0 {
 		return nil

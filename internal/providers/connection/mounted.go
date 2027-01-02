@@ -81,11 +81,7 @@ func LoadMounted(path string, policy *egress.Policy) (map[string]release.Mounted
 				return nil, err
 			}
 		}
-		config, err := cfg.Serving()
-		if err != nil {
-			return nil, err
-		}
-		out[entry.ProviderID] = release.MountedProvider{Configuration: config, Credential: secret, NetworkCredential: networkSecret}
+		out[entry.ProviderID] = release.MountedProvider{Configuration: cfg.Serving(), Credential: secret, NetworkCredential: networkSecret}
 	}
 	return out, nil
 }

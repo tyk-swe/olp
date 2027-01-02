@@ -24,26 +24,21 @@ import {
 import { runNativeOperation, type NativeOperation, type NativeOperationResult } from './nativeOperation';
 import { extractStreamText } from './streamText';
 
-export type PlaygroundRunResult = {
+type PlaygroundRunResult = {
   ok: boolean;
   canceled?: boolean;
   assistantText: string;
   response?: Pick<PlaygroundStreamDone, 'tool_calls' | 'tool_executions'>;
 };
 
-export type PublicMode = 'native' | 'audio' | 'strict';
-export type PublicBusy = 'native' | 'audio' | 'strict-first' | 'strict-next' | 'strict-recover';
+type PublicMode = 'native' | 'audio' | 'strict';
+type PublicBusy = 'native' | 'audio' | 'strict-first' | 'strict-next' | 'strict-recover';
 
-export type NativeRunResult = {
-  operation: NativeOperation;
-  dialect: string;
-  route: string;
-  result: NativeOperationResult;
-};
+type NativeRunResult = { operation: NativeOperation; dialect: string; route: string; result: NativeOperationResult };
 
-export type AudioRunResult = { route: string; format: TranslationFormat; text: string };
+type AudioRunResult = { route: string; format: TranslationFormat; text: string };
 
-export type StrictPending = { submission: string; request: ReadyTurn['request']; route: string };
+type StrictPending = { submission: string; request: ReadyTurn['request']; route: string };
 
 export class PlaygroundExecution {
   readonly mutation;

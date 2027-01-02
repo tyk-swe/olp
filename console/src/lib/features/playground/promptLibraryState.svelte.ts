@@ -22,12 +22,9 @@ import {
   type PromptVariableSchema
 } from './promptTemplate';
 
-export type PromptLibraryHost = {
-  readTexts: () => string[];
-  applyLoadedFields: (fields: PlaygroundPromptFields) => void;
-};
+type PromptLibraryHost = { readTexts: () => string[]; applyLoadedFields: (fields: PlaygroundPromptFields) => void };
 
-export type PublishedPromptInfo = { id: string; name: string; revisionId: string; labels: PublicationLabel[] };
+type PublishedPromptInfo = { id: string; name: string; revisionId: string; labels: PublicationLabel[] };
 
 export class PromptLibraryState {
   private readonly access = useRole();

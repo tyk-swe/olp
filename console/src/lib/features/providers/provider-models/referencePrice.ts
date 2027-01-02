@@ -1,8 +1,8 @@
 import type { components } from '#lib/management/schema.js';
 
-export type ModelReferencePrice = components['schemas']['ModelReferencePrice'];
+type ModelReferencePrice = components['schemas']['ModelReferencePrice'];
 
-export type FormattedReferencePrice = { summary: string; cached: string | null; listed: boolean };
+type FormattedReferencePrice = { summary: string; cached: string | null; listed: boolean };
 
 const LOCALE = 'en-US';
 const rateFormats = new Map<string, Intl.NumberFormat>();

@@ -49,14 +49,14 @@ func failureRPC(status, code int, failure *apiError) rpcFailure {
 	return rpcFailure{status: status, code: code, message: failure.msg, data: rpcErrorData{Code: failure.code}}
 }
 
-func writeRPCResult[T any](w http.ResponseWriter, status int, id json.RawMessage, result T) {
+func writeRPCResult[T any](w http.ResponseWriter, id json.RawMessage, result T) {
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		writeRPCFailure(w, id, rpcFailure{status: http.StatusInternalServerError, code: rpcServerError, message: "The result could not be encoded.", data: rpcErrorData{Code: "encode_failed"}})
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
+	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(messages.Envelope{JSONRPC: "2.0", ID: messages.IDOrNull(id), Result: encoded})
 }
 
@@ -429,7 +429,7 @@ func writeInitializeResult(w http.ResponseWriter, id json.RawMessage, record ses
 	if record.SupportsPrompts() {
 		caps.Prompts = &promptsCapability{ListChanged: false}
 	}
-	writeRPCResult(w, http.StatusOK, id, initializeResult{
+	writeRPCResult(w, id, initializeResult{
 		ProtocolVersion: record.Protocol,
 		Capabilities:    caps,
 		ServerInfo:      serverInfo{Name: "openllmproxy-tools", Version: "1"},
@@ -537,7 +537,7 @@ func (s *Server) serveSessionRequest(w http.ResponseWriter, r *http.Request, aut
 			s.writeSessionFailure(w, r, current, message.ID, failure)
 			return
 		}
-		writeRPCResult(w, http.StatusOK, message.ID, pingResult{})
+		writeRPCResult(w, message.ID, pingResult{})
 	case "tools/list":
 		s.sessionListTools(w, r, authority, current, message)
 	case "tools/call":
@@ -636,25 +636,25 @@ func (s *Server) pinnedToolsetSummaries(current sessions.Record) ([]resolvedTool
 	return summaries, rel, snapshot, nil
 }
 
-func (s *Server) pinnedToolsets(current sessions.Record) ([]resolvedToolset, *release.Release, *routing.View, *apiError) {
-	rel, snapshot, failure := s.snapshot()
+func (s *Server) pinnedToolsets(current sessions.Record) ([]resolvedToolset, *apiError) {
+	_, snapshot, failure := s.snapshot()
 	if failure != nil {
-		return nil, nil, nil, failure
+		return nil, failure
 	}
 	pinned := current.PinnedToolsets()
 	if len(pinned) == 0 {
-		return nil, nil, nil, errToolsetNotFound
+		return nil, errToolsetNotFound
 	}
 	toolsets := make([]resolvedToolset, 0, len(pinned))
 	for _, ts := range pinned {
 		if !snapshot.HasAgentPublicationRevision(current.Binding.ProjectID(), "toolset", ts.ID, ts.RevisionID) {
-			return nil, nil, nil, errToolsetNotFound
+			return nil, errToolsetNotFound
 		}
 		resolution, ok := snapshot.MCPToolset(ts.RevisionID)
 		if !ok {
-			return nil, nil, nil, errToolsetNotFound
+			return nil, errToolsetNotFound
 		}
 		toolsets = append(toolsets, toolsetFromResolution(ts.ID, ts.RevisionID, resolution))
 	}
-	return toolsets, rel, snapshot, nil
+	return toolsets, nil
 }

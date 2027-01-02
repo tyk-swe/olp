@@ -42,7 +42,7 @@ func validCodexAuth(credentialID string, generation int64, principal string) cod
 	}
 }
 
-func refreshTestAttempt(t testing.TB, forwarder *Forwarder, credentialID string, generation int64, principal string) (*codeAttempt, adapter.Vendor) {
+func refreshTestAttempt(t testing.TB, forwarder *Forwarder, credentialID, principal string) (*codeAttempt, adapter.Vendor) {
 	t.Helper()
 	vendor, ok := adapter.Lookup(code.AdapterCodex)
 	if !ok {
@@ -62,7 +62,7 @@ func refreshTestAttempt(t testing.TB, forwarder *Forwarder, credentialID string,
 				Pin:             code.Pin{Principal: principal},
 			},
 			config:      routing.Configuration{Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codex.ProfileID}},
-			auth:        validCodexAuth(credentialID, generation, principal),
+			auth:        validCodexAuth(credentialID, 1, principal),
 			endpoint:    endpoint,
 			model:       "gpt-model",
 			publicModel: "public-model",
@@ -123,7 +123,7 @@ func TestCredentialRefreshCoalescesConcurrentWaiters(t *testing.T) {
 		results := make([]bool, waiters)
 		var wg sync.WaitGroup
 		for i := range waiters {
-			attempt, vendor := refreshTestAttempt(t, forwarder, credID, 1, principal)
+			attempt, vendor := refreshTestAttempt(t, forwarder, credID, principal)
 			wg.Go(func() {
 				results[i] = attempt.refreshed(t.Context(), vendor)
 			})
@@ -181,8 +181,8 @@ func TestCredentialRefreshValidatesPerWaiterPrincipal(t *testing.T) {
 		}
 
 		forwarder := &Forwarder{authorizer: auth}
-		validAttempt, vendor := refreshTestAttempt(t, forwarder, credID, 1, "principal-a")
-		mismatchAttempt, _ := refreshTestAttempt(t, forwarder, credID, 1, "principal-b")
+		validAttempt, vendor := refreshTestAttempt(t, forwarder, credID, "principal-a")
+		mismatchAttempt, _ := refreshTestAttempt(t, forwarder, credID, "principal-b")
 
 		var validOK, mismatchOK bool
 		var wg sync.WaitGroup
@@ -226,7 +226,7 @@ func TestCredentialRefreshBackoffCapsQueriesOverTimeout(t *testing.T) {
 				results := make([]bool, waiters)
 				var wg sync.WaitGroup
 				for i := range waiters {
-					attempt, vendor := refreshTestAttempt(t, forwarder, credID, 1, principal)
+					attempt, vendor := refreshTestAttempt(t, forwarder, credID, principal)
 					wg.Go(func() {
 						results[i] = attempt.refreshed(t.Context(), vendor)
 					})
@@ -280,8 +280,8 @@ func TestCredentialRefreshCancellationIsolationAndCleanup(t *testing.T) {
 			ctx1, cancel1 := context.WithCancel(t.Context())
 			defer cancel1()
 
-			attempt1, vendor := refreshTestAttempt(t, forwarder, credID, 1, principal)
-			attempt2, _ := refreshTestAttempt(t, forwarder, credID, 1, principal)
+			attempt1, vendor := refreshTestAttempt(t, forwarder, credID, principal)
+			attempt2, _ := refreshTestAttempt(t, forwarder, credID, principal)
 
 			done1 := make(chan bool, 1)
 			done2 := make(chan bool, 1)
@@ -332,8 +332,8 @@ func TestCredentialRefreshCancellationIsolationAndCleanup(t *testing.T) {
 			ctx1, cancel1 := context.WithCancel(t.Context())
 			ctx2, cancel2 := context.WithCancel(t.Context())
 
-			attempt1, vendor := refreshTestAttempt(t, forwarder, credID, 1, principal)
-			attempt2, _ := refreshTestAttempt(t, forwarder, credID, 1, principal)
+			attempt1, vendor := refreshTestAttempt(t, forwarder, credID, principal)
+			attempt2, _ := refreshTestAttempt(t, forwarder, credID, principal)
 
 			var wg sync.WaitGroup
 			wg.Go(func() {
@@ -363,7 +363,7 @@ func TestCredentialRefreshCancellationIsolationAndCleanup(t *testing.T) {
 			wg.Wait()
 
 			// Subsequent waiter on the same key starts a fresh poller and succeeds.
-			attempt3, _ := refreshTestAttempt(t, forwarder, credID, 1, principal)
+			attempt3, _ := refreshTestAttempt(t, forwarder, credID, principal)
 			if !attempt3.refreshed(t.Context(), vendor) {
 				t.Fatal("fresh waiter after previous cancellation returned false, want true")
 			}
@@ -395,8 +395,8 @@ func TestCredentialRefreshDifferentKeysIndependent(t *testing.T) {
 		}
 
 		forwarder := &Forwarder{authorizer: auth}
-		attemptA, vendor := refreshTestAttempt(t, forwarder, "cred-a", 1, "principal-a")
-		attemptB, _ := refreshTestAttempt(t, forwarder, "cred-b", 1, "principal-b")
+		attemptA, vendor := refreshTestAttempt(t, forwarder, "cred-a", "principal-a")
+		attemptB, _ := refreshTestAttempt(t, forwarder, "cred-b", "principal-b")
 
 		doneA := make(chan bool, 1)
 		go func() { doneA <- attemptA.refreshed(t.Context(), vendor) }()
@@ -440,7 +440,7 @@ func TestCredentialRefreshAuthorizesEachEndpoint(t *testing.T) {
 
 		var wg sync.WaitGroup
 		for _, path := range []string{"v1/messages", "v1/chat/completions"} {
-			attempt, _ := refreshTestAttempt(t, forwarder, credID, 1, principal)
+			attempt, _ := refreshTestAttempt(t, forwarder, credID, principal)
 			if attempt.endpoint, ok = vendor.Endpoint(path); !ok {
 				t.Fatalf("kimi %s endpoint missing", path)
 			}
@@ -473,8 +473,8 @@ func TestCredentialRefreshAbandonsStalledProbe(t *testing.T) {
 				return validCodexAuth(credID, 2, principal), nil
 			},
 		}}
-		first, vendor := refreshTestAttempt(t, forwarder, credID, 1, principal)
-		second, _ := refreshTestAttempt(t, forwarder, credID, 1, principal)
+		first, vendor := refreshTestAttempt(t, forwarder, credID, principal)
+		second, _ := refreshTestAttempt(t, forwarder, credID, principal)
 
 		var wg sync.WaitGroup
 		wg.Go(func() { first.refreshed(t.Context(), vendor) })
@@ -507,7 +507,7 @@ func TestRecoverCredentialRefreshAndFallback(t *testing.T) {
 					},
 				},
 			}
-			attempt, _ := refreshTestAttempt(t, forwarder, "cred-1", 1, "principal-1")
+			attempt, _ := refreshTestAttempt(t, forwarder, "cred-1", "principal-1")
 			attempt.end.dispatched = true
 			resp := &http.Response{
 				StatusCode: http.StatusUnauthorized,
@@ -543,7 +543,7 @@ func TestRecoverCredentialRefreshAndFallback(t *testing.T) {
 					},
 				},
 			}
-			attempt, _ := refreshTestAttempt(t, forwarder, "cred-1", 1, "principal-1")
+			attempt, _ := refreshTestAttempt(t, forwarder, "cred-1", "principal-1")
 			attempt.end.dispatched = true
 			resp := &http.Response{
 				StatusCode: http.StatusUnauthorized,
@@ -577,7 +577,7 @@ func TestRecoverCredentialRefreshAndFallback(t *testing.T) {
 				},
 			},
 		}
-		attempt, _ := refreshTestAttempt(t, forwarder, "cred-1", 1, "principal-1")
+		attempt, _ := refreshTestAttempt(t, forwarder, "cred-1", "principal-1")
 		attempt.permit.InitialRecovery = false
 		attempt.end.dispatched = true
 		resp := &http.Response{
@@ -651,7 +651,7 @@ func BenchmarkCredentialRefreshWaiters(b *testing.B) {
 				generation.Store(2)
 			})
 			for i := range waiters {
-				attempt, vendor := refreshTestAttempt(b, forwarder, credID, 1, principal)
+				attempt, vendor := refreshTestAttempt(b, forwarder, credID, principal)
 				wg.Go(func() {
 					ok := waitFn(b.Context(), attempt, vendor)
 					if !ok {

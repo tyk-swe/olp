@@ -33,9 +33,9 @@ func costPrice() *rates.RoutingPrice {
 	}})
 }
 
-func costExecution(t *testing.T, body string, family wire.Format, budget int, attempts ...routing.Attempt) *Run {
+func costExecution(t *testing.T, body string, budget int, attempts ...routing.Attempt) *Run {
 	t.Helper()
-	parsed, err := protocols.Parse(family, []byte(body), "team-chat")
+	parsed, err := protocols.Parse(wire.Chat, []byte(body), "team-chat")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func costExecution(t *testing.T, body string, family wire.Format, budget int, at
 		}
 	}
 	return &Run{
-		Identity: Identity{}.identify(family, "", "", ""),
+		Identity: Identity{}.identify(wire.Chat, "", "", ""),
 		Plan: RoutePlan{historicalSnapshot: snapshot.ReadOnly(), Leg: RouteLeg{Route: &routing.Route{Slug: "team-chat", Fidelity: routing.RouteFidelity{Mode: routing.FidelityTransformed}},
 			attempts: attempts, budget: budget}}, model: modelInput{generation: generationCall{parsed: parsed}},
 	}
@@ -70,7 +70,7 @@ func TestPreparationFollowsSourceChanges(t *testing.T) {
 			name = "transformed"
 		}
 		t.Run(name, func(t *testing.T) {
-			x := costExecution(t, `{"model":"team-chat","messages":[{"role":"user","content":"first"}],"max_tokens":8}`, wire.Chat, 1, routing.Attempt{})
+			x := costExecution(t, `{"model":"team-chat","messages":[{"role":"user","content":"first"}],"max_tokens":8}`, 1, routing.Attempt{})
 			attempt := x.Plan.Leg.attempts[0]
 			provider := x.Snapshot().Provider(attempt.ProviderID)
 			provider.Kind, provider.ProfileID = "openai_compatible", "compatible-chat"
@@ -122,7 +122,7 @@ func TestCommittedRespectsRequestStartTime(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := start.Add(24 * time.Hour)
-	x := costExecution(t, `{"model":"team-chat","messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 1, routing.Attempt{Price: costPrice()})
+	x := costExecution(t, `{"model":"team-chat","messages":[{"role":"user","content":"hello"}]}`, 1, routing.Attempt{Price: costPrice()})
 	attempt := x.Plan.Leg.attempts[0]
 	snapshot := x.Snapshot().Clone()
 	provider := snapshot.Providers[attempt.ProviderID]
@@ -221,7 +221,7 @@ func TestReserveRetainedCostForEntryReleasesRunMutex(t *testing.T) {
 		t.Fatalf("ReserveKey failed: lease=%v err=%v", lease, reserveErr)
 	}
 
-	x := costExecution(t, `{"model":"team-chat","messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 1, routing.Attempt{Price: costPrice()})
+	x := costExecution(t, `{"model":"team-chat","messages":[{"role":"user","content":"hello"}]}`, 1, routing.Attempt{Price: costPrice()})
 	x.Identity.id = uuid.NewString()
 	x.Caller.authority = auth
 	x.Accounting.lease = lease
@@ -284,7 +284,7 @@ func TestDeferredAccountingKeepsDelegatedAgentSpend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x := costExecution(t, `{"model":"team-chat","messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 1, routing.Attempt{ProviderRevisionID: uuid.NewString()})
+	x := costExecution(t, `{"model":"team-chat","messages":[{"role":"user","content":"hello"}]}`, 1, routing.Attempt{ProviderRevisionID: uuid.NewString()})
 	x.Plan.Leg.Route.RevisionID = uuid.NewString()
 	x.Identity.id, x.Identity.release, x.Identity.startedAt = uuid.NewString(), installed, time.Now()
 	x.Caller.keyID = uuid.NewString()

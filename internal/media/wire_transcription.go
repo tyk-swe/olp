@@ -131,7 +131,7 @@ func decodeTranscriptionSegment(raw []byte) (TranscriptionSegment, *Error) {
 }
 
 func validateSegmentID(id json.RawMessage) *Error {
-	if len(id) == 0 || isJSON(id, "null") {
+	if len(id) == 0 || isJSONNull(id) {
 		return nil
 	}
 	var text string
@@ -186,7 +186,7 @@ func EncodeTranscriptionJSON(result *TranscriptionResult) ([]byte, *Error) {
 				Text:    segment.Text,
 				Speaker: segment.Speaker,
 			}
-			if len(segment.ID) > 0 && !isJSON(segment.ID, "null") {
+			if len(segment.ID) > 0 && !isJSONNull(segment.ID) {
 				wireSeg.ID = segment.ID
 			}
 			rawSeg, err := marshalWithExtra(wireSeg, segment.Extra)

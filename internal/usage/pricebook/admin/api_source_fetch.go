@@ -34,14 +34,6 @@ func (s *API) fetcher() sourceFetcher {
 	}
 }
 
-func (s *API) fetchSource(ctx context.Context, source Source) (fetchedSource, error) {
-	return s.fetcher().fetchSource(ctx, source)
-}
-
-func (s *API) fetchPriceDocument(ctx context.Context, rawURL string) (fetchedSource, error) {
-	return s.fetcher().fetchPriceDocument(ctx, rawURL)
-}
-
 func (f sourceFetcher) fetchSource(ctx context.Context, source Source) (fetchedSource, error) {
 	if source.Format == FormatCatalog {
 		return f.fetchCatalog(ctx, source.URL)

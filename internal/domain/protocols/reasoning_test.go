@@ -81,17 +81,17 @@ func reasoningControlMatrix() []reasoningMatrixRow {
 		reasoningMatrixRow{"anthropic disabled", wire.Anthropic, `"thinking":{"type":"disabled"}`, levelCells(wire.Anthropic, "none", false)},
 		reasoningMatrixRow{"anthropic display alone", wire.Anthropic, `"thinking":{"type":"adaptive","display":"summarized"}`, [5]string{"-", `{"reasoning":{"summary":"auto"}}`, "native", `{"thinkingConfig":{"includeThoughts":true}}`, "!reasoning"}},
 		reasoningMatrixRow{"anthropic displayed effort", wire.Anthropic, `"output_config":{"effort":"high"},"thinking":{"type":"adaptive","display":"summarized"}`, levelCells(wire.Anthropic, "high", true)},
-		reasoningMatrixRow{"anthropic budget", wire.Anthropic, `"thinking":{"type":"enabled","budget_tokens":2048}`, nativeBudgetCells(wire.Anthropic, 2048, true)},
-		reasoningMatrixRow{"anthropic displayed budget", wire.Anthropic, `"thinking":{"type":"enabled","budget_tokens":2048,"display":"summarized"}`, nativeBudgetCells(wire.Anthropic, 2048, true)},
+		reasoningMatrixRow{"anthropic budget", wire.Anthropic, `"thinking":{"type":"enabled","budget_tokens":2048}`, nativeBudgetCells(wire.Anthropic)},
+		reasoningMatrixRow{"anthropic displayed budget", wire.Anthropic, `"thinking":{"type":"enabled","budget_tokens":2048,"display":"summarized"}`, nativeBudgetCells(wire.Anthropic)},
 		reasoningMatrixRow{"anthropic level and budget", wire.Anthropic, `"output_config":{"effort":"high"},"thinking":{"type":"enabled","budget_tokens":2048}`, levelCells(wire.Anthropic, "high", true)},
 		reasoningMatrixRow{"gemini dynamic budget", wire.Gemini, `"thinkingConfig":{"thinkingBudget":-1}`, noControlCells(wire.Gemini)},
 		reasoningMatrixRow{"gemini hidden", wire.Gemini, `"thinkingConfig":{"includeThoughts":false}`, noControlCells(wire.Gemini)},
 		reasoningMatrixRow{"gemini visible", wire.Gemini, `"thinkingConfig":{"includeThoughts":true}`, visibleCells(true)},
 		reasoningMatrixRow{"gemini hidden effort", wire.Gemini, `"thinkingConfig":{"thinkingLevel":"high","includeThoughts":false}`, levelCells(wire.Gemini, "high", false)},
 		reasoningMatrixRow{"gemini visible effort", wire.Gemini, `"thinkingConfig":{"thinkingLevel":"high","includeThoughts":true}`, levelCells(wire.Gemini, "high", true)},
-		reasoningMatrixRow{"gemini budget", wire.Gemini, `"thinkingConfig":{"thinkingBudget":2048}`, nativeBudgetCells(wire.Gemini, 2048, true)},
+		reasoningMatrixRow{"gemini budget", wire.Gemini, `"thinkingConfig":{"thinkingBudget":2048}`, nativeBudgetCells(wire.Gemini)},
 		reasoningMatrixRow{"gemini small exact budget", wire.Gemini, `"thinkingConfig":{"thinkingBudget":128}`, [5]string{"-", `{"reasoning":{"summary":"auto"}}`, `!1024`, "native", "!reasoning"}},
-		reasoningMatrixRow{"gemini visible budget", wire.Gemini, `"thinkingConfig":{"thinkingBudget":2048,"includeThoughts":true}`, nativeBudgetCells(wire.Gemini, 2048, true)},
+		reasoningMatrixRow{"gemini visible budget", wire.Gemini, `"thinkingConfig":{"thinkingBudget":2048,"includeThoughts":true}`, nativeBudgetCells(wire.Gemini)},
 		reasoningMatrixRow{"gemini dynamic visible", wire.Gemini, `"thinkingConfig":{"thinkingBudget":-1,"includeThoughts":true}`, visibleCells(true)},
 		reasoningMatrixRow{"gemini off suppresses visible", wire.Gemini, `"thinkingConfig":{"thinkingBudget":0,"includeThoughts":true}`, levelCells(wire.Gemini, "none", false)},
 	)
@@ -189,8 +189,8 @@ func noControlCells(source wire.Format) [5]string {
 	return cells
 }
 
-func nativeBudgetCells(source wire.Format, budget int64, visible bool) [5]string {
-	cells := budgetCells(budget, visible)
+func nativeBudgetCells(source wire.Format) [5]string {
+	cells := budgetCells(2048, true)
 	for i, target := range reasoningMatrixTargets {
 		if target.family == source {
 			cells[i] = "native"
@@ -230,7 +230,7 @@ func matrixSupportsLevel(target wire.Format, level string) bool {
 	}
 }
 
-func nativeProjection(source wire.Format, controls string) string {
+func nativeProjection(controls string) string {
 	if controls == "" {
 		return `{}`
 	}
@@ -324,7 +324,7 @@ func TestReasoningControlMatrix(t *testing.T) {
 					if want == "-" {
 						want = `{}`
 					} else if want == "native" {
-						want = nativeProjection(row.source, row.controls)
+						want = nativeProjection(row.controls)
 					}
 					requireSemanticJSON(t, projectedReasoning(t, encoded, target.family), want)
 				})

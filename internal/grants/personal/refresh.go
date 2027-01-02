@@ -169,8 +169,7 @@ func refreshBinding(ctx context.Context, q database.Queryer, bound Binding, revi
 		_, err := revisionAgentBinding(ctx, q, bound, revisionID)
 		return err
 	}
-	_, err := liveBinding(ctx, q, bound)
-	return err
+	return liveBinding(ctx, q, bound)
 }
 
 func replacedSecretIDs(current storedGrant) []string {

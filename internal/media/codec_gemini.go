@@ -96,7 +96,7 @@ func encodeGeminiImage(r *Request, p ImageGeneration, _ connectors.Config, model
 	if strings.HasPrefix(model, "imagen-") {
 		return encodeVertexImage(r, p, model)
 	}
-	if failure := generationView(r, p).refuse("Gemini", "b64_json"); failure != nil {
+	if failure := generationView(p).refuse("Gemini", "b64_json"); failure != nil {
 		return nil, failure
 	}
 	if imageCount(p.Count) != 1 {
@@ -179,7 +179,7 @@ func decodeGeminiImage(body []byte, stage StageImage) (*ImageResult, *Error) {
 }
 
 func encodeGeminiSpeech(r *Request, p Speech, _ connectors.Config, model string) (*UpstreamCall, *Error) {
-	if failure := refuseSpeechControls(r, p, "Gemini"); failure != nil {
+	if failure := refuseSpeechControls(p, "Gemini"); failure != nil {
 		return nil, failure
 	}
 	format := ptr.Or(p.Format, "wav")

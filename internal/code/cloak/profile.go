@@ -39,7 +39,6 @@ type RequestInput struct {
 	ConversationID   string
 	UpstreamKey      string
 	Model            string
-	ServiceTier      string
 	ProjectID        string
 	WorkingDir       string
 	PrevRequestID    string

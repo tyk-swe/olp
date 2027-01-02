@@ -194,7 +194,7 @@ func TestModelGuardrailRoutingAndAccounting(t *testing.T) {
 			installModelGuardrailScenario(t, h, tc.kind, tc.config, tc.configureEval)
 
 			h.mock.set("b", tc.blockReply)
-			resp, _ := h.chat(fullKey, nil, `,"messages":[{"role":"user","content":"block me"}]`)
+			resp, _ := h.chat(`,"messages":[{"role":"user","content":"block me"}]`)
 			if resp.StatusCode != http.StatusBadRequest || h.mock.count("a") != 0 || h.mock.count("b") != 1 {
 				t.Fatalf("blocked call: status=%d main_calls=%d eval_calls=%d", resp.StatusCode, h.mock.count("a"), h.mock.count("b"))
 			}
@@ -212,7 +212,7 @@ func TestModelGuardrailRoutingAndAccounting(t *testing.T) {
 			}
 
 			h.mock.set("b", tc.passReply)
-			resp, _ = h.chat(fullKey, nil, `,"messages":[{"role":"user","content":"allow me"}]`)
+			resp, _ = h.chat(`,"messages":[{"role":"user","content":"allow me"}]`)
 			if resp.StatusCode != http.StatusOK || h.mock.count("a") != 1 || h.mock.count("b") != 2 {
 				t.Fatalf("passing call: status=%d main_calls=%d eval_calls=%d", resp.StatusCode, h.mock.count("a"), h.mock.count("b"))
 			}
@@ -261,7 +261,7 @@ func configureGuardedFallbackRoutes(
 	primaryFallbacks []routing.Fallback,
 	fallbackGuardrail *guardrails.Entry,
 	edit ...func(*routing.Snapshot),
-) (primaryRev, fallbackRev, providerAID string) {
+) (fallbackRev, providerAID string) {
 	t.Helper()
 	h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
 		a.VendorID = "openai"
@@ -330,9 +330,9 @@ func configureGuardedFallbackRoutes(
 		for _, change := range edit {
 			change(snapshot)
 		}
-		primaryRev, fallbackRev, providerAID = primary.RevisionID, fallback.RevisionID, a.ID
+		fallbackRev, providerAID = fallback.RevisionID, a.ID
 	})
-	return primaryRev, fallbackRev, providerAID
+	return fallbackRev, providerAID
 }
 
 func TestGuardrailBlockedRetryAndFallback(t *testing.T) {
@@ -395,13 +395,13 @@ func TestGuardrailBlockedRetryAndFallback(t *testing.T) {
 	t.Run("non-streaming exhausts retries and falls back under the same policy", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t, Config{})
-		_, fallbackRev, _ := configureGuardedFallbackRoutes(
+		fallbackRev, _ := configureGuardedFallbackRoutes(
 			t, h, guardrail.Output,
 			routing.Retry{routing.FallbackGuardrailBlocked: {MaxRetries: 1, BaseBackoffMS: 1, MaxBackoffMS: 1}},
 			[]routing.Fallback{{Route: "safe-backup", On: []string{routing.FallbackGuardrailBlocked}}},
 			nil,
 		)
-		setResponseMetadata(h, fullKey, true)
+		setResponseMetadata(h, true)
 		h.mock.set("a", completion(modelA, "FORBIDDEN content"))
 		h.mock.set("b", completion(modelB, "safe fallback answer"))
 
@@ -637,7 +637,7 @@ func TestGuardrailBlockedRetryAndFallback(t *testing.T) {
 	t.Run("repeated guardrail blocks never open provider circuit or cool down slot", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t, Config{})
-		_, _, providerAID := configureGuardedFallbackRoutes(
+		_, providerAID := configureGuardedFallbackRoutes(
 			t, h, guardrail.Output,
 			routing.Retry{routing.FallbackGuardrailBlocked: {MaxRetries: 5, BaseBackoffMS: 1, MaxBackoffMS: 1}},
 			nil, nil,

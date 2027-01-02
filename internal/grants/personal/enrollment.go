@@ -46,24 +46,24 @@ type Handoff struct {
 	ExpiresAt     time.Time `json:"expires_at"`
 }
 
-func liveBinding(ctx context.Context, q database.Queryer, expected Binding) (Binding, error) {
+func liveBinding(ctx context.Context, q database.Queryer, expected Binding) error {
 	if expected.AgentID != "" {
-		return liveAgentBinding(ctx, q, expected)
+		_, err := liveAgentBinding(ctx, q, expected)
+		return err
 	}
 	var project, endpoint string
 	var config *routing.MCPOAuth
 	err := q.QueryRow(ctx, `SELECT s.project_id::text,v.endpoint,v.oauth FROM olp.mcp_servers s JOIN olp.mcp_server_revisions v ON v.id=s.latest_revision_id WHERE s.id=$1 AND s.enabled AND s.retired_at IS NULL`, expected.ServerID).Scan(&project, &endpoint, &config)
 	if err != nil || config == nil || !config.Valid() {
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return Binding{}, err
+			return err
 		}
-		return Binding{}, ErrRequired
+		return ErrRequired
 	}
-	current := binding(expected.ServerID, project, endpoint, *config, expected.Identity)
-	if current.Digest() != expected.Digest() {
-		return Binding{}, ErrRequired
+	if binding(expected.ServerID, project, endpoint, *config, expected.Identity).Digest() != expected.Digest() {
+		return ErrRequired
 	}
-	return current, nil
+	return nil
 }
 
 func liveAgentBinding(ctx context.Context, q database.Queryer, expected Binding) (Binding, error) {
@@ -100,7 +100,7 @@ func (s *Store) Resolve(ctx context.Context, authority keyauthority.Authority, t
 	if bindErr != nil {
 		return nil, bindErr
 	}
-	if _, err := liveBinding(ctx, s.pool, expected); err != nil {
+	if err := liveBinding(ctx, s.pool, expected); err != nil {
 		return nil, err
 	}
 	return s.resolveGrant(ctx, expected, "")
@@ -128,7 +128,7 @@ func (s *Store) ResolveAgent(ctx context.Context, authority keyauthority.Authori
 	if err != nil {
 		return nil, "", err
 	}
-	if _, err := liveBinding(ctx, s.pool, expected); err != nil {
+	if err := liveBinding(ctx, s.pool, expected); err != nil {
 		return nil, "", err
 	}
 	token, err := s.resolveGrant(ctx, expected, "")
@@ -167,7 +167,7 @@ func (s *Store) StartTx(ctx context.Context, tx pgx.Tx, expected Binding, starte
 	if expected.OAuth.EntraOBO != nil {
 		return Handoff{}, problem.Invalid("oauth", "Entra on-behalf-of grants require a verified user request, not browser enrollment.")
 	}
-	if _, err := liveBinding(ctx, tx, expected); err != nil {
+	if err := liveBinding(ctx, tx, expected); err != nil {
 		return Handoff{}, err
 	}
 	id, token := ids.New(), rand.Text()
@@ -205,7 +205,7 @@ func (s *Store) ClaimTx(ctx context.Context, tx pgx.Tx, id, token, memberID stri
 	if !time.Now().Before(e.ExpiresAt) {
 		return Enrollment{}, problem.Fail(410, "enrollment_expired", "Start a new enrollment. This link has expired.")
 	}
-	if _, err := liveBinding(ctx, tx, e.Binding); err != nil {
+	if err := liveBinding(ctx, tx, e.Binding); err != nil {
 		return Enrollment{}, err
 	}
 	claimed := time.Now().UTC()

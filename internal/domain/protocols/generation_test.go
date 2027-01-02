@@ -2313,7 +2313,7 @@ func TestAnthropicMessageNormalization(t *testing.T) {
 					assertUnsupportedParam(t, err, tc.wantParam)
 				}
 				for _, op := range []string{"generation", "token_count"} {
-					_, err := encodeBedrock(&Generation{Messages: tc.messages}, "served", op)
+					_, err := encodeBedrock(&Generation{Messages: tc.messages}, op)
 					assertUnsupportedParam(t, err, tc.wantParam)
 				}
 			})

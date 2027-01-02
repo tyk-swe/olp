@@ -7,7 +7,7 @@ import { nativeObject } from '#lib/nativeJson.js';
 type Schemas = components['schemas'];
 /** The installed provider plugin that supplies a plugin profile. */
 export type ProviderProfilePlugin = Schemas['ProviderProfilePlugin'];
-export type NetworkCredential = Schemas['NetworkCredentialResponse'];
+type NetworkCredential = Schemas['NetworkCredentialResponse'];
 export type FieldSchema = {
   type?: string | string[];
   title?: string;
@@ -18,7 +18,7 @@ export type FieldSchema = {
   enum?: unknown[];
   properties?: Record<string, FieldSchema>;
 };
-export type ConfigurationSchemas = Record<string, FieldSchema>;
+type ConfigurationSchemas = Record<string, FieldSchema>;
 
 export async function getConfigurationSchemas(signal?: AbortSignal): Promise<ConfigurationSchemas> {
   const document = unwrap(await apiClient.GET('/api/v1/openapi.json', { signal, cache: 'no-cache' }));

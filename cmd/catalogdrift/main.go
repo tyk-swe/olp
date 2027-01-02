@@ -93,16 +93,6 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	)
 }
 
-func runWithFetcher(
-	ctx context.Context,
-	args []string,
-	getenv func(string) string,
-	fetch func(context.Context, listing, string) ([]string, error),
-	stdout, stderr io.Writer,
-) error {
-	return runWithProbes(ctx, args, getenv, fetch, nil, stdout, stderr)
-}
-
 func runWithProbes(
 	ctx context.Context,
 	args []string,

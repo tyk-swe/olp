@@ -13,9 +13,7 @@
     truncate = false,
     copy = false,
     copyValue,
-    copyLabel = 'Copy ID',
     copyAriaLabel,
-    iconOnlyCopy = true,
     class: className
   }: {
     kind: EntityKind | string | null | undefined;
@@ -26,9 +24,7 @@
     truncate?: boolean;
     copy?: boolean;
     copyValue?: string | null;
-    copyLabel?: string;
     copyAriaLabel?: string;
-    iconOnlyCopy?: boolean;
     class?: ClassValue;
   } = $props();
 
@@ -53,22 +49,13 @@
     <span class={['entity-label', mono && 'mono']} title={truncate ? text : undefined}>{text}</span>
   {/if}
   {#if copy && valueToCopy}
-    {#if iconOnlyCopy}
-      <CopyButton
-        value={valueToCopy}
-        label={copyLabel}
-        ariaLabel={copyAriaLabel ?? `Copy ${valueToCopy}`}
-        iconOnly
-        class="entity-copy-btn"
-      />
-    {:else}
-      <CopyButton
-        value={valueToCopy}
-        label={copyLabel}
-        context={valueToCopy}
-        class="button button-secondary button-sm"
-      />
-    {/if}
+    <CopyButton
+      value={valueToCopy}
+      label="Copy ID"
+      ariaLabel={copyAriaLabel ?? `Copy ${valueToCopy}`}
+      iconOnly
+      class="entity-copy-btn"
+    />
   {/if}
 </span>
 

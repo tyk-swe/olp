@@ -3,10 +3,10 @@ import { formatDate } from '#lib/format.js';
 
 type Schemas = components['schemas'];
 
-export type ModelMetadata = Schemas['ModelMetadata'];
+type ModelMetadata = Schemas['ModelMetadata'];
 
 /** One secondary upstream fact, ready to render in a per-model disclosure. */
-export type MetadataFact = { label: string; value: string };
+type MetadataFact = { label: string; value: string };
 
 function names(values: string[]): string | null {
   return values.length ? values.join(', ') : null;

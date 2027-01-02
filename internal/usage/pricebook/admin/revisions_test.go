@@ -35,19 +35,19 @@ func TestParseIncludePrices(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/pricing/revisions"+tc.query, nil)
-			got, err := parseIncludePrices(req)
+			got, err := parseBoolQuery(req, "include_prices")
 			if tc.wantErr {
 				p, ok := errors.AsType[*problem.Problem](err)
 				if !ok || p.Status != http.StatusBadRequest || p.Code != "invalid_query" {
-					t.Fatalf("parseIncludePrices(%q) error = %v, want 400 invalid_query", tc.query, err)
+					t.Fatalf("parseBoolQuery(%q) error = %v, want 400 invalid_query", tc.query, err)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("parseIncludePrices(%q) unexpected error: %v", tc.query, err)
+				t.Fatalf("parseBoolQuery(%q) unexpected error: %v", tc.query, err)
 			}
 			if got != tc.want {
-				t.Fatalf("parseIncludePrices(%q) = %v, want %v", tc.query, got, tc.want)
+				t.Fatalf("parseBoolQuery(%q) = %v, want %v", tc.query, got, tc.want)
 			}
 		})
 	}

@@ -35,10 +35,7 @@ func TestHealthPolicyPrepareAndNormalization(t *testing.T) {
 	if err != nil {
 		t.Fatalf("valid health_policy rejected: %v", err)
 	}
-	served, err := prepared.Document().Serving()
-	if err != nil {
-		t.Fatalf("serving: %v", err)
-	}
+	served := prepared.Document().Serving()
 	if served.Options.HealthPolicy == nil || *served.Options.HealthPolicy.FailureThreshold != 2 || *served.Options.HealthPolicy.CircuitOpenSeconds != 120 {
 		t.Fatalf("unexpected served health_policy: %+v", served.Options.HealthPolicy)
 	}

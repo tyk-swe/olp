@@ -1,7 +1,7 @@
 import type { RequestPayload } from '#lib/features/usage/history/api.js';
 import type { PlaygroundMessage } from './api';
 
-export type ReplayHydrationFields = {
+type ReplayHydrationFields = {
   systemPrompt: string;
   messages: PlaygroundMessage[];
   input: string;

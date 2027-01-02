@@ -236,6 +236,14 @@ type resolvedToolsetSummary struct {
 	summary    routing.MCPToolsetSummary
 }
 
+func toolsetSummaries(toolsets []resolvedToolset) []resolvedToolsetSummary {
+	summaries := make([]resolvedToolsetSummary, 0, len(toolsets))
+	for _, ts := range toolsets {
+		summaries = append(summaries, ts.summary())
+	}
+	return summaries
+}
+
 func (r resolvedToolset) summary() resolvedToolsetSummary {
 	return resolvedToolsetSummary{
 		id:         r.id,

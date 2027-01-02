@@ -11,10 +11,10 @@ export type ProviderAuthMode = Schemas['ProviderAuthMode'];
 export type CreateProviderInput = Schemas['CreateProviderRequest'];
 export type UpdateProviderInput = Schemas['UpdateProviderRequest'];
 export type ProviderProbe = Schemas['ProbeResponse'];
-export type ProbeProviderDraftInput = Schemas['ProbeProviderDraftRequest'];
-export type DraftProviderProbe = Schemas['DraftProbeResponse'];
+type ProbeProviderDraftInput = Schemas['ProbeProviderDraftRequest'];
+type DraftProviderProbe = Schemas['DraftProbeResponse'];
 
-export type ProviderProbeReceipt = { result: ProviderProbe; etag: string };
+type ProviderProbeReceipt = { result: ProviderProbe; etag: string };
 
 export async function testProviderConnection(input: ProbeProviderDraftInput): Promise<DraftProviderProbe> {
   const response = await apiClient.POST('/api/v1/providers/probe', { body: input });

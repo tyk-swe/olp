@@ -1,6 +1,6 @@
 import { getContext, setContext } from 'svelte';
 
-export type CodeModeContext = {
+type CodeModeContext = {
   readonly projectId: string;
   readonly projectName: string;
   readonly allowed: boolean;

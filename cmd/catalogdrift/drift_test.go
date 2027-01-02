@@ -60,7 +60,7 @@ func TestRunNoKeysFailsFast(t *testing.T) {
 	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	fetchCalled := false
-	err := runWithFetcher(
+	err := runWithProbes(
 		context.Background(),
 		nil,
 		func(string) string { return "   " },
@@ -68,6 +68,7 @@ func TestRunNoKeysFailsFast(t *testing.T) {
 			fetchCalled = true
 			return nil, nil
 		},
+		nil,
 		&stdout,
 		&stderr,
 	)
@@ -92,7 +93,7 @@ func TestRunAllowNoKeysPrintsOfflineReport(t *testing.T) {
 	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	fetchCalled := false
-	err := runWithFetcher(
+	err := runWithProbes(
 		context.Background(),
 		[]string{"-allow-no-keys"},
 		func(string) string { return "" },
@@ -100,6 +101,7 @@ func TestRunAllowNoKeysPrintsOfflineReport(t *testing.T) {
 			fetchCalled = true
 			return nil, nil
 		},
+		nil,
 		&stdout,
 		&stderr,
 	)
@@ -119,7 +121,7 @@ func TestRunWithConfiguredKeyComparesVendor(t *testing.T) {
 	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	var fetched []string
-	err := runWithFetcher(
+	err := runWithProbes(
 		context.Background(),
 		nil,
 		func(name string) string {
@@ -135,6 +137,7 @@ func TestRunWithConfiguredKeyComparesVendor(t *testing.T) {
 			fetched = append(fetched, l.vendor)
 			return []string{"gpt-4o"}, nil
 		},
+		nil,
 		&stdout,
 		&stderr,
 	)
@@ -153,11 +156,12 @@ func TestRunWithConfiguredKeyComparesVendor(t *testing.T) {
 func TestRunRejectsUnexpectedArguments(t *testing.T) {
 	t.Parallel()
 	var stdout, stderr bytes.Buffer
-	err := runWithFetcher(
+	err := runWithProbes(
 		context.Background(),
 		[]string{"extra"},
 		func(string) string { return "" },
 		func(context.Context, listing, string) ([]string, error) { return nil, nil },
+		nil,
 		&stdout,
 		&stderr,
 	)

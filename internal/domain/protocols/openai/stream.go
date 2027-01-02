@@ -26,7 +26,7 @@ func IsResponseProjectionError(err error) bool {
 // Stream decodes an upstream event stream for the family, validates each event,
 // rewrites model names, and reports the completion summary.
 func Stream(family wire.Format, r io.Reader, maxEventBytes int, route string) (*wire.Completion, error) {
-	return stream(family, family, r, maxEventBytes, route, true, true, func([]byte) error { return nil }, nil, nil, 0)
+	return stream(family, r, maxEventBytes, route, true, true, func([]byte) error { return nil }, nil, nil, 0)
 }
 
 func StreamMetadataEvents(family, target wire.Format, r io.Reader, maxEventBytes int, route string, includeUsage bool, emit wire.Emit, observe func(oif.Event) error, expectedChoices ...int64) (*wire.Completion, error) {
@@ -34,7 +34,7 @@ func StreamMetadataEvents(family, target wire.Format, r io.Reader, maxEventBytes
 	if len(expectedChoices) != 0 {
 		expected = expectedChoices[0]
 	}
-	return stream(family, target, r, maxEventBytes, route, includeUsage, false, emit, nil, observe, expected)
+	return stream(family, r, maxEventBytes, route, includeUsage, false, emit, nil, observe, expected)
 }
 
 // StreamDocuments validates an upstream event stream and invokes emitDoc with
@@ -44,10 +44,10 @@ func StreamDocuments(family, target wire.Format, r io.Reader, maxEventBytes int,
 	if len(expectedChoices) != 0 {
 		expected = expectedChoices[0]
 	}
-	return stream(family, target, r, maxEventBytes, route, includeUsage, false, nil, emitDoc, observe, expected)
+	return stream(family, r, maxEventBytes, route, includeUsage, false, nil, emitDoc, observe, expected)
 }
 
-func stream(family, target wire.Format, r io.Reader, maxEventBytes int, route string, includeUsage, collect bool, emit wire.Emit, emitDoc func(oif.Document, bool) error, observe func(oif.Event) error, expected int64) (*wire.Completion, error) {
+func stream(family wire.Format, r io.Reader, maxEventBytes int, route string, includeUsage, collect bool, emit wire.Emit, emitDoc func(oif.Document, bool) error, observe func(oif.Event) error, expected int64) (*wire.Completion, error) {
 	var s streamer
 	var encoded []byte
 	var emitPendingDoc bool

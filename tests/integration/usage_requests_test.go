@@ -145,9 +145,9 @@ func TestRequestListExportAndDetailProjections(t *testing.T) {
 	if len(exportRows) != 1 || exportRows[0].SessionID == nil || *exportRows[0].SessionID != "sess-alpha" || exportRows[0].ContainerSessions["1g"] != 2 {
 		t.Fatalf("ReadRequestExport = %+v", exportRows)
 	}
-	csvBytes, err := reports.RequestCSV(exportRows)
+	csvBytes, err := reports.RequestCSVWithFields(exportRows, nil)
 	if err != nil {
-		t.Fatalf("RequestCSV: %v", err)
+		t.Fatalf("RequestCSVWithFields: %v", err)
 	}
 	parsed, err := csv.NewReader(strings.NewReader(string(csvBytes))).ReadAll()
 	if err != nil || len(parsed) != 2 {
@@ -300,7 +300,7 @@ func TestSessionTagsAndFeedbackExport(t *testing.T) {
 	}
 
 	filters.FeedbackMin = new(2.0)
-	exported, err := reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord, true)
+	exported, err := reports.ReadRequestJSONLExportWithFields(ctx, pool, filters, reports.JSONLFormatEvalRecord, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +317,7 @@ func TestSessionTagsAndFeedbackExport(t *testing.T) {
 	if err := json.Unmarshal(exported.Data, &row); err != nil || row.RequestID != firstID || row.Output != "redacted refund approved" || len(row.Feedback.Entries) != 1 || row.Feedback.Entries[0].Value != 2.5 {
 		t.Fatalf("filtered export = %q, %v", exported.Data, err)
 	}
-	metaOnly, err := reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord, false)
+	metaOnly, err := reports.ReadRequestJSONLExportWithFields(ctx, pool, filters, reports.JSONLFormatEvalRecord, false, nil)
 	if err != nil || len(metaOnly.PayloadReads) != 0 || !strings.Contains(string(metaOnly.Data), `"payload_available":false`) || strings.Contains(string(metaOnly.Data), "redacted") {
 		t.Fatalf("metadata-only export = (%s, %+v, %v)", metaOnly.Data, metaOnly.PayloadReads, err)
 	}
@@ -336,7 +336,7 @@ func TestSessionTagsAndFeedbackExport(t *testing.T) {
 	if err != nil || len(expiredSearch) != 0 {
 		t.Fatalf("ListRequests search returned expired payload: %+v, %v", expiredSearch, err)
 	}
-	expiredExport, err := reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord, true)
+	expiredExport, err := reports.ReadRequestJSONLExportWithFields(ctx, pool, filters, reports.JSONLFormatEvalRecord, true, nil)
 	if err != nil || len(expiredExport.PayloadReads) != 0 || !strings.Contains(string(expiredExport.Data), `"payload_available":false`) || strings.Contains(string(expiredExport.Data), "redacted") {
 		t.Fatalf("expired capture in export: %s, %+v, %v", expiredExport.Data, expiredExport.PayloadReads, err)
 	}
@@ -351,7 +351,7 @@ func TestSessionTagsAndFeedbackExport(t *testing.T) {
 	if err != nil || len(afterDeleteList) != 0 {
 		t.Fatalf("ListRequests after feedback delete = (%+v, %v), want empty", afterDeleteList, err)
 	}
-	afterDeleteExport, err := reports.ReadRequestJSONLExport(ctx, pool, filters, reports.JSONLFormatEvalRecord, false)
+	afterDeleteExport, err := reports.ReadRequestJSONLExportWithFields(ctx, pool, filters, reports.JSONLFormatEvalRecord, false, nil)
 	if err != nil || len(afterDeleteExport.Data) != 0 {
 		t.Fatalf("JSONL export after feedback delete = (%q, %v), want empty", afterDeleteExport.Data, err)
 	}
@@ -716,9 +716,9 @@ func TestRequestPageCTEsZeroFactsMultiAttemptAndFeedbackFilters(t *testing.T) {
 	}
 
 	// 4. JSONL exports: eval_record and openai_messages pick committed/highest-ordinal upstream_model and respect feedback filters.
-	evalExport, err := reports.ReadRequestJSONLExport(ctx, pool, baseFilters, reports.JSONLFormatEvalRecord, true)
+	evalExport, err := reports.ReadRequestJSONLExportWithFields(ctx, pool, baseFilters, reports.JSONLFormatEvalRecord, true, nil)
 	if err != nil {
-		t.Fatalf("ReadRequestJSONLExport eval_record: %v", err)
+		t.Fatalf("ReadRequestJSONLExportWithFields eval_record: %v", err)
 	}
 	evalLines := strings.Split(strings.TrimSpace(string(evalExport.Data)), "\n")
 	if len(evalLines) != 3 {
@@ -749,9 +749,9 @@ func TestRequestPageCTEsZeroFactsMultiAttemptAndFeedbackFilters(t *testing.T) {
 		t.Fatalf("eval2 = %+v, want nil model/tokens and empty feedback", eval2)
 	}
 
-	msgExport, err := reports.ReadRequestJSONLExport(ctx, pool, rangeFB, reports.JSONLFormatOpenAIMessages, true)
+	msgExport, err := reports.ReadRequestJSONLExportWithFields(ctx, pool, rangeFB, reports.JSONLFormatOpenAIMessages, true, nil)
 	if err != nil {
-		t.Fatalf("ReadRequestJSONLExport openai_messages: %v", err)
+		t.Fatalf("ReadRequestJSONLExportWithFields openai_messages: %v", err)
 	}
 	msgLines := strings.Split(strings.TrimSpace(string(msgExport.Data)), "\n")
 	if len(msgLines) != 1 {

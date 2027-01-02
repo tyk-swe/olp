@@ -75,7 +75,7 @@ export async function declareProviderModels(provider: Provider, modelNames: stri
 
 export type Capability = Schemas['CapabilityInput'];
 
-export async function modelCapabilityOptions(kind: Schemas['ProviderKind'], signal?: AbortSignal) {
+async function modelCapabilityOptions(kind: Schemas['ProviderKind'], signal?: AbortSignal) {
   return unwrap(
     await apiClient.GET('/api/v1/provider-kinds/{provider_kind}/capabilities', {
       params: { path: { provider_kind: kind } },

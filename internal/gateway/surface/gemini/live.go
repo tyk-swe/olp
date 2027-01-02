@@ -75,7 +75,7 @@ func (s liveSurface) live(w http.ResponseWriter, r *http.Request) {
 }
 
 func (t liveTurn) run(ctx context.Context, cancel context.CancelFunc, client *websocket.Conn) {
-	setup, _, limit, route, ce := t.readSetup(ctx, client)
+	setup, limit, route, ce := t.readSetup(ctx, client)
 	if ce != nil {
 		t.recordFailure(duplex.FailClose(client, ce))
 		return
@@ -112,34 +112,34 @@ func (s liveSurface) admitLiveCaller(x *kernel.Run, r *http.Request) (keyauthori
 	return s.kernel.Entry.AuthenticateSession(r, x, token, r.Header.Values(attribution.Header))
 }
 
-func (t liveTurn) readSetup(ctx context.Context, client *websocket.Conn) (gemini.LiveSetup, []byte, int64, *routing.Route, *duplex.CloseError) {
+func (t liveTurn) readSetup(ctx context.Context, client *websocket.Conn) (gemini.LiveSetup, int64, *routing.Route, *duplex.CloseError) {
 	initial, limit, ce := duplex.ReadSetupFrame(ctx, client, t.kernel.Entry.Config.MaxEventBytes, kernel.RequestBodyTimeout, "invalid_live_setup", "Gemini Live requires a setup message first.")
 	if ce != nil {
-		return gemini.LiveSetup{}, nil, limit, nil, ce
+		return gemini.LiveSetup{}, limit, nil, ce
 	}
 	setup, err := gemini.ParseLiveSetup(initial, int(limit))
 	if err != nil || !ids.ValidRouteSlug(setup.Model) {
-		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(fault.InvalidRequest("invalid_live_setup", "Gemini Live setup is malformed.", nil), "invalid setup")
+		return gemini.LiveSetup{}, limit, nil, duplex.PolicyClose(fault.InvalidRequest("invalid_live_setup", "Gemini Live setup is malformed.", nil), "invalid setup")
 	}
 	route, suffix, ok := t.x.Snapshot().ResolveBoundRoute(setup.Model)
 	if !ok || !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Entry.Now()) || !slices.Contains(route.Operations, "realtime") {
-		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(fault.ModelNotFound(setup.Model), "route unavailable")
+		return gemini.LiveSetup{}, limit, nil, duplex.PolicyClose(fault.ModelNotFound(setup.Model), "route unavailable")
 	}
 	t.x.Plan.Leg.BindRoute(&route, suffix)
 	if route.MaxBodyBytes != nil && int64(len(initial)) > *route.MaxBodyBytes {
-		return gemini.LiveSetup{}, nil, limit, nil, &duplex.CloseError{Fault: ingress.BodyTooLarge(), Code: websocket.StatusMessageTooBig, Reason: "request body limit exceeded"}
+		return gemini.LiveSetup{}, limit, nil, &duplex.CloseError{Fault: ingress.BodyTooLarge(), Code: websocket.StatusMessageTooBig, Reason: "request body limit exceeded"}
 	}
 	client.SetReadLimit(surface.LowerBodyLimit(limit, route.MaxBodyBytes))
 	if e := t.x.GuardrailSurfaceGate(&route); e != nil {
-		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(e, "policy unavailable")
+		return gemini.LiveSetup{}, limit, nil, duplex.PolicyClose(e, "policy unavailable")
 	}
 	if e := t.x.RoutingControls(t.r, t.authority); e != nil {
-		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(e, "invalid routing")
+		return gemini.LiveSetup{}, limit, nil, duplex.PolicyClose(e, "invalid routing")
 	}
 	if e := quota.UnboundedWorkLimits(t.x.AdmissionAuthority(t.x.Caller.Authority()), &route, nil, "", nil); e != nil {
-		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(e, "unbounded work cannot enforce budgets")
+		return gemini.LiveSetup{}, limit, nil, duplex.PolicyClose(e, "unbounded work cannot enforce budgets")
 	}
-	return setup, initial, limit, &route, nil
+	return setup, limit, &route, nil
 }
 
 func (t liveTurn) pinAndReserve(ctx context.Context, route *routing.Route) (*kernel.Pin, *duplex.CloseError) {

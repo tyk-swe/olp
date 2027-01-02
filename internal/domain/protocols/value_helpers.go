@@ -8,7 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-func emitSortedObjectSSE(event, raw string, root oif.Value, replaceKey, replacement string, setIfAbsent bool) []byte {
+func emitSortedObjectSSE(event, raw string, root oif.Value, replaceKey, replacement string) []byte {
 	extra := len(replacement) + 24
 	if event != "" {
 		extra += len(event) + 8
@@ -21,7 +21,7 @@ func emitSortedObjectSSE(event, raw string, root oif.Value, replaceKey, replacem
 	}
 	out = append(out, "data: "...)
 	dataStart := len(out)
-	out = wire.AppendSortedJSON(out, raw, root, replaceKey, replacement, setIfAbsent, "")
+	out = wire.AppendSortedJSON(out, raw, root, replaceKey, replacement, false, "")
 	if bytes.IndexByte(out[dataStart:], '\n') >= 0 || bytes.IndexByte(out[dataStart:], '\r') >= 0 {
 		return wire.SSEFrame(event, string(out[dataStart:]))
 	}

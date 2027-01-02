@@ -94,7 +94,7 @@ func SimulationRequest(data []byte, operation, surface, mode, route string) (*wi
 	f["model"] = raw(route)
 	f["stream"] = raw(mode == "streaming")
 	if operation == "generation" || operation == "token_count" {
-		if err := prepareSimulationGeneration(f, operation, surface, route); err != nil {
+		if err := prepareSimulationGeneration(f, operation, surface); err != nil {
 			return nil, err
 		}
 		if operation == "token_count" {
@@ -117,7 +117,7 @@ func SimulationRequest(data []byte, operation, surface, mode, route string) (*wi
 	return Parse(family, raw(f), route)
 }
 
-func prepareSimulationGeneration(f Object, operation, surface, route string) error {
+func prepareSimulationGeneration(f Object, operation, surface string) error {
 	if !present(f["messages"]) {
 		f["messages"] = raw([]any{map[string]any{"role": "user", "content": "Hello"}})
 	}

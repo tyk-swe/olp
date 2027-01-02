@@ -1,7 +1,4 @@
-import type { Publication } from '#lib/features/agents/publications/publicationApi.js';
 import type { MCPCatalogPreview, MCPServer } from '#lib/features/agents/servers/serverApi.js';
-
-export const fixtureId = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607';
 
 export function mcpServer(overrides: Partial<MCPServer> = {}): MCPServer {
   return {
@@ -44,20 +41,6 @@ export function mcpCatalogPreview(overrides: Partial<MCPCatalogPreview> = {}): M
     removed: [],
     modified: [],
     toolsets: [],
-    ...overrides
-  };
-}
-
-export function publication(overrides: Partial<Publication> = {}): Publication {
-  return {
-    id: fixtureId,
-    project_id: 'project-a',
-    name: 'Tools',
-    kind: 'toolset',
-    etag: 'before',
-    revision_id: 'revision-a',
-    retired: false,
-    draft: { project_id: 'project-a', name: 'Tools', toolset: { tools: [] } },
     ...overrides
   };
 }

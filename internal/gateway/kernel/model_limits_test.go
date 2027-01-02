@@ -93,7 +93,7 @@ func TestModelQuotaFallback(t *testing.T) {
 func TestWorkflowModelRateAdmission(t *testing.T) {
 	store := &modelStore{}
 	h := newHarness(t, Config{}, limitsWithClient(t, store))
-	x := costExecution(t, entryChat, wire.Chat, 1, routing.Attempt{})
+	x := costExecution(t, entryChat, 1, routing.Attempt{})
 	x.Caller.authority = admissionAuthority(authority.KeyPolicy{ModelLimits: authority.ModelLimits{"model-a": {RequestsPerMinute: new(int64(1))}}})
 	x.model.workflow = &workflow.Run{}
 	attempt := x.Plan.Leg.attempts[0]
@@ -112,7 +112,7 @@ func TestWorkflowModelRateAdmission(t *testing.T) {
 func TestModelCostSettlementAcrossAttempts(t *testing.T) {
 	store := &modelStore{}
 	h := newHarness(t, Config{}, limitsWithClient(t, store))
-	x := costExecution(t, entryChat, wire.Chat, 2, routing.Attempt{Price: costPrice()})
+	x := costExecution(t, entryChat, 2, routing.Attempt{Price: costPrice()})
 	x.Identity.id = uuid.NewString()
 	x.Plan.Leg.Route.OverallTimeout = 5000
 	x.Caller.authority = admissionAuthority(authority.KeyPolicy{ModelLimits: authority.ModelLimits{"model-a": {DailyCostLimit: new("5")}}})
@@ -154,7 +154,7 @@ func TestModelTokenLimitRequiresAttemptEstimate(t *testing.T) {
 func TestModelCostsOnConcurrentCollectionEntries(t *testing.T) {
 	store := &modelStore{}
 	h := newHarness(t, Config{}, limitsWithClient(t, store))
-	x := costExecution(t, entryChat, wire.Chat, 2, routing.Attempt{Price: costPrice()})
+	x := costExecution(t, entryChat, 2, routing.Attempt{Price: costPrice()})
 	x.Identity.id = uuid.NewString()
 	x.Caller.authority = admissionAuthority(authority.KeyPolicy{ModelLimits: authority.ModelLimits{"model-a": {DailyCostLimit: new("5")}}})
 	a := x.Plan.Leg.attempts[0]

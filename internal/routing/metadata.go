@@ -33,13 +33,11 @@ func (p Provider) Metadata(model string) (ModelMetadata, bool) {
 	return metadata.value, metadata.valid
 }
 
-func (p Provider) lookupMetadata(model string) (ModelMetadata, bool) {
+func (p Provider) lookupMetadata(model string) ModelMetadata {
 	if p.metadata != nil {
-		metadata := p.metadata[model]
-		return metadata.value, metadata.valid
+		return p.metadata[model].value
 	}
-	metadata := decodeMetadata(p.Models[model])
-	return metadata.value, metadata.valid
+	return decodeMetadata(p.Models[model]).value
 }
 
 func compileProviderMetadata(providers map[string]Provider) map[string]Provider {

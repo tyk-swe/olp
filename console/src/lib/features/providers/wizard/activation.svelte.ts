@@ -17,7 +17,7 @@ import { commitProviderActivation, type ActivationProgress } from './connectionP
 import type { WizardOperation } from './operation.svelte';
 import type { SavedProvider } from './savedProvider.svelte';
 
-export interface WizardBatchPublishRequest {
+interface WizardBatchPublishRequest {
   entries: BulkPublishEntry[];
   conflictPolicy: BatchRouteConflictPolicy;
 }

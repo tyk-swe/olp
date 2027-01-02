@@ -6,14 +6,9 @@ import { parseRoutingPreferences } from './validation';
 const streamVerifyFailed = 'Streaming capability could not be verified; the route may reject the stream.';
 const streamCheckDebounceMs = 200;
 
-export type StreamCheckStatus = 'idle' | 'checking' | 'ok' | 'unsupported' | 'unknown';
+type StreamCheckStatus = 'idle' | 'checking' | 'ok' | 'unsupported' | 'unknown';
 
-export type StreamCapabilityContext = {
-  route: string;
-  hasActiveRoute: boolean;
-  surface: PlaygroundSurface;
-  routing: string;
-};
+type StreamCapabilityContext = { route: string; hasActiveRoute: boolean; surface: PlaygroundSurface; routing: string };
 
 export class StreamCapabilityCheck {
   enabled = $state(false);

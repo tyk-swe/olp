@@ -17,10 +17,7 @@
     rootType?: JsonRootType;
     allowEmpty?: boolean;
     template?: string | (() => string);
-    templateLabel?: string;
     onValueChange?: (value: string) => void;
-    oninput?: HTMLTextareaAttributes['oninput'];
-    onblur?: HTMLTextareaAttributes['onblur'];
   };
 
   let {
@@ -32,15 +29,12 @@
     rootType = 'object',
     allowEmpty,
     template,
-    templateLabel = 'Insert example',
     rows = 6,
     disabled = false,
     readonly = false,
     required = false,
     class: className = '',
     onValueChange,
-    oninput,
-    onblur,
     ...input
   }: Props = $props();
 
@@ -83,7 +77,7 @@
     <div class="json-field">
       <div class="json-toolbar">
         {#if canInsertTemplate}
-          <Button small variant="quiet" onclick={(event) => insertExample(event.currentTarget)}>{templateLabel}</Button>
+          <Button small variant="quiet" onclick={(event) => insertExample(event.currentTarget)}>Insert example</Button>
         {/if}
         <Button small variant="quiet" disabled={disabled || readonly || !trimmed} onclick={format}>Format</Button>
       </div>
@@ -101,11 +95,9 @@
         oninput={(event) => {
           if (event.currentTarget.value.trim()) touched = true;
           onValueChange?.(event.currentTarget.value);
-          oninput?.(event);
         }}
-        onblur={(event) => {
+        onblur={() => {
           touched = true;
-          onblur?.(event);
         }}></textarea>
     </div>
   {/snippet}

@@ -42,9 +42,9 @@ func newTestRemote(open func(context.Context, coordination.Config) (remoteClient
 	}
 }
 
-func waitForCondition(t *testing.T, timeout time.Duration, cond func() bool, msg string) {
+func waitForCondition(t *testing.T, cond func() bool, msg string) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return
@@ -153,7 +153,7 @@ func TestRemoteFullPoolRefillAfterEarlyCallerTimeout(t *testing.T) {
 	// still complete and asynchronously populate all remotePoolSize clients.
 	close(releaseFirst)
 
-	waitForCondition(t, time.Second, func() bool {
+	waitForCondition(t, func() bool {
 		pool := r.fastPool.Load()
 		return pool != nil && len(*pool) == remotePoolSize
 	}, "expected fastPool to refill to remotePoolSize after early caller timeout")
@@ -201,7 +201,7 @@ func TestRemoteReconnectBackoffOnFailure(t *testing.T) {
 	if _, err := r.Do(context.Background(), "PING"); err != nil {
 		t.Fatalf("call after backoff failed: %v", err)
 	}
-	waitForCondition(t, time.Second, func() bool {
+	waitForCondition(t, func() bool {
 		pool := r.fastPool.Load()
 		return pool != nil && len(*pool) == remotePoolSize
 	}, "expected full pool after recovery")
@@ -227,7 +227,7 @@ func TestRemotePartialRefillRetriesAfterBackoff(t *testing.T) {
 	}
 
 	// Wait for initial partial refill to complete (3 clients total, refill inactive).
-	waitForCondition(t, time.Second, func() bool {
+	waitForCondition(t, func() bool {
 		pool := r.fastPool.Load()
 		return pool != nil && len(*pool) == 3 && !r.refillActive.Load()
 	}, "expected partial pool of 3 clients after first refill")
@@ -248,7 +248,7 @@ func TestRemotePartialRefillRetriesAfterBackoff(t *testing.T) {
 		t.Fatalf("Do after refill backoff failed: %v", err)
 	}
 
-	waitForCondition(t, time.Second, func() bool {
+	waitForCondition(t, func() bool {
 		pool := r.fastPool.Load()
 		return pool != nil && len(*pool) == remotePoolSize
 	}, "expected pool to reach remotePoolSize after second refill")
@@ -278,13 +278,13 @@ func TestRemoteCloseDuringActiveInitialDial(t *testing.T) {
 
 	r.Close()
 
-	waitForCondition(t, time.Second, ctxCanceled.Load, "expected Close to cancel initial dial lifecycle context")
+	waitForCondition(t, ctxCanceled.Load, "expected Close to cancel initial dial lifecycle context")
 	close(releaseLate)
 
 	if err := <-callerDone; !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("waiting caller after Close: got err=%v, want ErrUnavailable", err)
 	}
-	waitForCondition(t, time.Second, func() bool {
+	waitForCondition(t, func() bool {
 		return lateClient.closed.Load() == 1
 	}, "expected late-arriving initial client to be closed")
 }
@@ -325,7 +325,7 @@ func TestRemoteCloseDuringActiveRefill(t *testing.T) {
 	r.Close()
 	close(releaseRefill)
 
-	waitForCondition(t, time.Second, func() bool {
+	waitForCondition(t, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
 		if len(created) != remotePoolSize {
@@ -362,7 +362,7 @@ func TestRemoteRoundRobinAndSearch(t *testing.T) {
 	if _, err := r.Do(context.Background(), "PING"); err != nil {
 		t.Fatalf("initial Do failed: %v", err)
 	}
-	waitForCondition(t, time.Second, func() bool {
+	waitForCondition(t, func() bool {
 		pool := r.fastPool.Load()
 		return pool != nil && len(*pool) == remotePoolSize
 	}, "expected full pool")

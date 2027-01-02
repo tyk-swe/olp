@@ -71,17 +71,12 @@ type JSONLExportResult struct {
 	PayloadReads []JSONLExportPayloadRef
 }
 
-// ReadRequestJSONLExport encodes each request as it is read so the byte limit
-// applies before retaining thousands of potentially large payloads in memory.
-// When includePayloads is false, locally retained payloads are not joined or
-// emitted and every row reports payload_available as false.
-func ReadRequestJSONLExport(ctx context.Context, q database.Queryer, filters RequestFilters, format JSONLFormat, includePayloads bool) (JSONLExportResult, error) {
-	return ReadRequestJSONLExportWithFields(ctx, q, filters, format, includePayloads, nil)
-}
-
-// ReadRequestJSONLExportWithFields encodes up to 10,000 request rows into a
-// bounded 32 MiB JSONL buffer containing only the specified fields (or all
-// format fields when fields is empty).
+// ReadRequestJSONLExportWithFields encodes each request as it is read so the
+// byte limit applies before retaining thousands of potentially large payloads
+// in memory, and encodes up to 10,000 rows into a bounded 32 MiB JSONL buffer
+// containing only the specified fields (or all format fields when fields is
+// empty). When includePayloads is false, locally retained payloads are not
+// joined or emitted and every row reports payload_available as false.
 func ReadRequestJSONLExportWithFields(ctx context.Context, q database.Queryer, filters RequestFilters, format JSONLFormat, includePayloads bool, fields []string) (JSONLExportResult, error) {
 	includeFeedbackEntries := format != JSONLFormatOpenAIMessages && (len(fields) == 0 || slices.Contains(fields, "feedback"))
 	joinPayloads := includePayloads && (len(fields) == 0 || FieldsRequirePayloadJoin(fields))
@@ -300,10 +295,6 @@ type openAIMessagesLine struct {
 	FeedbackScore    *float64        `json:"feedback_score"`
 	PayloadAvailable bool            `json:"payload_available"`
 	Messages         []openAIMessage `json:"messages"`
-}
-
-func (b *jsonlBuffer) appendRow(item RequestJSONLRow, format JSONLFormat) error {
-	return b.appendRowWithFields(item, format, nil)
 }
 
 func (b *jsonlBuffer) appendRowWithFields(item RequestJSONLRow, format JSONLFormat, fields []string) error {

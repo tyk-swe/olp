@@ -2,7 +2,7 @@ import { validated, type Validation } from '#lib/editing/validation.js';
 import { parseRoleMappingJson } from '../roleMappings';
 import type { OidcConfiguration, OidcConfigurationInput } from './api';
 
-export type OidcDraft = {
+type OidcDraft = {
   discoveryUrl: string;
   issuer: string;
   clientId: string;

@@ -74,7 +74,7 @@ func (s *Store) CheckGrant(ctx context.Context, authority keyauthority.Authority
 	if bindErr != nil {
 		return bindErr
 	}
-	if _, liveErr := liveBinding(ctx, s.pool, bound); liveErr != nil {
+	if liveErr := liveBinding(ctx, s.pool, bound); liveErr != nil {
 		return liveErr
 	}
 	grant, queryErr := readGrant(ctx, s.pool, bound)

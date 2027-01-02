@@ -5,9 +5,9 @@ import { PlaygroundExecution } from './playgroundExecution.svelte';
 import type { PlaygroundSurface } from './playgroundPlan';
 import { parseMaxOutputTokens, parseTemperature, parseTopP } from './validation';
 
-export const MAX_COMPARE_LANES = 3;
+const MAX_COMPARE_LANES = 3;
 
-export type CompareSharedSettings = {
+type CompareSharedSettings = {
   surface: PlaygroundSurface;
   systemPrompt: string;
   temperature: string;

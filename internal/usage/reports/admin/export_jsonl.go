@@ -7,17 +7,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/usage/reports"
 )
-
-func writeJSONL(w http.ResponseWriter, r *http.Request, name string, data []byte) error {
-	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Vary", "Accept-Encoding")
-	return httpwire.Compress(data, httpwire.ResponseCoding(r)).Write(w, r, http.StatusOK)
-}
 
 func includeJSONLPayloads(p authz.Principal) bool {
 	return p.Authorize(authz.ReadPayloads) == nil
@@ -85,5 +76,5 @@ func (s *API) exportRequestsJSONL(w http.ResponseWriter, r *http.Request, p auth
 	} else if err = tx.Rollback(ctx); err != nil {
 		return err
 	}
-	return writeJSONL(w, r, "olp-requests.jsonl", exported.Data)
+	return writeAttachment(w, r, "application/x-ndjson; charset=utf-8", "olp-requests.jsonl", exported.Data)
 }

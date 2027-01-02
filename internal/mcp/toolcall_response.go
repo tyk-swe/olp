@@ -150,7 +150,7 @@ func mergedSessionMeta(upstreamMeta json.RawMessage, resolved resolvedToolset, a
 
 func writeSessionToolResult(w http.ResponseWriter, id json.RawMessage, resolved resolvedToolset, serverID string, namespaceResources bool, result upstream.ToolResult, attemptID, dispatchID string) {
 	content := namespaceToolContentResources(result.Content, serverID, namespaceResources)
-	writeRPCResult(w, http.StatusOK, id, sessionCallResult{
+	writeRPCResult(w, id, sessionCallResult{
 		Content: content, StructuredContent: result.StructuredContent, IsError: result.IsError,
 		Meta: mergedSessionMeta(result.Meta, resolved, attemptID, dispatchID),
 	})

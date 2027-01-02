@@ -6,7 +6,6 @@ import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 export type ToolCall = components['schemas']['MCPToolCallResponse'];
 export type ToolCallStatus = ToolCall['status'];
 export type ToolCallAnalytics = components['schemas']['MCPToolCallAnalyticsResponse'];
-export type ToolCallAnalyticsPoint = components['schemas']['MCPToolCallAnalyticsPoint'];
 export type ToolCallBreakdown = components['schemas']['MCPToolCallBreakdownResponse'];
 export type ToolCallBreakdownItem = components['schemas']['MCPToolCallBreakdownItem'];
 export type ToolCallBreakdownDimension = ToolCallBreakdown['dimension'];

@@ -56,10 +56,6 @@ func runCLI(ctx context.Context, args []string, getenv func(string) string, stdo
 	return 0
 }
 
-func run(ctx context.Context, args []string) error {
-	return runWithIO(ctx, args, os.Getenv, os.Stdout, os.Stderr)
-}
-
 func runWithIO(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(cliUsage)

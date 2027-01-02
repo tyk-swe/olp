@@ -126,7 +126,7 @@ func placeable(op Operation, name string, raw json.RawMessage, present []string,
 		return configuredFailure(name, "has no qualified delivery control for this operation")
 	case cloud && name != "n" && name != "size" && name != "response_format":
 		return configuredFailure(name, "has no qualified position in the native image wrapper")
-	case multipart && isJSON(raw, "null"):
+	case multipart && isJSONNull(raw):
 		return configuredFailure(name, "native null has no qualified multipart representation")
 	}
 	return nil
@@ -177,8 +177,8 @@ func multipartDefault(name string, raw json.RawMessage) ([]staging.Field, *Error
 	return []staging.Field{{Name: name, Value: staging.Text(compact.String())}}, nil
 }
 
-func isJSON(raw json.RawMessage, literal string) bool {
-	return bytes.Equal(bytes.TrimSpace(raw), []byte(literal))
+func isJSONNull(raw json.RawMessage) bool {
+	return string(bytes.TrimSpace(raw)) == "null"
 }
 
 func configuredFailure(name, detail string) *Error {

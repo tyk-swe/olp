@@ -60,16 +60,12 @@ func pinnedServersForCapability(toolsets []resolvedToolset, current sessions.Rec
 }
 
 func (s *Server) authorizeProxySession(w http.ResponseWriter, r *http.Request, authority keyauthority.Authority, current sessions.Record, id json.RawMessage) ([]resolvedToolset, bool) {
-	resolvedToolsets, _, _, failure := s.pinnedToolsets(current)
+	resolvedToolsets, failure := s.pinnedToolsets(current)
 	if failure != nil {
 		s.writeSessionFailure(w, r, current, id, failure)
 		return nil, false
 	}
-	summaries := make([]resolvedToolsetSummary, 0, len(resolvedToolsets))
-	for _, ts := range resolvedToolsets {
-		summaries = append(summaries, ts.summary())
-	}
-	if failure = s.reauthorizeSessionToolsets(authority, summaries); failure != nil {
+	if failure = s.reauthorizeSessionToolsets(authority, toolsetSummaries(resolvedToolsets)); failure != nil {
 		s.writeSessionFailure(w, r, current, id, failure)
 		return nil, false
 	}

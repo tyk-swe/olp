@@ -61,7 +61,7 @@ export async function getCodeClientConfiguration(
   );
 }
 
-export type CodeSave<Body> =
+type CodeSave<Body> =
   | { kind: 'create'; body: Body; requestId: string }
   | { kind: 'update'; body: Body; current: { id: string; etag: string } };
 
@@ -85,12 +85,12 @@ type CodeCollectionPage<Path extends CodeCollectionPath> = {
   next_cursor?: string | null;
 };
 
-export type CodeBindingsQuery = CodeQuery<'/api/v1/code/bindings'>;
-export type CodeAttemptsQuery = CodeQuery<'/api/v1/code/attempts'>;
-export type CodeDecisionsQuery = CodeQuery<'/api/v1/code/decisions'>;
-export type CodeRefusalsQuery = CodeQuery<'/api/v1/code/refusals'>;
-export type CodeTokenWindowsQuery = CodeQuery<'/api/v1/code/token-windows'>;
-export type CodeFilters = CodeQuery<CodeCollectionPath>;
+type CodeBindingsQuery = CodeQuery<'/api/v1/code/bindings'>;
+type CodeAttemptsQuery = CodeQuery<'/api/v1/code/attempts'>;
+type CodeDecisionsQuery = CodeQuery<'/api/v1/code/decisions'>;
+type CodeRefusalsQuery = CodeQuery<'/api/v1/code/refusals'>;
+type CodeTokenWindowsQuery = CodeQuery<'/api/v1/code/token-windows'>;
+type CodeFilters = CodeQuery<CodeCollectionPath>;
 
 type CodeCollectionRequest = <Path extends CodeCollectionPath>(
   method: 'get',

@@ -107,9 +107,6 @@ func TestProbeCodeModeHealthyAndDriftedStubServers(t *testing.T) {
 		}
 		return ""
 	})
-	if !report.HasDrift() {
-		t.Fatal("expected codeModeReport.HasDrift() to be true")
-	}
 
 	// Verify OAuth probe results.
 	if !report.OAuth[0].OK {
@@ -189,9 +186,6 @@ func TestProbeCodeModeSkipsAnthropicBetasWithoutKey(t *testing.T) {
 	}
 
 	report := probeCodeMode(context.Background(), srv.Client(), cfg, func(string) string { return "" })
-	if report.HasDrift() {
-		t.Fatalf("expected no drift when probes pass and ANTHROPIC_API_KEY is absent, got %+v", report)
-	}
 	if report.AnthropicBetas.Checked {
 		t.Fatal("expected AnthropicBetas.Checked = false without ANTHROPIC_API_KEY")
 	}

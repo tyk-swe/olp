@@ -56,11 +56,11 @@ type bflPollResponse struct {
 	Result     bflPollResult `json:"result"`
 }
 
-func generationView(_ *Request, p ImageGeneration) imageView {
+func generationView(p ImageGeneration) imageView {
 	return imageView{p.Prompt, p.Count, p.Size, p.Format, p.OutputFormat, p.Stream}
 }
 
-func editView(_ *Request, p ImageEdit) imageView {
+func editView(p ImageEdit) imageView {
 	return imageView{p.Prompt, p.Count, p.Size, p.Format, p.OutputFormat, p.Stream}
 }
 
@@ -115,7 +115,7 @@ func encodeStabilityImage(r *Request, p ImageGeneration, _ connectors.Config, mo
 	if service == "" {
 		return nil, invalidMedia("The model is not a Stability generation service: stable-image-ultra, stable-image-core or an sd3.5 model.")
 	}
-	fields, failure := stabilityFields(generationView(r, p))
+	fields, failure := stabilityFields(generationView(p))
 	if failure != nil {
 		return nil, failure
 	}
@@ -140,7 +140,7 @@ func encodeStabilityEdit(r *Request, p ImageEdit, _ connectors.Config, model str
 	if len(p.Images) != 1 {
 		return nil, invalidMedia("Stability inpaints one image per request.")
 	}
-	fields, failure := stabilityFields(editView(r, p))
+	fields, failure := stabilityFields(editView(p))
 	if failure != nil {
 		return nil, failure
 	}
@@ -172,7 +172,7 @@ func decodeStabilityImage(body []byte, stage StageImage) (*ImageResult, *Error) 
 }
 
 func encodeRecraftImage(r *Request, p ImageGeneration, _ connectors.Config, model string) (*UpstreamCall, *Error) {
-	if failure := generationView(r, p).refuse("Recraft", "url", "b64_json"); failure != nil {
+	if failure := generationView(p).refuse("Recraft", "url", "b64_json"); failure != nil {
 		return nil, failure
 	}
 	if p.Count != nil && (*p.Count < 1 || *p.Count > 6) {
@@ -202,7 +202,7 @@ func encodeRecraftImage(r *Request, p ImageGeneration, _ connectors.Config, mode
 const bflPoll = time.Second
 
 func encodeBFLImage(r *Request, p ImageGeneration, _ connectors.Config, model string) (*UpstreamCall, *Error) {
-	if failure := generationView(r, p).refuse("Black Forest Labs", "b64_json"); failure != nil {
+	if failure := generationView(p).refuse("Black Forest Labs", "b64_json"); failure != nil {
 		return nil, failure
 	}
 	if imageCount(p.Count) != 1 {

@@ -29,7 +29,12 @@ describe('EntityName', () => {
   });
 
   it('can show an inline name in a disclosure without a nested control', () => {
-    const { target } = mountWithState(EntityName, { id: 'user-1', name: 'Clara', inline: true, interactive: false });
+    const { target } = mountWithState(EntityName, {
+      id: 'user-1',
+      lookup: makeLookup({ 'user-1': 'Clara' }),
+      inline: true,
+      interactive: false
+    });
     expect(target.textContent?.trim()).toBe('Clara');
     expect(target.querySelector('button, [aria-controls]')).toBeNull();
   });

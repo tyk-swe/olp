@@ -300,19 +300,19 @@ func proveNotSentTx(ctx context.Context, tx pgx.Tx, id, claim string) error {
 	return nil
 }
 
-func (s *Store) RecoverPrepared(ctx context.Context, limit int) (int, error) {
+func (s *Store) RecoverPrepared(ctx context.Context, limit int) error {
 	if limit < 1 || limit > 256 {
-		return 0, errors.New("invalid debit recovery limit")
+		return errors.New("invalid debit recovery limit")
 	}
-	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (int, error) {
+	return database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id::text FROM olp.execution_debits WHERE state IN ('prepared','ready') AND prepared_until<clock_timestamp() ORDER BY prepared_until,id LIMIT $1 FOR UPDATE SKIP LOCKED`, limit)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil || len(ids) == 0 {
-			return 0, err
+			return err
 		}
-		return len(ids), closeTx(ctx, tx, ids, releaseSQL)
+		return closeTx(ctx, tx, ids, releaseSQL)
 	})
 }

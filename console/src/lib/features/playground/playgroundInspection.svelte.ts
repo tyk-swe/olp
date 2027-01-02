@@ -7,7 +7,7 @@ import { inspectRouting, type InspectRoutingInput, type PlaygroundStreamDone } f
 import type { Composer, PlaygroundPlan, PlaygroundSurface } from './playgroundPlan';
 import { buildInspectionInput } from './validation';
 
-export type InspectionSnapshot = {
+type InspectionSnapshot = {
   composer: Composer;
   model: string;
   surface: PlaygroundSurface;

@@ -117,7 +117,7 @@ type transcriptWord struct {
 	End   float64 `json:"end"`
 }
 
-func refuseSpeechControls(_ *Request, p Speech, vendor string) *Error {
+func refuseSpeechControls(p Speech, vendor string) *Error {
 	if p.StreamFormat != nil && *p.StreamFormat != "audio" {
 		return invalidMedia(vendor + " speech does not support the requested stream format.")
 	}
@@ -127,7 +127,7 @@ func refuseSpeechControls(_ *Request, p Speech, vendor string) *Error {
 var elevenLabsFormats = map[string]string{"mp3": "mp3_44100_128", "opus": "opus_48000_128", "pcm": "pcm_24000", "wav": "wav_24000"}
 
 func encodeElevenLabsSpeech(r *Request, p Speech, _ connectors.Config, model string) (*UpstreamCall, *Error) {
-	if failure := refuseSpeechControls(r, p, "ElevenLabs"); failure != nil {
+	if failure := refuseSpeechControls(p, "ElevenLabs"); failure != nil {
 		return nil, failure
 	}
 	format, ok := elevenLabsFormats[ptr.Or(p.Format, "mp3")]
@@ -220,7 +220,7 @@ var deepgramEncodings = map[string]url.Values{
 }
 
 func encodeDeepgramSpeech(r *Request, p Speech, _ connectors.Config, model string) (*UpstreamCall, *Error) {
-	if failure := refuseSpeechControls(r, p, "Deepgram"); failure != nil {
+	if failure := refuseSpeechControls(p, "Deepgram"); failure != nil {
 		return nil, failure
 	}
 	if p.Voice == "" || !strings.Contains(model, "-"+p.Voice+"-") {
@@ -285,7 +285,7 @@ func decodeDeepgramTranscript(format string, fallbackLanguage *string) func([]by
 var pollyFormats = map[string]string{"mp3": "mp3", "opus": "ogg_opus"}
 
 func encodePollySpeech(r *Request, p Speech, cfg connectors.Config, model string) (*UpstreamCall, *Error) {
-	if failure := refuseSpeechControls(r, p, "Amazon Polly"); failure != nil {
+	if failure := refuseSpeechControls(p, "Amazon Polly"); failure != nil {
 		return nil, failure
 	}
 	format, ok := pollyFormats[ptr.Or(p.Format, "mp3")]

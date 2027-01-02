@@ -58,7 +58,7 @@ func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
 		e.options.WorkLimits = e.options.ModelWorkLimits(target.ProviderModel)
 	}
 	provider, exists := e.source.lookupProvider(target.ProviderID)
-	metadata, _ := provider.lookupMetadata(target.ProviderModel)
+	metadata := provider.lookupMetadata(target.ProviderModel)
 	demand := e.targetDemand(target, metadata)
 	price := e.options.Inputs.Price(string(provider.Kind), provider.ID, provider.VendorID, target.ProviderModel, e.operation, e.now)
 	discount := e.options.Inputs.Discount(string(provider.Kind), provider.ID, provider.VendorID, e.now)
@@ -302,7 +302,7 @@ func CheckPrepared(policy EffectivePolicy, provider Provider, model string, pric
 	if prepared == nil {
 		return ""
 	}
-	metadata, _ := provider.lookupMetadata(model)
+	metadata := provider.lookupMetadata(model)
 	if reason := capacityReason(metadata, prepared.Demand); reason != "" {
 		return reason
 	}

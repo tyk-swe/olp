@@ -51,21 +51,29 @@ type findingKey struct {
 	incidentKey string
 }
 
+// dedupeFindings keeps the last entry for each rule/incident pair in first-seen order.
+func dedupeFindings[T any](items []T, key func(T) findingKey) []T {
+	deduped := make([]T, 0, len(items))
+	index := make(map[findingKey]int, len(items))
+	for _, item := range items {
+		k := key(item)
+		if pos, ok := index[k]; ok {
+			deduped[pos] = item
+			continue
+		}
+		index[k] = len(deduped)
+		deduped = append(deduped, item)
+	}
+	return deduped
+}
+
 func upsertAlertFindings(ctx context.Context, tx pgx.Tx, findings []alertFindingUpsert) (int, error) {
 	if len(findings) == 0 {
 		return 0, nil
 	}
-	deduped := make([]alertFindingUpsert, 0, len(findings))
-	index := make(map[findingKey]int, len(findings))
-	for _, f := range findings {
-		key := findingKey{ruleID: f.ruleID, incidentKey: f.incidentKey}
-		if pos, ok := index[key]; ok {
-			deduped[pos] = f
-			continue
-		}
-		index[key] = len(deduped)
-		deduped = append(deduped, f)
-	}
+	deduped := dedupeFindings(findings, func(f alertFindingUpsert) findingKey {
+		return findingKey{ruleID: f.ruleID, incidentKey: f.incidentKey}
+	})
 	ids := make([]string, len(deduped))
 	ruleIDs := make([]string, len(deduped))
 	events := make([]string, len(deduped))
@@ -93,17 +101,9 @@ func resolveAlertFindings(ctx context.Context, tx pgx.Tx, resolutions []alertFin
 	if len(resolutions) == 0 {
 		return 0, nil
 	}
-	deduped := make([]alertFindingResolution, 0, len(resolutions))
-	index := make(map[findingKey]int, len(resolutions))
-	for _, r := range resolutions {
-		key := findingKey{ruleID: r.ruleID, incidentKey: r.incidentKey}
-		if pos, ok := index[key]; ok {
-			deduped[pos] = r
-			continue
-		}
-		index[key] = len(deduped)
-		deduped = append(deduped, r)
-	}
+	deduped := dedupeFindings(resolutions, func(r alertFindingResolution) findingKey {
+		return findingKey{ruleID: r.ruleID, incidentKey: r.incidentKey}
+	})
 	ruleIDs := make([]string, len(deduped))
 	incidentKeys := make([]string, len(deduped))
 	evidences := make([][]byte, len(deduped))

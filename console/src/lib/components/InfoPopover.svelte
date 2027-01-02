@@ -5,24 +5,18 @@
 
   let {
     label,
-    ariaLabel,
     text,
     tone = 'default',
     mono = false,
-    openOnHover = true,
-    stopPropagation = false,
     class: className,
     panelClass,
     trigger,
     children
   }: {
     label: string;
-    ariaLabel?: string;
     text?: string;
     tone?: 'default' | 'warning';
     mono?: boolean;
-    openOnHover?: boolean;
-    stopPropagation?: boolean;
     class?: ClassValue;
     panelClass?: ClassValue;
     trigger?: Snippet;
@@ -38,8 +32,6 @@
   let open = $state(false);
   let pinned = $state(false);
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
-
-  const buttonAriaLabel = $derived(trigger ? ariaLabel : (ariaLabel ?? label));
 
   function clearCloseTimer() {
     if (closeTimer !== undefined) {
@@ -99,7 +91,7 @@
   }
 
   function scheduleHoverClose() {
-    if (!openOnHover || pinned) return;
+    if (pinned) return;
     clearCloseTimer();
     closeTimer = setTimeout(() => {
       if (!pinned && !panelContainsFocus()) {
@@ -108,8 +100,7 @@
     }, 150);
   }
 
-  function handleTriggerClick(event: MouseEvent) {
-    if (stopPropagation) event.stopPropagation();
+  function handleTriggerClick() {
     if (open && pinned) {
       closePopover(false);
     } else if (open) {
@@ -120,7 +111,6 @@
   }
 
   function handleTriggerMouseEnter() {
-    if (!openOnHover) return;
     clearCloseTimer();
     if (!open) openPopover(false);
   }
@@ -172,7 +162,7 @@
     tone === 'warning' && 'is-warning',
     className
   ]}
-  aria-label={buttonAriaLabel}
+  aria-label={trigger ? undefined : label}
   aria-expanded={open}
   aria-controls={panelId}
   onclick={handleTriggerClick}

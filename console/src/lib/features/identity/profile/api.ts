@@ -5,9 +5,9 @@ import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { ensureOk, unwrap, unwrapAuthorizationUrl, unwrapOutcome, ifMatch } from '#lib/management/http.js';
 
-export type ProfileUpdate = { display_name: string };
-export type PasswordChange = { current_password: string; new_password: string };
-export type PasswordEnrollment = { new_password: string };
+type ProfileUpdate = { display_name: string };
+type PasswordChange = { current_password: string; new_password: string };
+type PasswordEnrollment = { new_password: string };
 export type RecentAuthenticationPurpose =
   | 'password_enrollment'
   | 'oidc_link'
@@ -22,8 +22,7 @@ export async function updateProfile(input: ProfileUpdate): Promise<UserProfile> 
   return unwrap(await apiClient.PATCH('/api/v1/profile', { body: input }));
 }
 
-export type ReauthenticationStep =
-  { kind: 'verified' } | { kind: 'mfa'; challenge: components['schemas']['MFAChallenge'] };
+type ReauthenticationStep = { kind: 'verified' } | { kind: 'mfa'; challenge: components['schemas']['MFAChallenge'] };
 
 export async function reauthenticateWithPassword(
   currentPassword: string,

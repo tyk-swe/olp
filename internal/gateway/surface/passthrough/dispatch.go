@@ -65,12 +65,12 @@ func (s surface) dispatch(ctx context.Context, attempt *kernel.BoundAttempt, met
 }
 
 func (s surface) failAttempt(x *kernel.Run, class string) {
-	s.closeFact(x.Accounting.LastAttemptFact(), class, true)
+	s.closeFact(x.Accounting.LastAttemptFact(), class)
 }
 
-func (s surface) closeFact(fact *events.AttemptFact, class string, evidence bool) {
+func (s surface) closeFact(fact *events.AttemptFact, class string) {
 	fact.Class, fact.Duration = class, s.kernel.Entry.Now().Sub(fact.StartedAt)
-	fact.RecordEvidence(evidence)
+	fact.RecordEvidence(true)
 }
 
 func timeoutOr(ctx context.Context, class string) string {
@@ -85,10 +85,10 @@ func (s surface) transportFailure(ctx context.Context, fact *events.AttemptFact,
 		if resp != nil {
 			fact.Status = resp.StatusCode
 		}
-		s.closeFact(fact, kernel.ClassProtocol, true)
+		s.closeFact(fact, kernel.ClassProtocol)
 		return fault.ServerError(http.StatusBadGateway, "passthrough_redirect_refused", "The provider redirect was refused.")
 	}
-	s.closeFact(fact, timeoutOr(ctx, kernel.ClassConnect), true)
+	s.closeFact(fact, timeoutOr(ctx, kernel.ClassConnect))
 	return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider could not complete the request.")
 }
 
@@ -106,7 +106,7 @@ func (s surface) finish(ctx context.Context, x *kernel.Run, status int, readErr,
 func (s surface) classify(ctx context.Context, fact *events.AttemptFact, status int, readErr error, providerSuccess bool) {
 	switch {
 	case readErr != nil:
-		s.closeFact(fact, timeoutOr(ctx, kernel.ClassProtocol), true)
+		s.closeFact(fact, timeoutOr(ctx, kernel.ClassProtocol))
 	case providerSuccess:
 		fact.Duration = s.kernel.Entry.Now().Sub(fact.StartedAt)
 		fact.Class = kernel.ClassSuccess
@@ -114,13 +114,13 @@ func (s surface) classify(ctx context.Context, fact *events.AttemptFact, status 
 		fact.TokenlessUsage = true
 		fact.RecordEvidence(false)
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
-		s.closeFact(fact, kernel.ClassCredential, true)
+		s.closeFact(fact, kernel.ClassCredential)
 	case status >= 500:
-		s.closeFact(fact, kernel.ClassUpstreamServer, true)
+		s.closeFact(fact, kernel.ClassUpstreamServer)
 	case status >= 400:
-		s.closeFact(fact, kernel.ClassUpstreamClient, true)
+		s.closeFact(fact, kernel.ClassUpstreamClient)
 	default:
-		s.closeFact(fact, kernel.ClassProtocol, true)
+		s.closeFact(fact, kernel.ClassProtocol)
 	}
 }
 

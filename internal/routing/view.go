@@ -149,11 +149,7 @@ func (v *View) FindRoute(slug string) (Route, bool) {
 	return route.Clone(), ok
 }
 func (v *View) ResolveRoute(slug string) (Route, string, bool) {
-	route, suffix, ok := v.resolveRoute(slug)
-	if !ok {
-		return Route{}, "", false
-	}
-	return cloneRoute(route), suffix, true
+	return v.snapshot.ResolveRoute(slug)
 }
 
 // ResolveBoundRoute resolves a request route slug like ResolveRoute, rejects

@@ -6,8 +6,7 @@ const (
 	ClaudeCLIVersion   = identity.ClaudeCLIVersion
 	ClaudeCLIUserAgent = identity.ClaudeCLIUserAgent
 
-	CodexOriginator   = identity.CodexOriginator
-	CodexCLIUserAgent = identity.CodexCLIUserAgent
+	CodexOriginator = identity.CodexOriginator
 
 	CodexTUIVersion    = identity.CodexTUIVersion
 	CodexTUIOriginator = identity.CodexTUIOriginator
@@ -16,9 +15,7 @@ const (
 	OpenCodeVersion   = identity.OpenCodeVersion
 	OpenCodeUserAgent = identity.OpenCodeUserAgent
 
-	AntigravityVersion    = identity.AntigravityVersion
-	AntigravityChangelist = identity.AntigravityChangelist
-	AntigravityUserAgent  = identity.AntigravityUserAgent
+	AntigravityUserAgent = identity.AntigravityUserAgent
 )
 
 // CodexTUIUserAgentForAccount deterministically assigns one realistic Codex TUI

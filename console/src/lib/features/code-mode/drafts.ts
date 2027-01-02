@@ -20,9 +20,9 @@ export type ResourceEditorProps<Current> = {
 
 export type AccountField = 'name' | 'providerId' | 'credentialId' | 'models' | 'maxConcurrency';
 
-export type PoolField = 'name' | 'owner' | 'accountIds' | 'keyIds' | `weight:${string}`;
+type PoolField = 'name' | 'owner' | 'accountIds' | 'keyIds' | `weight:${string}`;
 
-export type BudgetField = 'daily' | 'monthly';
+type BudgetField = 'daily' | 'monthly';
 
 export const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,199}$/;
 

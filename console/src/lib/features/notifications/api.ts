@@ -28,7 +28,6 @@ export type Delivery = Schemas['NotificationDelivery'];
 export type AlertFinding = Schemas['AlertFinding'];
 export type AlertFindingStatus = Schemas['AlertFindingStatus'];
 export type AlertFindingCount = Schemas['AlertFindingCountResponse'];
-export type UpdateAlertFindingInput = Schemas['UpdateAlertFindingRequest'];
 export type AlertFilter = { status?: AlertFindingStatus; event?: RuleEvent; project_id?: string };
 export type DestinationTestView =
   Schemas['NotificationDestinationTest'] | { status: 'pending' | 'missing'; failure?: never };

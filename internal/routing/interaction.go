@@ -32,8 +32,8 @@ type wildcardTemplateCache[T any] struct {
 	next    int
 }
 
-func newWildcardTemplateCache[T any](limit int) *wildcardTemplateCache[T] {
-	return &wildcardTemplateCache[T]{limit: limit}
+func newWildcardTemplateCache[T any]() *wildcardTemplateCache[T] {
+	return &wildcardTemplateCache[T]{limit: defaultWildcardTemplateCacheLimit}
 }
 
 func (c *wildcardTemplateCache[T]) get(key wildcardTemplateKey) (*T, bool) {
@@ -69,16 +69,6 @@ func (c *wildcardTemplateCache[T]) put(key wildcardTemplateKey, tmpl *T) {
 	c.entries[key] = tmpl
 }
 
-func (c *wildcardTemplateCache[T]) len() int {
-	if c == nil {
-		return 0
-	}
-	c.mu.RLock()
-	n := len(c.entries)
-	c.mu.RUnlock()
-	return n
-}
-
 type compiledContracts struct {
 	interactions       map[string]map[string]*interaction.Template
 	operations         map[string]map[string]*unary.Template
@@ -96,12 +86,12 @@ type compiledContracts struct {
 }
 
 func (c *compiledContracts) initWildcardCaches() {
-	c.wildcardOperations = newWildcardTemplateCache[unary.Template](defaultWildcardTemplateCacheLimit)
-	c.wildcardMedia = newWildcardTemplateCache[media.Template](defaultWildcardTemplateCacheLimit)
-	c.wildcardDurable = newWildcardTemplateCache[DurableTemplate](defaultWildcardTemplateCacheLimit)
-	c.wildcardRealtime = newWildcardTemplateCache[RealtimeTemplate](defaultWildcardTemplateCacheLimit)
-	c.wildcardWebRTC = newWildcardTemplateCache[RealtimeTemplate](defaultWildcardTemplateCacheLimit)
-	c.wildcardDuplex = newWildcardTemplateCache[duplex.Template](defaultWildcardTemplateCacheLimit)
+	c.wildcardOperations = newWildcardTemplateCache[unary.Template]()
+	c.wildcardMedia = newWildcardTemplateCache[media.Template]()
+	c.wildcardDurable = newWildcardTemplateCache[DurableTemplate]()
+	c.wildcardRealtime = newWildcardTemplateCache[RealtimeTemplate]()
+	c.wildcardWebRTC = newWildcardTemplateCache[RealtimeTemplate]()
+	c.wildcardDuplex = newWildcardTemplateCache[duplex.Template]()
 }
 
 type routeContracts struct {

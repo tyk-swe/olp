@@ -60,19 +60,7 @@ func scanInvitation(row pgx.Row) (invitationRecord, error) {
 }
 
 func (s *accountService) invitations(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	p, err := httpkit.Page(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	rows, err := s.access.Pool.Query(r.Context(), "SELECT "+invitationColumns+invitationFrom+" WHERE i.id<$1 ORDER BY i.id DESC LIMIT $2", p.Before, p.Limit+1)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (invitationRecord, error) { return scanInvitation(row) })
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.ListReplyBy(items, p, func(rec invitationRecord) string { return rec.ID }), nil
+	return listPage(s, r, "SELECT "+invitationColumns+invitationFrom+" WHERE i.id<$1 ORDER BY i.id DESC LIMIT $2", scanInvitation, func(rec invitationRecord) string { return rec.ID })
 }
 
 func invitation(r *http.Request, tx pgx.Tx, id string) (invitationRecord, error) {

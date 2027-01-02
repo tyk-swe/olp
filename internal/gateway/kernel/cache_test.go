@@ -142,7 +142,7 @@ func TestResponseCacheReplayDoesNotMirror(t *testing.T) {
 		snapshot.Routes[routeSlug] = route
 	})
 	for _, want := range []string{"miss", "hit"} {
-		response, body := h.chat(fullKey, nil)
+		response, body := h.chat()
 		wait()
 		if response.StatusCode != http.StatusOK || response.Header.Get("X-OLP-Cache") != want {
 			t.Fatalf("cache = %q, want %q, status = %d, body = %v", response.Header.Get("X-OLP-Cache"), want, response.StatusCode, body)
@@ -322,13 +322,13 @@ type cacheCallers struct {
 	h *harness
 }
 
-func (c cacheCallers) ask(key, body string, headers map[string]string) cachedAnswer {
+func (c cacheCallers) ask(body string, headers map[string]string) cachedAnswer {
 	c.t.Helper()
 	c.h.sink.mu.Lock()
 	expected := len(c.h.sink.envs) + 1
 	c.h.sink.mu.Unlock()
 	before := c.h.mock.count("a") + c.h.mock.count("b")
-	r := c.h.do(c.t.Context(), http.MethodPost, "/v1/chat/completions", key, []byte(body), headers)
+	r := c.h.do(c.t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(body), headers)
 	defer func() { _ = r.Body.Close() }()
 	raw, _ := io.ReadAll(r.Body)
 	if r.StatusCode != http.StatusOK {
@@ -338,18 +338,18 @@ func (c cacheCallers) ask(key, body string, headers map[string]string) cachedAns
 	return cachedAnswer{result: r.Header.Get("X-OLP-Cache"), age: r.Header.Get("Age"), body: string(raw), asked: c.h.mock.count("a")+c.h.mock.count("b") != before}
 }
 
-func (c cacheCallers) stores(what, key, body string, headers map[string]string) cachedAnswer {
+func (c cacheCallers) stores(what, body string, headers map[string]string) cachedAnswer {
 	c.t.Helper()
-	answer := c.ask(key, body, headers)
+	answer := c.ask(body, headers)
 	if answer.result != "miss" || !answer.asked || answer.age != "" {
 		c.t.Fatalf("%s: got %s (provider asked %v, age %q), want a miss that asks the provider", what, answer.result, answer.asked, answer.age)
 	}
 	return answer
 }
 
-func (c cacheCallers) replays(what, key, body string, headers map[string]string, stored cachedAnswer) {
+func (c cacheCallers) replays(what, body string, headers map[string]string, stored cachedAnswer) {
 	c.t.Helper()
-	answer := c.ask(key, body, headers)
+	answer := c.ask(body, headers)
 	if answer.result != "hit" || answer.asked || answer.body != stored.body {
 		c.t.Fatalf("%s: got %s (provider asked %v), want the stored reply without asking the provider", what, answer.result, answer.asked)
 	}
@@ -382,8 +382,8 @@ func TestCacheHitAvoidedCostAndBudgetCharges(t *testing.T) {
 	hit := func(policy cachepolicy.Policy) *usage.CacheEvidence {
 		t.Helper()
 		callers.publish(policy, nil)
-		stored := callers.stores("the first request", fullKey, body, nil)
-		callers.replays("the same request", fullKey, body, nil, stored)
+		stored := callers.stores("the first request", body, nil)
+		callers.replays("the same request", body, nil, stored)
 		attempts := h.sink.last(t).Attempts
 		if len(attempts) != 1 || attempts[0].Class != "cache_hit" || attempts[0].Cache == nil {
 			t.Fatalf("a replayed reply recorded %#v", attempts)
@@ -414,14 +414,14 @@ func TestWildcardCachePreservesRequestedModel(t *testing.T) {
 	c := cacheCallers{t: t, h: h}
 	for _, slug := range []string{"team/first", "team/second"} {
 		body := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}]}`, slug)
-		stored := c.stores(slug, fullKey, body, nil)
+		stored := c.stores(slug, body, nil)
 		var reply struct {
 			Model string `json:"model"`
 		}
 		if err := json.Unmarshal([]byte(stored.body), &reply); err != nil || reply.Model != slug {
 			t.Errorf("requested %q, response = %s", slug, stored.body)
 		}
-		c.replays(slug, fullKey, body, nil, stored)
+		c.replays(slug, body, nil, stored)
 	}
 }
 
@@ -438,17 +438,17 @@ func TestResponseCacheNamespaceDirective(t *testing.T) {
 		_, _ = fmt.Fprintf(w, `{"id":"chatcmpl-%d","object":"chat.completion","created":1800000000,"model":"%s","choices":[{"index":0,"message":{"role":"assistant","content":"reply-%d"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`, calls, modelA, calls)
 	})
 
-	defaultStored := c.stores("default namespace", fullKey, body, nil)
-	tenantAStored := c.stores("tenant-a namespace", fullKey, body, map[string]string{"X-OLP-Cache": "namespace=tenant-a"})
-	tenantBStored := c.stores("tenant-b namespace", fullKey, body, map[string]string{"X-OLP-Cache": "namespace=tenant-b"})
+	defaultStored := c.stores("default namespace", body, nil)
+	tenantAStored := c.stores("tenant-a namespace", body, map[string]string{"X-OLP-Cache": "namespace=tenant-a"})
+	tenantBStored := c.stores("tenant-b namespace", body, map[string]string{"X-OLP-Cache": "namespace=tenant-b"})
 
 	if defaultStored.body == tenantAStored.body || tenantAStored.body == tenantBStored.body {
 		t.Fatalf("expected distinct upstream responses across namespaces")
 	}
 
-	c.replays("default namespace", fullKey, body, nil, defaultStored)
-	c.replays("tenant-a namespace", fullKey, body, map[string]string{"X-OLP-Cache": "namespace=tenant-a"}, tenantAStored)
-	c.replays("tenant-b namespace", fullKey, body, map[string]string{"X-OLP-Cache": "namespace=tenant-b"}, tenantBStored)
+	c.replays("default namespace", body, nil, defaultStored)
+	c.replays("tenant-a namespace", body, map[string]string{"X-OLP-Cache": "namespace=tenant-a"}, tenantAStored)
+	c.replays("tenant-b namespace", body, map[string]string{"X-OLP-Cache": "namespace=tenant-b"}, tenantBStored)
 
 	// Invalid namespace directive returns 400 invalid_cache_control.
 	resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(body), map[string]string{"X-OLP-Cache": "namespace=invalid space"})

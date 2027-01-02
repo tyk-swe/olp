@@ -1,7 +1,5 @@
 import { DEFAULT_API_KEY_PLACEHOLDER } from '#lib/features/access/api-keys/sdkSnippets.js';
 
-export const MCP_API_KEY_PLACEHOLDER = DEFAULT_API_KEY_PLACEHOLDER;
-
 // Cursor and VS Code expand this form in mcp.json headers, not a bare $NAME (2027-01-01: cursor.com/docs/mcp,
 // code.visualstudio.com/docs/agents/reference/mcp-configuration).
 const EDITOR_API_KEY_REFERENCE = '${env:OLP_API_KEY}';
@@ -51,8 +49,8 @@ function shellQuote(value: string): string {
 }
 
 function curlAuthHeader(secret: string): string {
-  if (secret === MCP_API_KEY_PLACEHOLDER) {
-    return `"Authorization: Bearer ${MCP_API_KEY_PLACEHOLDER}"`;
+  if (secret === DEFAULT_API_KEY_PLACEHOLDER) {
+    return `"Authorization: Bearer ${DEFAULT_API_KEY_PLACEHOLDER}"`;
   }
   return shellQuote(`Authorization: Bearer ${secret}`);
 }
@@ -88,7 +86,7 @@ export function mcpClientSnippet({ client, endpoint, toolsetId, secret, serverNa
   });
   return [
     `curl -X POST ${shellQuote(url)} \\`,
-    `  -H ${curlAuthHeader(secret || MCP_API_KEY_PLACEHOLDER)} \\`,
+    `  -H ${curlAuthHeader(secret || DEFAULT_API_KEY_PLACEHOLDER)} \\`,
     `  -H 'Content-Type: application/json' \\`,
     `  -d ${shellQuote(payload)}`
   ].join('\n');

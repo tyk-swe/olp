@@ -204,7 +204,7 @@ func TestPricingSourceAcceptsJSONWithMetadata(t *testing.T) {
 	defer server.Close()
 	api := API{Egress: &egress.Policy{}, Normalizer: pricebook.NewNormalizer(vendors.Kind)}
 	for _, kind := range []string{"text/plain", "application/octet-stream"} {
-		fetched, err := api.fetchPriceDocument(t.Context(), server.URL+"/"+kind)
+		fetched, err := api.fetcher().fetchPriceDocument(t.Context(), server.URL+"/"+kind)
 		if err != nil || len(fetched.Document.Prices) != 1 {
 			t.Errorf("fetch %s: %v", kind, err)
 		}

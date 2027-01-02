@@ -7,7 +7,7 @@ type Schemas = components['schemas'];
 
 export type GrantEnrollment = Schemas['GrantEnrollment'];
 export type GrantEnrollmentCompletion = Schemas['GrantEnrollmentCompletion'];
-export type GrantEnrollmentStatus = Schemas['GrantEnrollmentStatus'];
+type GrantEnrollmentStatus = Schemas['GrantEnrollmentStatus'];
 
 export async function startGrantEnrollment(
   provider: Pick<Provider, 'id' | 'etag'>,

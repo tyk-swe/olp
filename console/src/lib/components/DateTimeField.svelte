@@ -21,7 +21,6 @@
     externalErrorId?: string;
     hint?: string;
     full?: boolean;
-    compact?: boolean;
     value: Value;
   };
 
@@ -32,7 +31,6 @@
     externalErrorId,
     hint,
     full = false,
-    compact = false,
     value = $bindable(),
     ...input
   }: Props = $props();
@@ -50,4 +48,4 @@
   );
 </script>
 
-<InputField {label} {type} {error} {externalErrorId} hint={fieldHint} {full} {compact} bind:value {...input} />
+<InputField {label} {type} {error} {externalErrorId} hint={fieldHint} {full} bind:value {...input} />

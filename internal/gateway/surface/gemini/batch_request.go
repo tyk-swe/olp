@@ -23,14 +23,12 @@ import (
 )
 
 type batchInput struct {
-	Source       oif.Document
-	Body         []byte
-	Upstream     []byte
-	Expected     *int64
-	Keys         []string
-	LocalFileID  string
-	UpstreamFile string
-	DisplayName  *string
+	Source      oif.Document
+	Body        []byte
+	Upstream    []byte
+	Expected    *int64
+	Keys        []string
+	LocalFileID string
 }
 
 func validateBatch(body []byte, slug string) (batchInput, *fault.Error) {
@@ -60,7 +58,7 @@ func validateBatch(body []byte, slug string) (batchInput, *fault.Error) {
 	}
 	return batchInput{
 		Source: doc, Body: body, Upstream: upstreamBatch(displayName, source, upstreamFile, keys), Expected: expected, Keys: keys,
-		LocalFileID: localFileID, UpstreamFile: upstreamFile, DisplayName: displayName,
+		LocalFileID: localFileID,
 	}, nil
 }
 

@@ -47,6 +47,22 @@ func (p *Runner) member(r *http.Request, caller Caller, in request) *kernel.Memb
 	return p.generate(r, kernel.Member{UserID: caller.UserID, Preferences: in.Routing, Document: in.Request, Admit: caller.Admit})
 }
 
+// attachedTools resolves the MCP tools referenced by a request that declares
+// them, merging them with the inline schemas the caller already supplied.
+func (p *Runner) attachedTools(r *http.Request, caller Caller, in request) ([]tool, map[string]ResolvedTool, error) {
+	if !in.hasAttachedTools() {
+		return nil, nil, nil
+	}
+	if p.tools == nil {
+		return nil, nil, problem.Fail(http.StatusServiceUnavailable, "mcp_tools_unavailable", "MCP tool execution is not available in this Playground.")
+	}
+	resolved, err := p.tools.ResolveTools(r.Context(), caller, in.MCPServers, in.Toolsets, in.toolExecutionMode())
+	if err != nil {
+		return nil, nil, err
+	}
+	return mergeAndCheckTools(in.Tools, resolved)
+}
+
 func (p *Runner) Handle(r *http.Request, caller Caller) (Result, error) {
 	var in request
 	if err := httpwire.DecodeJSON(r, &in); err != nil {
@@ -55,22 +71,9 @@ func (p *Runner) Handle(r *http.Request, caller Caller) (Result, error) {
 	if err := in.validate(false); err != nil {
 		return Result{}, err
 	}
-	var (
-		extraTools   []tool
-		resolvedByNm map[string]ResolvedTool
-	)
-	if in.hasAttachedTools() {
-		if p.tools == nil {
-			return Result{}, problem.Fail(http.StatusServiceUnavailable, "mcp_tools_unavailable", "MCP tool execution is not available in this Playground.")
-		}
-		resolved, err := p.tools.ResolveTools(r.Context(), caller, in.MCPServers, in.Toolsets, in.toolExecutionMode())
-		if err != nil {
-			return Result{}, err
-		}
-		extraTools, resolvedByNm, err = mergeAndCheckTools(in.Tools, resolved)
-		if err != nil {
-			return Result{}, err
-		}
+	extraTools, resolvedByNm, err := p.attachedTools(r, caller, in)
+	if err != nil {
+		return Result{}, err
 	}
 	run := p.member(r, caller, in)
 	parsed, err := in.parse(in.operation(), "unary", run, extraTools...)

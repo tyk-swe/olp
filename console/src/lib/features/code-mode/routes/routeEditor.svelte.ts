@@ -24,9 +24,9 @@ import {
 import { codeQueries } from '../queries.svelte.js';
 import { initialRouteDraft, needsGeminiTranslation, validateRoute, type RouteDraft } from './routeDraft.js';
 
-export type RouteEditorInitial = { current: CodeRoute | undefined; paid: boolean };
+type RouteEditorInitial = { current: CodeRoute | undefined; paid: boolean };
 
-export type RouteEditorInputs = {
+type RouteEditorInputs = {
   projectId: string;
   pools: CodePool[];
   providers: PaidTargetOption[];

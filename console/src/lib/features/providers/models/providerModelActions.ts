@@ -13,9 +13,9 @@ import {
 import { activateProvider } from '../providers';
 import { activationReceipt, type ProviderWrite } from '../providerWrite';
 
-export type BatchModelFailure = { providerId: string; providerName: string; message: string };
+type BatchModelFailure = { providerId: string; providerName: string; message: string };
 
-export type BatchModelChangeResult = {
+type BatchModelChangeResult = {
   updatedModelIds: string[];
   appliedCount: number;
   savedCount: number;
