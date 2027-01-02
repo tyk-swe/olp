@@ -1,6 +1,7 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -161,6 +162,51 @@ func TestFormatSSEFrameAndApplyObservedUsage(t *testing.T) {
 	withUnits := applyTerminalUnits(u, &units)
 	if withUnits.MediaUnits == nil || *withUnits.MediaUnits != "2" || u.MediaUnits != nil {
 		t.Fatalf("applyTerminalUnits did not preserve immutability: got %+v, original %+v", withUnits, u)
+	}
+}
+
+func TestFormatSSEFrameSanitizesLineEndings(t *testing.T) {
+	t.Parallel()
+	id := "evt-1\rid: forged\n"
+	retry := uint64(500)
+	event := "speech.audio.delta\revent: injected\n"
+	frame := sse.Frame{
+		ID:      &id,
+		RetryMS: &retry,
+		Event:   &event,
+		Data:    "hello\rworld\r\nok\revent: fake\r\rdata: second",
+	}
+
+	for _, strict := range []bool{false, true} {
+		encoded := formatSSEFrame(frame, strict)
+		if bytes.IndexByte(encoded, '\r') >= 0 {
+			t.Fatalf("strict=%v emitted raw CR: %q", strict, encoded)
+		}
+		dec := sse.NewDecoder(bytes.NewReader(encoded), len(encoded))
+		got, err := dec.NextFrame()
+		if err != nil {
+			t.Fatalf("strict=%v NextFrame error = %v", strict, err)
+		}
+		if strict {
+			if got.ID == nil || *got.ID != "evt-1id: forged" {
+				t.Fatalf("strict=%v decoded ID = %v, want %q", strict, got.ID, "evt-1id: forged")
+			}
+			if got.RetryMS == nil || *got.RetryMS != 500 {
+				t.Fatalf("strict=%v decoded RetryMS = %v, want 500", strict, got.RetryMS)
+			}
+		} else if got.ID != nil || got.RetryMS != nil {
+			t.Fatalf("strict=false should omit ID and RetryMS, got %+v", got)
+		}
+		if got.Event == nil || *got.Event != "speech.audio.deltaevent: injected" {
+			t.Fatalf("strict=%v decoded Event = %v, want %q", strict, got.Event, "speech.audio.deltaevent: injected")
+		}
+		wantData := "hello\nworld\nok\nevent: fake\n\ndata: second"
+		if got.Data != wantData {
+			t.Fatalf("strict=%v decoded Data = %q, want %q", strict, got.Data, wantData)
+		}
+		if extra, err := dec.NextFrame(); err != io.EOF {
+			t.Fatalf("strict=%v split into extra frame (%+v, %v)", strict, extra, err)
+		}
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 )
 
 const hexDigits = "0123456789abcdef"
@@ -214,42 +215,19 @@ func Position(v oif.Value) (int, bool) {
 }
 
 func SSEFrame(event, payload string) []byte {
-	hasNewline := strings.IndexByte(payload, '\n') >= 0 || strings.IndexByte(payload, '\r') >= 0
-	if !hasNewline {
-		extra := 8
-		if event != "" {
-			extra += len(event) + 8
+	data := payload
+	if strings.ContainsAny(payload, "\r\n") {
+		var compact bytes.Buffer
+		compact.Grow(len(payload))
+		if json.Compact(&compact, []byte(payload)) == nil {
+			data = compact.String()
 		}
-		out := make([]byte, 0, len(payload)+extra)
-		if event != "" {
-			out = append(out, "event: "...)
-			out = append(out, event...)
-			out = append(out, '\n')
-		}
-		out = append(out, "data: "...)
-		out = append(out, payload...)
-		return append(out, '\n', '\n')
 	}
-	var compact bytes.Buffer
-	compact.Grow(len(payload) + len(event) + 16)
+	var eventPtr *string
 	if event != "" {
-		compact.WriteString("event: ")
-		compact.WriteString(event)
-		compact.WriteByte('\n')
+		eventPtr = &event
 	}
-	compact.WriteString("data: ")
-	if json.Compact(&compact, []byte(payload)) != nil {
-		compact.Reset()
-		if event != "" {
-			compact.WriteString("event: ")
-			compact.WriteString(event)
-			compact.WriteByte('\n')
-		}
-		compact.WriteString("data: ")
-		compact.WriteString(strings.ReplaceAll(payload, "\n", " "))
-	}
-	compact.WriteString("\n\n")
-	return compact.Bytes()
+	return (sse.Frame{Event: eventPtr, Data: data}).EncodeSpaced(sse.EncodeOptions{SingleLine: true})
 }
 
 func AppendJSONString(dst []byte, s string) []byte {

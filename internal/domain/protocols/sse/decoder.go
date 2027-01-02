@@ -171,9 +171,17 @@ func (d *Decoder) NextFrame() (Frame, error) {
 	return Frame{}, d.err
 }
 
+// EncodeOptions configures spaced-format SSE frame serialization.
+type EncodeOptions struct {
+	// SingleLine replaces CRLF, CR, and LF line endings in Data with a single
+	// space instead of splitting Data across multiple "data: " lines.
+	SingleLine bool
+}
+
 // Encode writes the frame in its shortest wire form, with a data line for
-// each line of its data unless it is a control frame. It never takes more
-// bytes than the fields it carries did on the wire.
+// each line of its data unless it is a control frame. Event and ID headers
+// have CR and LF bytes stripped, and Data is split on CRLF, CR, and LF. It
+// never takes more bytes than the fields it carries did on the wire.
 func (f Frame) Encode() []byte {
 	var b bytes.Buffer
 	field := func(name, value string) {
@@ -189,21 +197,127 @@ func (f Frame) Encode() []byte {
 		b.WriteByte('\n')
 	}
 	if f.Event != nil {
-		field("event", *f.Event)
+		field("event", sanitizeHeader(*f.Event))
 	}
 	if f.ID != nil {
-		field("id", *f.ID)
+		field("id", sanitizeHeader(*f.ID))
 	}
 	if f.RetryMS != nil {
 		field("retry", strconv.FormatUint(*f.RetryMS, 10))
 	}
 	if !f.Control {
-		for line := range strings.SplitSeq(f.Data, "\n") {
+		forEachLine(f.Data, func(line string) {
 			field("data", line)
+		})
+	}
+	b.WriteByte('\n')
+	return b.Bytes()
+}
+
+// EncodeSpaced writes the frame in "field: value" form with fields ordered as
+// id, retry, event, and data. Event and ID headers have CR and LF bytes
+// stripped, and an empty Event is omitted. Unless Control is true, Data is
+// either split on CRLF, CR, and LF into multiple "data: " lines or normalized
+// to a single "data: " line when opts.SingleLine is true.
+func (f Frame) EncodeSpaced(opts EncodeOptions) []byte {
+	var b bytes.Buffer
+	extra := len(f.Data) + 16
+	if f.ID != nil {
+		extra += len(*f.ID) + 5
+	}
+	if f.RetryMS != nil {
+		extra += 28
+	}
+	if f.Event != nil {
+		extra += len(*f.Event) + 8
+	}
+	b.Grow(extra)
+	if f.ID != nil {
+		b.WriteString("id: ")
+		b.WriteString(sanitizeHeader(*f.ID))
+		b.WriteByte('\n')
+	}
+	if f.RetryMS != nil {
+		b.WriteString("retry: ")
+		b.WriteString(strconv.FormatUint(*f.RetryMS, 10))
+		b.WriteByte('\n')
+	}
+	if f.Event != nil {
+		if event := sanitizeHeader(*f.Event); event != "" {
+			b.WriteString("event: ")
+			b.WriteString(event)
+			b.WriteByte('\n')
+		}
+	}
+	if !f.Control {
+		if opts.SingleLine {
+			b.WriteString("data: ")
+			writeSingleLine(&b, f.Data)
+			b.WriteByte('\n')
+		} else {
+			forEachLine(f.Data, func(line string) {
+				b.WriteString("data: ")
+				b.WriteString(line)
+				b.WriteByte('\n')
+			})
 		}
 	}
 	b.WriteByte('\n')
 	return b.Bytes()
+}
+
+func sanitizeHeader(s string) string {
+	if !strings.ContainsAny(s, "\r\n") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for {
+		i := strings.IndexAny(s, "\r\n")
+		if i < 0 {
+			b.WriteString(s)
+			return b.String()
+		}
+		b.WriteString(s[:i])
+		s = s[i+1:]
+	}
+}
+
+func forEachLine(s string, fn func(string)) {
+	for {
+		i := strings.IndexAny(s, "\r\n")
+		if i < 0 {
+			fn(s)
+			return
+		}
+		fn(s[:i])
+		if s[i] == '\r' && i+1 < len(s) && s[i+1] == '\n' {
+			s = s[i+2:]
+		} else {
+			s = s[i+1:]
+		}
+	}
+}
+
+func writeSingleLine(b *bytes.Buffer, s string) {
+	if !strings.ContainsAny(s, "\r\n") {
+		b.WriteString(s)
+		return
+	}
+	for {
+		i := strings.IndexAny(s, "\r\n")
+		if i < 0 {
+			b.WriteString(s)
+			return
+		}
+		b.WriteString(s[:i])
+		b.WriteByte(' ')
+		if s[i] == '\r' && i+1 < len(s) && s[i+1] == '\n' {
+			s = s[i+2:]
+		} else {
+			s = s[i+1:]
+		}
+	}
 }
 
 // The splitter owns wire-byte accounting, including blank lines and CRLF.

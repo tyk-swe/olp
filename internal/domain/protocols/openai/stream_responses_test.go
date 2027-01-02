@@ -1,10 +1,13 @@
 package openai
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -105,5 +108,42 @@ func TestResponsesStreamPreservesResponseFailedLifecycle(t *testing.T) {
 	upstream, ok := errors.AsType[*wire.UpstreamError](err)
 	if !ok || upstream.Code != "server_error" || upstream.Message != "generation failed" {
 		t.Fatalf("err = %v, want server_error / generation failed", err)
+	}
+}
+
+func TestEncodeResponsesSSEFrameSanitizesLineEndings(t *testing.T) {
+	t.Parallel()
+	id := "evt-1\rid: forged\n"
+	retry := uint64(300)
+	frame := sse.Frame{ID: &id, RetryMS: &retry}
+	encoded := encodeResponsesSSEFrame(frame, "response.delta\revent: evil\n", "ok\revent: injected\r\ndata: forged")
+
+	if bytes.IndexByte(encoded, '\r') >= 0 {
+		t.Fatalf("encodeResponsesSSEFrame emitted raw CR: %q", encoded)
+	}
+	want := "id: evt-1id: forged\nretry: 300\nevent: response.deltaevent: evil\ndata: ok event: injected data: forged\n\n"
+	if string(encoded) != want {
+		t.Fatalf("encodeResponsesSSEFrame = %q, want %q", encoded, want)
+	}
+
+	dec := sse.NewDecoder(bytes.NewReader(encoded), len(encoded))
+	got, err := dec.NextFrame()
+	if err != nil {
+		t.Fatalf("NextFrame error = %v", err)
+	}
+	if got.ID == nil || *got.ID != "evt-1id: forged" {
+		t.Fatalf("decoded ID = %v, want %q", got.ID, "evt-1id: forged")
+	}
+	if got.RetryMS == nil || *got.RetryMS != 300 {
+		t.Fatalf("decoded RetryMS = %v, want 300", got.RetryMS)
+	}
+	if got.Event == nil || *got.Event != "response.deltaevent: evil" {
+		t.Fatalf("decoded Event = %v, want %q", got.Event, "response.deltaevent: evil")
+	}
+	if got.Data != "ok event: injected data: forged" {
+		t.Fatalf("decoded Data = %q, want %q", got.Data, "ok event: injected data: forged")
+	}
+	if extra, err := dec.NextFrame(); err != io.EOF {
+		t.Fatalf("expected single frame, got extra=(%+v, %v)", extra, err)
 	}
 }

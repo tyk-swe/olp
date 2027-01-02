@@ -11,7 +11,6 @@ import (
 	"math"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	mediacontract "github.com/tyk-swe/olp/internal/connectors/contracts/media"
@@ -423,21 +422,15 @@ func parseMediaEvent(frame sse.Frame, contract *mediacontract.Template, bound me
 }
 
 func formatSSEFrame(frame sse.Frame, strict bool) []byte {
-	var buf bytes.Buffer
-	if strict && frame.ID != nil {
-		buf.WriteString("id: " + *frame.ID + "\n")
+	out := sse.Frame{
+		Event: frame.Event,
+		Data:  frame.Data,
 	}
-	if strict && frame.RetryMS != nil {
-		buf.WriteString("retry: " + strconv.FormatUint(*frame.RetryMS, 10) + "\n")
+	if strict {
+		out.ID = frame.ID
+		out.RetryMS = frame.RetryMS
 	}
-	if frame.Event != nil && *frame.Event != "" {
-		buf.WriteString("event: " + *frame.Event + "\n")
-	}
-	for line := range strings.SplitSeq(frame.Data, "\n") {
-		buf.WriteString("data: " + line + "\n")
-	}
-	buf.WriteByte('\n')
-	return buf.Bytes()
+	return out.EncodeSpaced(sse.EncodeOptions{})
 }
 
 func applyObservedUsage(current *wire.Usage, observed *media.MediaUsage) *wire.Usage {
