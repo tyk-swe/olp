@@ -376,21 +376,46 @@ func (s *Store) DeactivateAccount(ctx context.Context, accountID, reason string,
 	if reason == "" {
 		reason = "account_deactivated"
 	}
+	var health string
+	var providerID *string
+	err := s.pool.QueryRow(ctx, `SELECT health, provider_id::text FROM olp.code_accounts WHERE id=$1`, accountID).Scan(&health, &providerID)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && health == "deactivated") {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var credentialID *string
+	scopes := []database.Scope{database.Authority(database.Exclusive)}
+	lockedProvider := ""
+	if providerID != nil && *providerID != "" {
+		lockedProvider = *providerID
+		scopes = append(scopes, database.Root("providers", lockedProvider, database.Exclusive))
+	}
+	if err := database.Acquire(ctx, tx, scopes...); err != nil {
+		return err
+	}
+	var credentialID, updatedProviderID *string
 	err = tx.QueryRow(ctx, `UPDATE olp.code_accounts
 		SET health='deactivated',health_observed_at=$2,unavailable_until=NULL
 		WHERE id=$1 AND health<>'deactivated'
-		RETURNING credential_id::text`, accountID, observedAt).Scan(&credentialID)
+		RETURNING credential_id::text, provider_id::text`, accountID, observedAt).Scan(&credentialID, &updatedProviderID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	updatedProvider := ""
+	if updatedProviderID != nil {
+		updatedProvider = *updatedProviderID
+	}
+	if updatedProvider != lockedProvider {
+		return errors.New("code account provider changed during deactivation")
 	}
 	if credentialID != nil && *credentialID != "" {
 		if _, err = grants.Lapse(ctx, tx, *credentialID, reason); err != nil {
