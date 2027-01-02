@@ -340,9 +340,15 @@ func (s *Store) completeGrantTx(ctx context.Context, tx pgx.Tx, item flowRecord,
 		return "", refreshErr
 	}
 	grantID := ids.New()
-	_, insertErr := tx.Exec(ctx, `INSERT INTO olp.mcp_user_grants(id,enrollment_id,server_id,agent_id,project_id,binding,binding_digest,member_id,access_secret_id,refresh_secret_id,expires_at) VALUES($1,$2,NULLIF($3,'')::uuid,NULLIF($4,'')::uuid,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(binding_digest) DO UPDATE SET id=excluded.id,enrollment_id=excluded.enrollment_id,member_id=excluded.member_id,access_secret_id=excluded.access_secret_id,refresh_secret_id=excluded.refresh_secret_id,expires_at=excluded.expires_at,revoked_at=NULL,refresh_attempt_id=NULL,failure_code=NULL`, grantID, item.ID, item.Binding.ServerID, item.Binding.AgentID, item.Binding.ProjectID, item.Binding, item.Binding.Digest(), item.ClaimedBy, accessID, refreshID, token.Expiry)
+	var replacedAccess, replacedRefresh *string
+	insertErr := tx.QueryRow(ctx, `INSERT INTO olp.mcp_user_grants(id,enrollment_id,server_id,agent_id,project_id,binding,binding_digest,member_id,access_secret_id,refresh_secret_id,expires_at) VALUES($1,$2,NULLIF($3,'')::uuid,NULLIF($4,'')::uuid,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(binding_digest) DO UPDATE SET id=excluded.id,enrollment_id=excluded.enrollment_id,member_id=excluded.member_id,access_secret_id=excluded.access_secret_id,refresh_secret_id=excluded.refresh_secret_id,expires_at=excluded.expires_at,revoked_at=NULL,refresh_attempt_id=NULL,failure_code=NULL RETURNING old.access_secret_id::text,old.refresh_secret_id::text`, grantID, item.ID, item.Binding.ServerID, item.Binding.AgentID, item.Binding.ProjectID, item.Binding, item.Binding.Digest(), item.ClaimedBy, accessID, refreshID, token.Expiry).Scan(&replacedAccess, &replacedRefresh)
 	if insertErr != nil {
 		return "", insertErr
+	}
+	if replacedAccess != nil {
+		if _, err := secrets.DeleteByID(ctx, tx, replacedSecretIDs(storedGrant{AccessID: *replacedAccess, RefreshID: replacedRefresh})...); err != nil {
+			return "", err
+		}
 	}
 	if item.SessionID != nil {
 		if _, err := tx.Exec(ctx, `UPDATE olp.mcp_grant_enrollments SET session_secret_id=NULL WHERE id=$1`, item.ID); err != nil {

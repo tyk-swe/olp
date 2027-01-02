@@ -290,6 +290,66 @@ func TestMessagesPingDoesNotStartFirstChunk(t *testing.T) {
 	}
 }
 
+// Anthropic sends only pings while a model is busy. They are the provider's
+// proof of life, relayed where the caller's dialect has them.
+func TestMessagesPingsKeepAnIdleStreamAlive(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, path, surface string
+		relayed             bool
+	}{
+		{"native", "/anthropic/v1/messages", "anthropic", true},
+		{"translated", "/v1/chat/completions", "openai", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, Config{})
+			h.republish(func(snapshot *routing.Snapshot, a, _ routing.Provider) {
+				a.Kind, a.ProfileID = connectors.KindAnthropic, "anthropic-messages"
+				a.Capabilities = []routing.Capability{{Model: modelA, Operation: "generation", Surface: tc.surface, Mode: "streaming"}}
+				snapshot.Providers[a.ID] = a
+				route := snapshot.Routes[routeSlug]
+				route.Targets = route.Targets[:1]
+				route.Targets[0].Timeout = 500
+				snapshot.Routes[routeSlug] = route
+			})
+			h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.Header().Set("Content-Type", "text/event-stream")
+				send := func(data string) {
+					_, _ = io.WriteString(w, "data: "+data+"\n\n")
+					w.(http.Flusher).Flush()
+				}
+				send(`{"type":"message_start","message":{"id":"msg","type":"message","role":"assistant","content":[],"model":"m","usage":{"input_tokens":3,"output_tokens":0}}}`)
+				for range 8 {
+					select {
+					case <-r.Context().Done():
+						return
+					case <-time.After(100 * time.Millisecond):
+					}
+					send(`{"type":"ping"}`)
+				}
+				send(`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`)
+				send(`{"type":"message_stop"}`)
+			})
+			body := strings.TrimSuffix(entryChat, "}") + `,"max_tokens":16,"stream":true}`
+			resp := h.do(t.Context(), http.MethodPost, tc.path, fullKey, []byte(body), map[string]string{"Anthropic-Version": "2023-06-01"})
+			raw, err := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			terminal := "data: [DONE]"
+			if tc.relayed {
+				terminal = "event: message_stop"
+			}
+			if err != nil || !bytes.Contains(raw, []byte(terminal)) {
+				t.Fatalf("the stream did not outlast the target timeout: %d %s %v", resp.StatusCode, raw, err)
+			}
+			if bytes.Contains(raw, []byte("event: ping")) != tc.relayed {
+				t.Fatalf("relayed pings = %t, want %t: %s", !tc.relayed, tc.relayed, raw)
+			}
+		})
+	}
+}
+
 func TestStrictToolsSkipIncompatibleProviders(t *testing.T) {
 	t.Parallel()
 	const body = `{"model":"` + routeSlug + `","input":"hello","tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{},"additionalProperties":false},"strict":true}]}`

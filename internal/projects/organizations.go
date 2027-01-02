@@ -193,7 +193,10 @@ func (s *Server) writeOrganizationMember(r *http.Request, remove bool) (httpkit.
 		var etag string
 		err := tx.QueryRow(r.Context(), "SELECT etag::text FROM olp.organizations WHERE id=$1 FOR UPDATE", id).Scan(&etag)
 		return etag, err
-	}, func(tx pgx.Tx, p authz.Principal, _ string) (httpkit.Reply, access.Event, error) {
+	}, func(tx pgx.Tx, p authz.Principal, etag string) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, etag); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
 		if remove {
 			tag, e := tx.Exec(r.Context(), "DELETE FROM olp.organization_members WHERE organization_id=$1 AND user_id=$2", id, user)
 			if e != nil {

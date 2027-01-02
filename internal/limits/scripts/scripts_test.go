@@ -531,9 +531,9 @@ func TestVerifyCostCallAndInstallSnapshotCallPipeline(t *testing.T) {
 			t.Fatal(err)
 		}
 		calls := []Call{
-			runner.VerifyCostCall(CostCaps{Owner: limits.Owner{ID: owner, Basis: limits.BasisCost}, Daily: "1"}),
-			runner.VerifyCostCall(CostCaps{Owner: limits.Owner{ID: owner, Basis: limits.BasisCharge}, Daily: "1"}),
-			runner.VerifyCostCall(CostCaps{Owner: limits.Owner{ID: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50608", Basis: limits.BasisCost}, Daily: "1"}),
+			runner.VerifyCostCall(CostCaps{Owner: limits.Owner{ID: owner, Basis: limits.BasisCost}, Daily: "1"}, true),
+			runner.VerifyCostCall(CostCaps{Owner: limits.Owner{ID: owner, Basis: limits.BasisCharge}, Daily: "1"}, true),
+			runner.VerifyCostCall(CostCaps{Owner: limits.Owner{ID: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50608", Basis: limits.BasisCost}, Daily: "1"}, true),
 		}
 		errs := runner.RunCalls(t.Context(), calls)
 		if pipelineCount != 1 {

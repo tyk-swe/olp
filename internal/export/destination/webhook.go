@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -46,8 +47,39 @@ func parseCloudEvents(_ Type, settings json.RawMessage) (Spec, error) {
 }
 
 type webhookCredential struct {
-	SigningSecret string            `json:"signing_secret"`
-	Headers       map[string]string `json:"headers"`
+	SigningSecret string            `json:"signing_secret,omitempty"`
+	Headers       map[string]string `json:"headers,omitempty"`
+}
+
+// MergeCredential lays the parts of patch over the stored https credential, so a
+// caller can rotate one part without holding the others. Headers are replaced
+// by name.
+func MergeCredential(spec Spec, stored, patch []byte) ([]byte, error) {
+	switch spec.(type) {
+	case jsonWebhookSpec, cloudEventsSpec:
+	default:
+		return nil, errors.New("only https sinks take a credential patch")
+	}
+	parts, err := parseWebhookCredential(patch, true)
+	if err != nil {
+		return nil, err
+	}
+	merged, err := parseWebhookCredential(stored, false)
+	if err != nil {
+		return nil, err
+	}
+	if parts.SigningSecret != "" {
+		merged.SigningSecret = parts.SigningSecret
+	}
+	if merged.Headers == nil {
+		merged.Headers = parts.Headers
+	} else {
+		for name, value := range parts.Headers {
+			maps.DeleteFunc(merged.Headers, func(kept, _ string) bool { return strings.EqualFold(kept, name) })
+			merged.Headers[name] = value
+		}
+	}
+	return json.Marshal(merged)
 }
 
 func parseWebhookCredential(raw []byte, strict bool) (webhookCredential, error) {

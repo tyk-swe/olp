@@ -39,22 +39,34 @@ describe('generateCodeSnippet', () => {
     expect(ts).toContain('"max_completion_tokens": 1024');
   });
 
-  it('generates Anthropic snippets targeting /v1/messages', () => {
+  // The gateway serves these clients under a surface prefix
+  // (internal/gateway/surface/{anthropic,gemini}/surface.go).
+  it('points Anthropic snippets and SDK base URLs at the /anthropic surface', () => {
     const anthropicInput: CodeExportInput = { ...sampleInput, surface: 'anthropic', stream: false };
-    expect(generateCodeSnippet('curl', anthropicInput)).toContain('https://proxy.example.com/v1/messages');
+    expect(generateCodeSnippet('curl', anthropicInput)).toContain('https://proxy.example.com/anthropic/v1/messages');
     expect(generateCodeSnippet('curl', anthropicInput)).toContain('"system": "You are a concise support engineer."');
-    expect(generateCodeSnippet('python', anthropicInput)).toContain('from anthropic import Anthropic');
-    expect(generateCodeSnippet('typescript', anthropicInput)).toContain("import Anthropic from '@anthropic-ai/sdk'");
+    expect(generateCodeSnippet('python', anthropicInput)).toContain('base_url="https://proxy.example.com/anthropic"');
+    expect(generateCodeSnippet('typescript', anthropicInput)).toContain(
+      'baseURL: "https://proxy.example.com/anthropic"'
+    );
+    expect(generateCodeSnippet('curl', { ...anthropicInput, composer: 'advanced' })).toContain(
+      'https://proxy.example.com/anthropic/v1/messages'
+    );
   });
 
-  it('generates Gemini snippets targeting /v1beta/models/:route', () => {
+  it('points Gemini snippets at the /gemini surface', () => {
     const geminiInput: CodeExportInput = { ...sampleInput, surface: 'gemini', stream: true };
+    const url = 'https://proxy.example.com/gemini/v1beta/models/support-chat:streamGenerateContent?alt=sse';
     const curl = generateCodeSnippet('curl', geminiInput);
-    expect(curl).toContain('https://proxy.example.com/v1beta/models/support-chat:streamGenerateContent?alt=sse');
+    expect(curl).toContain(url);
     expect(curl).toContain('"systemInstruction"');
     expect(curl).toContain('"role": "model"');
-    expect(generateCodeSnippet('python', geminiInput)).toContain('httpx.post');
-    expect(generateCodeSnippet('typescript', geminiInput)).toContain('x-goog-api-key');
+    expect(generateCodeSnippet('python', geminiInput)).toContain(url);
+    expect(generateCodeSnippet('typescript', geminiInput)).toContain(url);
+    expect(generateCodeSnippet('curl', { ...geminiInput, composer: 'advanced' })).toContain(url);
+    expect(generateCodeSnippet('curl', { ...geminiInput, composer: 'advanced', operation: 'token_count' })).toContain(
+      'https://proxy.example.com/gemini/v1beta/models/support-chat:countTokens'
+    );
   });
 
   it('serializes parsed tool definitions for OpenAI, Anthropic, and Gemini across curl, Python, and TypeScript', () => {
@@ -298,7 +310,7 @@ describe('generateCodeSnippet', () => {
       surface: 'anthropic',
       promptReference: { id: 'pub-prompt-1', revisionId: 'rev-999', variables: { customer: 'Acme' } }
     });
-    expect(anthropicPy).toContain('https://proxy.example.com/v1/messages');
+    expect(anthropicPy).toContain('https://proxy.example.com/anthropic/v1/messages');
     expect(anthropicPy).toContain('"olp_prompt"');
     expect(anthropicPy).toContain('"revision_id": "rev-999"');
     expect(anthropicPy).not.toContain('"messages"');
@@ -309,7 +321,7 @@ describe('generateCodeSnippet', () => {
       surface: 'gemini',
       promptReference: { id: 'pub-prompt-1', label: 'staging' }
     });
-    expect(geminiTs).toContain('https://proxy.example.com/v1beta/models/support-chat:generateContent');
+    expect(geminiTs).toContain('https://proxy.example.com/gemini/v1beta/models/support-chat:generateContent');
     expect(geminiTs).toContain('"olp_prompt"');
     expect(geminiTs).toContain('"label": "staging"');
     expect(geminiTs).not.toContain('"contents"');

@@ -128,6 +128,25 @@ describe('promptDefinitionToPlayground & playgroundToPromptDefinition', () => {
     });
   });
 
+  it('keeps a referenced optional variable optional when saving over an existing schema', () => {
+    const built = playgroundToPromptDefinition({
+      systemPrompt: 'Answer {{customer}} in {{locale}} about {{topic}}.',
+      messages: [],
+      input: '',
+      temperature: '',
+      topP: '',
+      maxOutputTokens: '',
+      existingSchema: {
+        type: 'object',
+        properties: { customer: { type: 'string' }, locale: { type: 'string' } },
+        required: ['customer'],
+        additionalProperties: false
+      }
+    });
+
+    expect(built.variable_schema?.required).toEqual(['customer', 'topic']);
+  });
+
   it('builds a PromptDefinition from Playground state with detected variables and defaults', () => {
     const built = playgroundToPromptDefinition({
       systemPrompt: 'You are {{persona}}.',

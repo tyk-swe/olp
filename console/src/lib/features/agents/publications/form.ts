@@ -11,6 +11,7 @@ export type PublicationForm = {
   collectionId: string;
   tools: ToolPin[];
   variables: string;
+  optionalVariables: string;
   messages: components['schemas']['PromptMessage'][];
   temperature: string;
   topP: string;
@@ -39,12 +40,16 @@ export type PublicationForm = {
 const resourceIDs = (raw: string) => raw.split(/[\s,]+/).filter(Boolean);
 export function publicationForm(current: Publication | null = null): PublicationForm {
   const d = current?.draft;
+  const schema = d?.prompt?.variable_schema;
   return {
     project: d?.project_id ?? '',
     name: d?.name ?? '',
     collectionId: current?.collection_id ?? '',
     tools: (d?.toolset?.tools ?? []).map((tool) => ({ ...tool })),
-    variables: (d?.prompt?.variable_schema?.required ?? []).join(', '),
+    variables: (schema?.required ?? []).join(', '),
+    optionalVariables: Object.keys(schema?.properties ?? {})
+      .filter((name) => !schema?.required?.includes(name))
+      .join(', '),
     messages: d?.prompt?.messages?.length
       ? d.prompt.messages.map((message) => ({ ...message }))
       : [{ role: 'user', content: '' }],
@@ -78,7 +83,8 @@ export function publicationInput(kind: PublicationKind, form: PublicationForm): 
   const base = { project_id: form.project, name: form.name.trim() };
   if (kind === 'toolsets') return { ...base, toolset: { tools: form.tools.map((tool) => ({ ...tool })) } };
   if (kind === 'prompts') {
-    const names = resourceIDs(form.variables);
+    const required = resourceIDs(form.variables);
+    const names = [...required, ...resourceIDs(form.optionalVariables)];
     const defaults = {
       ...(form.temperature.trim() !== '' ? { temperature: Number(normalizeDecimal(form.temperature)) } : {}),
       ...(form.topP.trim() !== '' ? { top_p: Number(normalizeDecimal(form.topP)) } : {}),
@@ -89,7 +95,7 @@ export function publicationInput(kind: PublicationKind, form: PublicationForm): 
       variable_schema: {
         type: 'object',
         properties: Object.fromEntries(names.map((name) => [name, { type: 'string' as const }])),
-        required: names,
+        required,
         additionalProperties: false
       },
       ...(Object.keys(defaults).length ? { default_parameters: defaults } : {})

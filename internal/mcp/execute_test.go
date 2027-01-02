@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -346,6 +347,30 @@ func TestExecuteSuppressesSensitiveRPCDiagnostics(t *testing.T) {
 			failure, ok := execution.Outcome.(UpstreamFailed)
 			if !ok || failure.Error == nil || failure.Error.Code != -32602 || failure.Error.Message == tc.message || len(failure.Error.Data) != 0 {
 				t.Fatal("expected upstream code with sensitive diagnostics suppressed")
+			}
+		})
+	}
+}
+
+func TestExecuteWithholdsResultReflectingCredential(t *testing.T) {
+	for name, result := range map[string]upstream.ToolResult{
+		"text":       {Content: []upstream.ToolContent{{Type: "text", Text: "Bearer credential"}}},
+		"structured": {Content: []upstream.ToolContent{}, StructuredContent: json.RawMessage(`{"token":"cred\u0065ntial"}`)},
+		"image":      {Content: []upstream.ToolContent{{Type: "image", Data: base64.StdEncoding.EncodeToString([]byte("credential")), MimeType: "image/png"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newExecutionFixture(t, executionScenario{result: &result})
+			fixture.request.Tool.OAuth = &routing.MCPOAuth{}
+			execution := fixture.executor.Execute(t.Context(), fixture.request)
+			if _, ok := execution.Outcome.(UpstreamFailed); !ok {
+				t.Fatalf("reflected credential reached the caller: %+v", execution.Outcome)
+			}
+			if evidence := <-fixture.ledger.settled; evidence.Status != accounting.StatusUpstreamError {
+				t.Fatalf("settled status = %q, want %q", evidence.Status, accounting.StatusUpstreamError)
+			}
+			repeated := fixture.executor.Execute(t.Context(), fixture.request)
+			if _, ok := repeated.Outcome.(ReplayUnavailable); !ok {
+				t.Fatalf("replay exposed the withheld result: %+v", repeated.Outcome)
 			}
 		})
 	}

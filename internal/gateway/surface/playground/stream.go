@@ -1,6 +1,9 @@
 package playground
 
 import (
+	"bytes"
+	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -45,15 +48,7 @@ func (p *Runner) Stream(w http.ResponseWriter, r *http.Request, caller Caller) e
 	}
 	sw := &streamWriter{w: w, maxTotal: p.maxResponseBytes}
 	if !in.hasAttachedTools() {
-		out, trail := run.Run(r.Context(), parsed, sw.emit)
-		if out.Cancelled {
-			return nil
-		}
-		if out.Err != nil && !sw.committed {
-			return problem.Fail(out.Err.Status, out.Err.Code, out.Err.Message)
-		}
-		sw.finish(trail, out, nil)
-		return nil
+		return p.streamSingleTurn(r.Context(), in, parsed, sw, run.Run)
 	}
 	loop, err := p.runToolLoop(r.Context(), in, parsed, resolvedByNm, true, run.Run, loopHooks{
 		onFrame:      sw.emit,
@@ -70,6 +65,44 @@ func (p *Runner) Stream(w http.ResponseWriter, r *http.Request, caller Caller) e
 		return problem.Fail(loop.outcome.Err.Status, loop.outcome.Err.Code, loop.outcome.Err.Message)
 	}
 	sw.finish(loop.trail, loop.outcome, loop.toolExecutions)
+	return nil
+}
+
+// streamSingleTurn relays a run with no attached tools. The caller answers
+// inline tool calls itself, so the done event has to report them: a request that
+// declares tools keeps its frames and decodes the calls from them.
+func (p *Runner) streamSingleTurn(ctx context.Context, in request, parsed kernel.ParsedRequest, sw *streamWriter, execTurn turnRunner) error {
+	var frames bytes.Buffer
+	emit := sw.emit
+	if len(in.Tools) > 0 {
+		// sw.emit refuses frames past the response budget, which bounds the buffer.
+		emit = func(frame []byte) error {
+			if err := sw.emit(frame); err != nil {
+				return err
+			}
+			_, _ = frames.Write(frame)
+			return nil
+		}
+	}
+	out, trail := execTurn(ctx, parsed, emit)
+	if out.Cancelled {
+		return nil
+	}
+	if out.Err != nil && !sw.committed {
+		return problem.Fail(out.Err.Status, out.Err.Code, out.Err.Message)
+	}
+	if out.Err == nil && out.Completion != nil && frames.Len() > 0 {
+		completion, err := decodeStreamCompletion(parsed.Request.Family, frames.Bytes(), int(min(p.maxResponseBytes, 1<<20)), cmp.Or(trail.Route, in.Model))
+		switch {
+		case err != nil:
+			// A turn cut short mid-call does not decode. The run itself succeeded,
+			// so it finishes without tool calls to answer.
+			out.Completion.ToolCalls = nil
+		case len(completion.ToolCalls) > 0:
+			out.Completion.ToolCalls = completion.ToolCalls
+		}
+	}
+	sw.finish(trail, out, nil)
 	return nil
 }
 
@@ -155,6 +188,9 @@ func (sw *streamWriter) finish(trail kernel.MemberTrail, out *kernel.Outcome, to
 		meta["tool_executions"] = toolExecutions
 	}
 	if out.Completion != nil {
+		if len(out.Completion.ToolCalls) > 0 {
+			meta["tool_calls"] = toolCallViews(out.Completion.ToolCalls)
+		}
 		if out.Completion.ProviderModel != "" {
 			meta["provider_model"] = out.Completion.ProviderModel
 		} else {

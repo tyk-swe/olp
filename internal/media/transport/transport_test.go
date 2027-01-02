@@ -77,7 +77,6 @@ func newTestTransport(t *testing.T, server *httptest.Server, spool *staging.Spoo
 	t.Helper()
 	policy := loopbackPolicy()
 	tr := New(Deps{
-		Client:           server.Client(),
 		Auth:             connectortransport.NewAuth(policy, func(string) string { return "" }),
 		Egress:           policy,
 		Spool:            spool,
@@ -407,7 +406,6 @@ func TestFormOutboundPanicRecovery(t *testing.T) {
 
 	policy := loopbackPolicy()
 	tr := New(Deps{
-		Client:           client,
 		Auth:             connectortransport.NewAuth(policy, func(string) string { return "" }),
 		Egress:           policy,
 		MaxResponseBytes: 1 << 20,
@@ -920,7 +918,6 @@ func TestCollectBoundAndContextCancellation(t *testing.T) {
 
 	policy := loopbackPolicy()
 	tr := New(Deps{
-		Client:           srv.Client(),
 		Auth:             connectortransport.NewAuth(policy, func(string) string { return "" }),
 		Egress:           policy,
 		MaxResponseBytes: 32,

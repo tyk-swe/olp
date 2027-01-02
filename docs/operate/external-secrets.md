@@ -130,8 +130,15 @@ Reference-only versions store metadata rather than copied credential values.
 The sole runtime credential source caches at most 128 resolved values for one
 minute, negatively caches failed resolutions for five seconds, coalesces
 concurrent reads, evicts the least recently used idle entry when full, and
-clears expired or evicted buffers. Failed reads never serve expired values or
-fall back to a sealed credential. Route plans mark unavailable references as
+clears expired or evicted buffers. The gateway's five-second poll renews a
+cached value during the last ten seconds before it expires. Neither expiry nor
+a pending lookup makes a credential ineligible, and a request that finds no
+current value waits for the lookup. The gateway limits each lookup to five
+seconds and lets it finish even if the request that started it gives up. A
+failed early renewal keeps the cached value until it expires. Failed reads
+never serve expired values or fall back to a sealed credential. A reference
+that failed to resolve stays ineligible until a lookup succeeds, and route
+plans mark it as
 `credential_external_secret_unavailable`. Ordinary revocation and the 60-second
 authority-age boundary continue to take precedence. The gateway rechecks
 credential eligibility after each remote lookup, including for historical

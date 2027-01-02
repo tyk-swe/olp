@@ -219,7 +219,7 @@ func telemetryDimensionExpression(q *filterQuery, f Filters, dimension Dimension
 	case DimensionRoute:
 		return "r.route_slug"
 	case DimensionProvider:
-		return "COALESCE(a.provider_id::text, '')"
+		return "COALESCE(a.provider_id::text, 'unconfigured')"
 	case DimensionModel:
 		return "a.upstream_model"
 	case DimensionAPIKey:

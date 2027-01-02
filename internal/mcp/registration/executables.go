@@ -112,6 +112,9 @@ func (s *Server) permitExecutable(r *http.Request, _ authz.Principal) (httpkit.R
 		return httpkit.Reply{}, problem.Fail(http.StatusConflict, "executable_changed", "The executable changed. Review the installed build again.")
 	}
 	return access.Transact(s.access, r, access.Change("mcp_executable_permissions", r.PathValue("executable")), access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+		if err := s.access.ConsumeRecent(r, tx, principal, "mcp_executable_permit", ""); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
 		if _, err := tx.Exec(r.Context(), "INSERT INTO olp.mcp_executable_permissions(executable,digest,approved_by) VALUES($1,$2,$3) ON CONFLICT(executable,digest) DO NOTHING", file.Name, file.Digest, principal.UserID()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

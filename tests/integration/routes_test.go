@@ -12,13 +12,67 @@ import (
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/promotion/admin"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/routes"
+	"github.com/tyk-swe/olp/internal/routes/simulate"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness"
 )
+
+// A budget group's lifetime cap is a cost cap to the gateway, so the preview
+// refuses work that has no cost bound under it.
+func TestRoutingPreviewAppliesBudgetGroupLifetimeCap(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, projectID := keyOwner(t, pool)
+	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		simulate.NewAPI(server, simulate.Config{}).Register(mux)
+	})
+	providerID, targetID := uuid.NewString(), uuid.NewString()
+	route := routing.Route{
+		ID: uuid.NewString(), Slug: "decide", Operations: []string{"decision"}, OverallTimeout: 1000, MaxAttempts: 1, ProjectID: &projectID,
+		Fidelity: routing.RouteFidelity{Mode: routing.FidelityTransformed},
+		Targets:  []routing.Target{{ID: targetID, RoutingID: targetID, ProviderID: providerID, ProviderModel: "model", Weight: 1, Timeout: 1000}},
+	}
+	route.RoutingID = route.ID
+	snapshot := &routing.Snapshot{
+		Generation: routing.Generation{ID: uuid.NewString(), Ordinal: 1},
+		Routes:     map[string]routing.Route{route.Slug: route},
+		Providers: map[string]routing.Provider{providerID: {
+			ID: providerID, Name: "decider", Enabled: true, RevisionID: uuid.NewString(), ProjectID: &projectID,
+			Identity:     config.Identity[string]{Kind: "gemini", ProfileID: "gemini-decisions", ProfileRevision: "1"},
+			Options:      config.Options[string]{VendorID: "google"},
+			Capabilities: []routing.Capability{{Model: "model", Operation: "decision", Surface: "gemini", Mode: "unary"}},
+			Slots:        []routing.Slot{{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}},
+		}},
+	}
+	if err := snapshot.Compile(); err != nil {
+		t.Fatal(err)
+	}
+	digest, err := snapshot.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, pool, `INSERT INTO olp.runtime_releases(id,sequence,sha256,snapshot,created_by) VALUES($1,1,$2,$3,$4)`,
+		uuid.NewString(), digest, encoded(t, snapshot), owner)
+	groupID, keyID := uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.budget_groups(id,name,project_id,etag,created_by,total_cost_limit) VALUES($1,'lifetime',$2,$1,$3,10)`, groupID, projectID, owner)
+	mustExec(t, pool, `INSERT INTO olp.api_keys(id,lookup_id,digest,name,created_by,policy,etag,project_id,budget_group_id)
+		VALUES($1::uuid,$1::text,decode(repeat('00',32),'hex'),'preview',$2,'{"scopes":["inference"]}',$1::uuid,$3,$4)`, keyID, owner, projectID, groupID)
+
+	reply := expectStatus(t, "preview", client.call(t, "POST", "/api/v1/routing/simulate", "",
+		string(encoded(t, map[string]any{"operation": map[string]any{"operation": "decision", "route": route.Slug}, "surface": "gemini", "mode": "unary", "api_key_id": keyID}))), http.StatusOK)
+	var decisions []routing.Decision
+	if err := json.Unmarshal(reply.body, &decisions); err != nil {
+		t.Fatal(err)
+	}
+	if len(decisions) != 1 || decisions[0].Eligible || decisions[0].Reason == nil || *decisions[0].Reason != routing.UnboundedWorkBudget {
+		t.Fatalf("preview = %s, want an %s refusal", reply.body, routing.UnboundedWorkBudget)
+	}
+}
 
 func TestRoutePromotionComparesNormalizedDraft(t *testing.T) {
 	t.Parallel()

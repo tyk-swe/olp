@@ -1627,6 +1627,14 @@
             ],
             "additionalProperties": true
           },
+          "credential_patch": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "description": "Parts of an https sink credential laid over the stored one: signing_secret and headers replaced by name. Parts left out are kept. Cannot be combined with credential, and cannot change the destination of a sink that has a stored credential."
+          },
           "enabled": {
             "type": "boolean"
           },

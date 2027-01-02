@@ -96,8 +96,8 @@ func TestPausedAPIKeyRefusesEverySecretUntilResume(t *testing.T) {
 	}
 	s.Eventually("newest secret serving after resume", harness.StartupLimit, serves(replacement["secret"].(string)))
 	for _, retired := range []string{rotated["secret"].(string), created["secret"].(string)} {
-		if status, raw := call(retired); status == http.StatusOK {
-			t.Fatalf("retired secret served after resume: %s", describe(status, raw))
+		if status, raw := call(retired); status != http.StatusUnauthorized || !strings.Contains(string(raw), "invalid_api_key") {
+			t.Fatalf("retired secret after resume: %s, want 401 invalid_api_key", describe(status, raw))
 		}
 	}
 

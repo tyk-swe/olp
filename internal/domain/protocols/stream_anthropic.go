@@ -383,7 +383,7 @@ func (st *anthropicStreamState) applyMessageDelta(root oif.Value) error {
 	return err
 }
 
-func streamAnthropicEvents(r io.Reader, limit int, route string, emit wire.Emit, emitDoc docEmitter, observe func(oif.Event) error) (*wire.Completion, error) {
+func streamAnthropicEvents(r io.Reader, limit int, route string, emit wire.Emit, emitDoc docEmitter, observe func(oif.Event) error, keepalive func()) (*wire.Completion, error) {
 	st := &anthropicStreamState{
 		c: &wire.Completion{}, limit: limit, quotedRoute: wire.QuoteJSON(route),
 		native: emitDoc == nil, blocks: map[int64]*contentBlock{},
@@ -414,6 +414,16 @@ func streamAnthropicEvents(r io.Reader, limit int, route string, emit wire.Emit,
 			return protocolError("invalid stream error")
 		}
 		if kind == "ping" {
+			// A ping before message_start is dropped: relaying it would commit
+			// the response and forfeit failover.
+			switch {
+			case !st.started:
+			case emitDoc == nil:
+				encoded = emitSortedObjectSSE(kind, doc.Raw(), root, "", "", false)
+			case keepalive != nil:
+				// Another dialect has no ping to relay.
+				keepalive()
+			}
 			return nil
 		}
 		if err := st.apply(kind, root); err != nil {

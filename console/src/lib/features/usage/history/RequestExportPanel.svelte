@@ -95,6 +95,9 @@
 
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let loadController: AbortController | undefined;
+  // A list response applies only if it was requested after whatever `jobs` already reflects.
+  let listSequence = 0;
+  let appliedSequence = 0;
 
   function stopPolling() {
     if (pollTimer !== undefined) {
@@ -161,9 +164,13 @@
       jobsLoading = true;
       jobsError = null;
     }
+    const sequence = ++listSequence;
     try {
       const res = await listRequestExports();
-      jobs = res.items;
+      if (sequence > appliedSequence) {
+        appliedSequence = sequence;
+        jobs = res.items;
+      }
     } catch (err) {
       if (!silent) {
         jobsError = errorMessage(err, 'Export jobs could not be refreshed.');
@@ -176,6 +183,11 @@
   }
 
   void loadInitial();
+
+  function applyJobChange(next: RequestExportJob[]) {
+    appliedSequence = listSequence;
+    jobs = next;
+  }
 
   function toggleField(field: string) {
     if (isFieldDisabled(field)) return;
@@ -259,7 +271,7 @@
         filters: buildExportFilters()
       };
       const created = await createRequestExport(payload);
-      jobs = [created, ...jobs.filter((j) => j.id !== created.id)];
+      applyJobChange([created, ...jobs.filter((j) => j.id !== created.id)]);
     } catch (err) {
       actionError = errorMessage(err, 'The export job could not be created.');
     } finally {
@@ -272,7 +284,7 @@
     busyJobId = job.id;
     try {
       const updated = await cancelRequestExport(job.id);
-      jobs = jobs.map((j) => (j.id === updated.id ? updated : j));
+      applyJobChange(jobs.map((j) => (j.id === updated.id ? updated : j)));
     } catch (err) {
       actionError = errorMessage(err, 'The export job could not be cancelled.');
     } finally {
@@ -285,7 +297,7 @@
     busyJobId = job.id;
     try {
       await deleteRequestExport(job.id);
-      jobs = jobs.filter((j) => j.id !== job.id);
+      applyJobChange(jobs.filter((j) => j.id !== job.id));
       await focusAfterRemoval({
         index,
         getItems: () => jobsSectionEl?.querySelectorAll<HTMLElement>('.job-row button') ?? [],

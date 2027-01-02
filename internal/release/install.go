@@ -296,7 +296,7 @@ func (m *Manager) prepareDependencies(ctx context.Context, candidate *releaseCan
 		}
 		candidate.pins = append(candidate.pins, unpin)
 	}
-	return m.refreshReferences(ctx, candidate.release.references)
+	return m.refreshReferences(ctx, candidate.release.references, 0)
 }
 
 // publishRelease advances release identity and its initial grant membership

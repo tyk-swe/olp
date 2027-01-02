@@ -238,7 +238,38 @@ func (s stateSurface) continueUpload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// claim lets one request at a time, on any replica, send the chunk at the
+// session's offset. The lease outlives every step that can still end it.
+func (u upload) claim(ctx context.Context) *fault.Error {
+	lease := time.Duration(u.route.OverallTimeout)*time.Millisecond + refs.CommitTimeout
+	err := u.gemini.ClaimGeminiUploadChunk(ctx, u.session.UUID, u.state.offset, lease)
+	if errors.Is(err, resources.ErrTransition) {
+		return fault.ServerError(http.StatusConflict, "resource_transition", "Another request holds or has already sent this Gemini upload chunk; query the session offset before retrying.")
+	}
+	if err != nil {
+		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The Gemini upload chunk could not be reserved.")
+	}
+	return nil
+}
+
+func (u upload) endChunk(ctx context.Context, offset int64) error {
+	commitCtx, stop := refs.CommitContext(ctx)
+	defer stop()
+	return u.gemini.EndGeminiUploadChunk(commitCtx, u.session.UUID, offset)
+}
+
+// release leaves the offset unchanged so the client can send the chunk again.
+func (u upload) release(ctx context.Context) {
+	if err := u.endChunk(ctx, u.state.offset); err != nil && !errors.Is(err, resources.ErrNotFound) {
+		u.kernel.Log.Warn("Gemini upload chunk claim could not be released", "resource_id", u.session.ID, "error", err)
+	}
+}
+
 func (u upload) transfer(ctx context.Context, staged chunk) {
+	if err := u.claim(ctx); err != nil {
+		u.kernel.Entry.Refuse(u.x, u.w, err)
+		return
+	}
 	resp, err := u.send(ctx, staged)
 	if err != nil {
 		u.kernel.Entry.Refuse(u.x, u.w, err)
@@ -441,6 +472,7 @@ func (u upload) uploadURL(ctx context.Context) (string, *fault.Error) {
 func (u upload) send(ctx context.Context, staged chunk) (*kernel.PinnedResponse, *fault.Error) {
 	uploadURL, err := u.uploadURL(ctx)
 	if err != nil {
+		u.release(ctx)
 		return nil, err
 	}
 	headers := http.Header{
@@ -461,16 +493,15 @@ func (u upload) send(ctx context.Context, staged chunk) (*kernel.PinnedResponse,
 	}
 	if failure.Acceptance.Unresolved() || failure.Status == http.StatusNotFound || failure.Status == http.StatusGone {
 		u.fail()
+	} else {
+		u.release(ctx)
 	}
 	return nil, kernel.UpstreamError(failure)
 }
 
 func (u upload) advance(ctx context.Context, resp *kernel.PinnedResponse, offset int64) {
 	resp.Exchange.Complete(kernel.ClassSuccess)
-	metadata, _ := json.Marshal(map[string]int64{"offset": offset})
-	commitCtx, stop := refs.CommitContext(ctx)
-	err := u.store.Update(commitCtx, u.session.ID, "active", metadata, nil)
-	stop()
+	err := u.endChunk(ctx, offset)
 	if errors.Is(err, resources.ErrNotFound) {
 		u.kernel.Entry.Refuse(u.x, u.w, fault.ServerError(http.StatusConflict, "resource_transition", "The Gemini upload session is no longer active."))
 		return

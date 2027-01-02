@@ -27,6 +27,8 @@
       editor.maxAttempts = 1;
     } else {
       update(null);
+      // The server refuses the passthrough operation without a binding.
+      editor.operations = editor.operations.filter((operation) => operation !== 'passthrough');
     }
   }
   function patch(change: Partial<PassthroughConfig>) {

@@ -211,9 +211,29 @@ func ReflectsCredential(payload any, credential []byte) bool {
 	return json.Unmarshal(encoded, &decoded) != nil || reflectsCredential(decoded, token)
 }
 
-// ReflectsCredential reports whether any decoded content or structured payload echoes the stored credential.
+// ReflectsCredential reports whether any decoded content or structured payload, including decoded base64 blobs, echoes the stored credential.
 func (r ToolResult) ReflectsCredential(credential []byte) bool {
-	return ReflectsCredential(r, credential)
+	if ReflectsCredential(r, credential) {
+		return true
+	}
+	return slices.ContainsFunc(r.Content, func(content ToolContent) bool {
+		return content.blobReflectsCredential(credential)
+	})
+}
+
+func (c ToolContent) blobReflectsCredential(credential []byte) bool {
+	if c.Data != "" && base64ReflectsCredential(c.Data, credential) {
+		return true
+	}
+	return c.Resource != nil && c.Resource.Blob != nil && base64ReflectsCredential(*c.Resource.Blob, credential)
+}
+
+func base64ReflectsCredential(encoded string, credential []byte) bool {
+	if len(credential) == 0 {
+		return false
+	}
+	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	return err != nil || bytes.Contains(decoded, credential)
 }
 
 // ReflectsCredential reports whether any resource content, including decoded base64 blobs, echoes the stored credential.
@@ -221,18 +241,9 @@ func (r ReadResourceResult) ReflectsCredential(credential []byte) bool {
 	if ReflectsCredential(r, credential) {
 		return true
 	}
-	if len(credential) == 0 {
-		return false
-	}
-	for _, item := range r.Contents {
-		if item.Blob != nil {
-			decoded, err := base64.StdEncoding.DecodeString(*item.Blob)
-			if err != nil || bytes.Contains(decoded, credential) {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(r.Contents, func(item ResourceContents) bool {
+		return item.Blob != nil && base64ReflectsCredential(*item.Blob, credential)
+	})
 }
 
 // ReflectsCredential reports whether any prompt message content echoes the stored credential.
@@ -240,24 +251,9 @@ func (r GetPromptResult) ReflectsCredential(credential []byte) bool {
 	if ReflectsCredential(r, credential) {
 		return true
 	}
-	if len(credential) == 0 {
-		return false
-	}
-	for _, msg := range r.Messages {
-		if msg.Content.Data != "" {
-			decoded, err := base64.StdEncoding.DecodeString(msg.Content.Data)
-			if err != nil || bytes.Contains(decoded, credential) {
-				return true
-			}
-		}
-		if msg.Content.Resource != nil && msg.Content.Resource.Blob != nil {
-			decoded, err := base64.StdEncoding.DecodeString(*msg.Content.Resource.Blob)
-			if err != nil || bytes.Contains(decoded, credential) {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(r.Messages, func(msg PromptMessage) bool {
+		return msg.Content.blobReflectsCredential(credential)
+	})
 }
 
 type toolListParams struct {

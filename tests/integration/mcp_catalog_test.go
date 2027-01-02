@@ -3,12 +3,15 @@
 package integration_test
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -29,6 +32,7 @@ import (
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
+	"github.com/tyk-swe/olp/internal/mcp/stdio"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -148,6 +152,38 @@ func TestMCPReleaseServesAllRegisteredServers(t *testing.T) {
 	if err := snapshot.Compile(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestMCPExecutablePermitRequiresRecentAuthentication(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	ownerID, _ := keyOwner(t, pool)
+	directory := t.TempDir()
+	build := []byte("#!/bin/sh\n")
+	if err := os.WriteFile(filepath.Join(directory, "tool"), build, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		registration.New(server, &egress.Policy{}, registration.NewExecutables(stdio.New(directory), pool), security.store, nil).Register(mux)
+	})
+	body := fmt.Sprintf(`{"digest":"%x","acknowledge_risk":true}`, sha256.Sum256(build))
+	permit := func(want int) {
+		t.Helper()
+		if got := client.call(t, http.MethodPost, "/api/v1/mcp-executables/tool/permit", "", body); got.status != want {
+			t.Fatalf("permit = %d %s, want %d", got.status, got.body, want)
+		}
+	}
+	permit(http.StatusPreconditionRequired)
+	var permissions int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM olp.mcp_executable_permissions").Scan(&permissions); err != nil || permissions != 0 {
+		t.Fatalf("permissions without recent authentication = %d, %v", permissions, err)
+	}
+	proof := uuid.NewString()
+	mustExec(t, pool, "INSERT INTO olp.recent_auth(digest,session_id,purpose,expires_at) VALUES($1,$2,'mcp_executable_permit',now()+interval '5 minutes')",
+		client.auth.Digest(secrets.RecentAuthDigest, proof), client.sessionID)
+	client.cookies = []*http.Cookie{{Name: access.RecentCookie, Value: proof}}
+	permit(http.StatusCreated)
+	permit(http.StatusPreconditionRequired)
 }
 
 func TestMCPCatalogReviewApproval(t *testing.T) {

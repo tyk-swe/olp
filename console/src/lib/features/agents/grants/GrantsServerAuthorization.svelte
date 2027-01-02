@@ -174,7 +174,10 @@
             <div class="page-actions">
               <Button
                 type="submit"
-                disabled={working || !pageState.server.oauth || Boolean(pageState.server.oauth.entra_obo)}
+                disabled={working ||
+                  !pageState.server.oauth ||
+                  Boolean(pageState.server.oauth.entra_obo) ||
+                  !pageState.fields.keyID.trim()}
                 {busy}
               >
                 Start key enrollment

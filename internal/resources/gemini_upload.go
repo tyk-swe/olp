@@ -47,6 +47,39 @@ func (s *GeminiStore) ReadGeminiUploadURL(ctx context.Context, contracts *Contra
 	return string(plain), nil
 }
 
+// ClaimGeminiUploadChunk reserves the chunk at offset for lease. It returns
+// ErrTransition when the session has moved past offset, is no longer active or
+// another claim is still running.
+func (s *GeminiStore) ClaimGeminiUploadChunk(ctx context.Context, sessionID uuid.UUID, offset int64, lease time.Duration) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE olp.provider_resources
+		SET metadata=metadata||jsonb_build_object('chunk_claimed_until',now()+make_interval(secs=>$3)),updated_at=now()
+		WHERE id=$1 AND kind=$4 AND state='active' AND (expires_at IS NULL OR expires_at>now())
+		AND (metadata->>'offset')::bigint=$2 AND ((metadata->>'chunk_claimed_until')::timestamptz>now()) IS NOT TRUE`,
+		sessionID, offset, lease.Seconds(), KindGeminiUpload)
+	if err != nil {
+		return fmt.Errorf("claim Gemini upload chunk: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrTransition
+	}
+	return nil
+}
+
+// EndGeminiUploadChunk stores the session's offset and drops its chunk claim.
+func (s *GeminiStore) EndGeminiUploadChunk(ctx context.Context, sessionID uuid.UUID, offset int64) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE olp.provider_resources
+		SET metadata=(metadata-'chunk_claimed_until')||jsonb_build_object('offset',$2::bigint),updated_at=now()
+		WHERE id=$1 AND kind=$3 AND state='active' AND (expires_at IS NULL OR expires_at>now())`,
+		sessionID, offset, KindGeminiUpload)
+	if err != nil {
+		return fmt.Errorf("end Gemini upload chunk: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func lockActiveGeminiUploadRow(ctx context.Context, tx pgx.Tx, owner string, sessionID uuid.UUID) ([]byte, error) {
 	var state string
 	var metadata []byte

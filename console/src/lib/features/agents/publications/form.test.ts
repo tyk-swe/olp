@@ -53,6 +53,16 @@ describe('publication configuration', () => {
     expect(agent).not.toHaveProperty('prompt');
   });
 
+  it('keeps optional variables optional across editing and saving', () => {
+    const form = publicationForm();
+    Object.assign(form, { project: id, name: 'Greeting', variables: 'name', optionalVariables: 'tone' });
+    const saved = publicationInput('prompts', form);
+    const reopened = publicationForm({ draft: saved } as Parameters<typeof publicationForm>[0]);
+    const resaved = publicationInput('prompts', reopened).prompt!.variable_schema;
+    expect(Object.keys(resaved.properties)).toEqual(['name', 'tone']);
+    expect(resaved.required).toEqual(['name']);
+  });
+
   it('pins the exact certified revision and domain-stable alias', async () => {
     const pinned = await toolPin(server, 'lookup');
     if (!pinned.ok) throw new Error(pinned.message);

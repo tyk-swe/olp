@@ -470,16 +470,30 @@ func InsertEvalRunResult(ctx context.Context, q pgxExecer, res EvalRunResult) er
 	return err
 }
 
-func UpdateEvalRunProgress(ctx context.Context, q pgxExecer, run EvalRun) error {
-	_, err := q.Exec(ctx, `
+// UpdateEvalRunProgress persists the runner's state and returns the stored
+// status. A recorded cancellation is kept, because any replica may write it
+// while the owning runner is still reporting progress.
+func UpdateEvalRunProgress(ctx context.Context, q database.Queryer, run EvalRun) (string, error) {
+	var status string
+	err := q.QueryRow(ctx, `
 		UPDATE olp.eval_runs
-		SET status=$2, total_items=$3, completed_items=$4, passed_items=$5, failed_items=$6,
+		SET status=CASE WHEN status='cancelled' THEN status ELSE $2 END,
+		    total_items=$3, completed_items=$4, passed_items=$5, failed_items=$6,
 		    error_items=$7, estimated_cost_usd=$8, mean_latency_ms=$9, error_message=$10,
-		    started_at=$11, completed_at=$12
-		WHERE id=$1`,
+		    started_at=CASE WHEN status='cancelled' THEN started_at ELSE $11 END,
+		    completed_at=CASE WHEN status='cancelled' THEN completed_at ELSE $12 END
+		WHERE id=$1
+		RETURNING status`,
 		run.ID, run.Status, run.TotalItems, run.CompletedItems, run.PassedItems, run.FailedItems,
 		run.ErrorItems, run.EstimatedCostUSD, run.MeanLatencyMS, run.ErrorMessage,
 		run.StartedAt, run.CompletedAt,
-	)
+	).Scan(&status)
+	return status, err
+}
+
+// CancelEvalRun records the cancellation of a queued or running run.
+func CancelEvalRun(ctx context.Context, q pgxExecer, runID string) error {
+	_, err := q.Exec(ctx, `UPDATE olp.eval_runs SET status='cancelled', completed_at=now()
+		WHERE id=$1 AND status IN ('queued', 'running')`, runID)
 	return err
 }

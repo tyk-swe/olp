@@ -132,6 +132,9 @@ func (a *API) createConsent(r *http.Request, _ authz.Principal) (httpkit.Reply, 
 		if target.Key.ProjectID == nil || target.Agent.ProjectID == nil || *target.Key.ProjectID != *target.Agent.ProjectID || !slices.Contains(target.Key.Policy.Scopes, "delegate") || !bounds.Allowed(target.Agent, target.Key, time.Now()) {
 			return httpkit.Reply{}, access.Event{}, problem.Forbidden()
 		}
+		if err := a.server.ConsumeRecent(r, tx, p, "agent_delegation", keyID); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
 		member := p.UserID()
 		code := "olpc_" + secrets.Token()
 		expires := bounds.Expiry(time.Now(), target.Key.ExpiresAt)

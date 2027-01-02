@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -313,5 +314,29 @@ func TestExternalLogsEndToEndIngestionPricingIdempotencyAndAnalytics(t *testing.
 	}
 	if entry.RequestID != matchedResp.RequestID {
 		t.Fatalf("feedback request_id = %q, want %q", entry.RequestID, matchedResp.RequestID)
+	}
+
+	// 9. The console joins the usage and telemetry breakdowns by dimension key,
+	//    so both must name the unconfigured provider alike.
+	window := reports.Filters{Start: now.Add(-time.Hour), End: now.Add(time.Hour), Projects: projectScope}
+	usageByProvider, err := reports.ReadBreakdown(ctx, pool, window, reports.DimensionProvider, 10)
+	if err != nil {
+		t.Fatalf("ReadBreakdown: %v", err)
+	}
+	telemetryByProvider, err := reports.ReadTelemetryBreakdown(ctx, pool, window, reports.DimensionProvider, 10, now)
+	if err != nil {
+		t.Fatalf("ReadTelemetryBreakdown: %v", err)
+	}
+	var usageKeys, telemetryKeys []string
+	for _, item := range usageByProvider.Items {
+		usageKeys = append(usageKeys, item.Dimension)
+	}
+	for _, item := range telemetryByProvider.Items {
+		telemetryKeys = append(telemetryKeys, item.Dimension)
+	}
+	slices.Sort(usageKeys)
+	slices.Sort(telemetryKeys)
+	if len(usageKeys) != 2 || !slices.Equal(usageKeys, telemetryKeys) {
+		t.Fatalf("provider keys: usage %q, telemetry %q", usageKeys, telemetryKeys)
 	}
 }

@@ -53,6 +53,14 @@ describe('saved usage and history views', () => {
     );
   });
 
+  it('keeps payload and guardrail filters when a history view is saved and re-applied', () => {
+    const search = '?search=invoice&has_payload=true&guardrail_id=pii&guardrail_outcome=blocked';
+    const filters = searchToSavedViewFilters('history', search);
+    expect(savedViewFiltersToSearch('history', filters)).toBe(
+      '?search=invoice&guardrail_id=pii&guardrail_outcome=blocked&has_payload=true'
+    );
+  });
+
   it('retains chart metrics and feedback constraints only for their scope', () => {
     const search = '?metric=latency&has_feedback=true&feedback_min=0&feedback_max=2.5';
     const usage = searchToSavedViewFilters('usage', search);

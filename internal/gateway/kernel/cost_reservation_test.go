@@ -21,7 +21,9 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
@@ -273,5 +275,39 @@ func TestReserveRetainedCostForEntryReleasesRunMutex(t *testing.T) {
 
 	if got := store.maxInFlight.Load(); got != 1 {
 		t.Fatalf("concurrent GrowCost calls on same x.Accounting.lease = %d, want 1 (serialized)", got)
+	}
+}
+
+func TestDeferredAccountingKeepsDelegatedAgentSpend(t *testing.T) {
+	t.Parallel()
+	installed, err := release.NewRelease(uuid.NewString(), 1, &routing.Snapshot{Generation: routing.Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: time.Now()}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := costExecution(t, `{"model":"team-chat","messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 1, routing.Attempt{ProviderRevisionID: uuid.NewString()})
+	x.Plan.Leg.Route.RevisionID = uuid.NewString()
+	x.Identity.id, x.Identity.release, x.Identity.startedAt = uuid.NewString(), installed, time.Now()
+	x.Caller.keyID = uuid.NewString()
+	agent, member, pair := uuid.NewString(), uuid.NewString(), strings.Repeat("ab", 32)
+	x.Caller.authority.DelegationAgentID, x.Caller.authority.DelegationMemberID, x.Caller.authority.DelegationPairDigest = agent, member, pair
+	attempt := x.Plan.Leg.attempts[0]
+	provider := x.Snapshot().Provider(attempt.ProviderID)
+	settle := &Settlement{Now: time.Now}
+
+	deferred, encoded, err := settle.pendingGeneration(x, new(settle.buildFact(x, attempt, provider.Slots[0], 1, time.Now(), nil)))
+	if err != nil || deferred == nil {
+		t.Fatal(err)
+	}
+	background, err := usage.Decode(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if background.AgentPrincipalID != agent || background.MemberPrincipalID != member || background.DelegationPairDigest != pair {
+		t.Errorf("background generation accounts agent %q member %q pair %q", background.AgentPrincipalID, background.MemberPrincipalID, background.DelegationPairDigest)
+	}
+	retained := &Retained{Now: time.Now, Runtime: rejectionTestRuntime{}, settle: settle}
+	batch := retained.BatchAccount(x, &Pin{Binding: pinned.Binding{Attempt: attempt, Slot: provider.Slots[0], Provider: provider}}).Envelope
+	if batch.AgentPrincipalID != agent || batch.MemberPrincipalID != member || batch.DelegationPairDigest != pair {
+		t.Errorf("batch settlement accounts agent %q member %q pair %q", batch.AgentPrincipalID, batch.MemberPrincipalID, batch.DelegationPairDigest)
 	}
 }

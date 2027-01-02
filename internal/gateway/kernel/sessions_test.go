@@ -707,6 +707,41 @@ func TestOpenAIRealtimeSubprotocolNegotiation(t *testing.T) {
 	})
 }
 
+// The handshake refuses a request without upgrade headers before it reads a
+// credential, so only a real WebSocket dial reaches the route check.
+func TestRealtimeHandshakeRefusesRouteOutsideKeyAllowlist(t *testing.T) {
+	t.Parallel()
+	surface := sessionSurfaces()[0]
+	h := newSurfaceHarness(t, false)
+	surface.publish(t, h)
+	h.price(t, true)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	conn, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.server.URL, "http")+surface.path, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + otherKey}},
+	})
+	if err == nil {
+		_ = conn.CloseNow()
+		t.Fatal("a key without the route opened a realtime session")
+	}
+	if resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("response = %v (%v), want 403", resp, err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || !strings.Contains(string(body), "route_forbidden") {
+		t.Fatalf("body = %s (%v), want route_forbidden", body, err)
+	}
+	select {
+	case <-h.returned:
+	case <-ctx.Done():
+		t.Fatal("session handler did not return")
+	}
+	if dials := h.mock.count(surface.mock); dials != 0 {
+		t.Fatalf("upstream dials = %d, want 0", dials)
+	}
+}
+
 func TestOpenAIRealtimeHandshakeHeadersAndOpenAIBetaForwarding(t *testing.T) {
 	t.Parallel()
 

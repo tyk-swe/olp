@@ -133,7 +133,9 @@ func (s *Retained) BatchAccount(x *Run, p *Pin) pinned.BatchAccount {
 		Envelope: events.Envelope{
 			SpanContext: x.Identity.trace.SpanContext(),
 			RequestID:   accountingID, AccountingID: accountingID, KeyID: x.Caller.keyID,
-			EndUserDigest: x.Caller.endUserDigest, Origin: usage.OriginBatchSettlement, ParentRequestID: accountingID,
+			AgentPrincipalID: x.Caller.authority.DelegationAgentID, MemberPrincipalID: x.Caller.authority.DelegationMemberID,
+			DelegationPairDigest: x.Caller.authority.DelegationPairDigest,
+			EndUserDigest:        x.Caller.endUserDigest, Origin: usage.OriginBatchSettlement, ParentRequestID: accountingID,
 			BudgetGroupID: x.Caller.budgetGroupID, Attribution: x.Caller.attribution,
 			EvaluatorGuardrailID: x.lineage.evaluatorGuardrailID, GuardrailDecisions: x.Accounting.guard.Evidence(),
 			Route: x.Plan.Leg.Route.Slug, RouteRevisionID: x.Plan.Leg.Route.RevisionID,

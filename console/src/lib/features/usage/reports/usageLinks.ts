@@ -5,9 +5,21 @@ import type { UsageDimension } from '#lib/features/usage/usage.js';
 import { effectiveAttributionBreakdownKey, type UsageState } from './usageState.js';
 
 const DIMENSION_SENTINELS: Partial<Record<UsageDimension, string>> = {
+  provider: 'unconfigured',
   api_key: 'system',
   project: 'unassigned',
   session: 'unidentified'
+};
+
+// Attribution rows filter by their breakdown key. Dimensions absent here have no request filter.
+const REQUEST_DIMENSION_PARAMS: Partial<Record<UsageDimension, string>> = {
+  route: 'route',
+  provider: 'provider_id',
+  api_key: 'api_key_id',
+  project: 'project_id',
+  session: 'session_id',
+  model: 'model',
+  operation: 'operation'
 };
 
 export function isUsageDimensionSentinel(dimension: UsageDimension, value: string): boolean {
@@ -15,16 +27,24 @@ export function isUsageDimensionSentinel(dimension: UsageDimension, value: strin
   return sentinel !== undefined && value === sentinel;
 }
 
+export function hasRequestDrilldown(dimension: UsageDimension): boolean {
+  return dimension === 'attribution' || dimension in REQUEST_DIMENSION_PARAMS;
+}
+
 /**
  * Builds a `/requests` URL pre-filtered to the active usage time window,
  * active compatible usage filters, and the selected breakdown row dimension.
+ * Returns null when the request list cannot filter to that row.
  */
 export function usageRowRequestsHref(
   dimension: UsageDimension,
   value: string,
   applied: UsageState,
   options: { ratedOnly?: boolean } = {}
-): string {
+): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || !hasRequestDrilldown(dimension) || isUsageDimensionSentinel(dimension, trimmed)) return null;
+
   const params = new URLSearchParams();
   const { filters } = applied;
 
@@ -32,54 +52,25 @@ export function usageRowRequestsHref(
   if (filters.end) params.set('started_before', filters.end);
   appendRequestFilters(params, filters);
 
-  const hasMultiTag = Boolean(filters.attribution?.length);
-  const trimmed = value.trim();
-  if (trimmed && !isUsageDimensionSentinel(dimension, trimmed)) {
-    switch (dimension) {
-      case 'route':
-        params.set('route', trimmed);
-        break;
-      case 'provider':
-        params.set('provider_id', trimmed);
-        break;
-      case 'api_key':
-        params.set('api_key_id', trimmed);
-        break;
-      case 'project':
-        params.set('project_id', trimmed);
-        break;
-      case 'session':
-        params.set('session_id', trimmed);
-        break;
-      case 'model':
-        params.set('model', trimmed);
-        break;
-      case 'operation':
-        params.set('operation', trimmed);
-        break;
-      case 'attribution': {
-        const breakdownKey = effectiveAttributionBreakdownKey(filters);
-        if (breakdownKey) {
-          if (hasMultiTag) {
-            const existing = (filters.attribution ?? []).map(parseAttributionParam);
-            const updated = existing.filter((row) => row.key !== breakdownKey);
-            updated.push({ key: breakdownKey, value: trimmed });
-            params.delete('attribution');
-            params.delete('attribution_key');
-            params.delete('attribution_value');
-            for (const row of updated) {
-              const serialized = serializeAttributionRow(row);
-              if (serialized) params.append('attribution', serialized);
-            }
-          } else {
-            params.set('attribution_key', breakdownKey);
-            params.set('attribution_value', trimmed);
-          }
-        }
-        break;
+  const param = REQUEST_DIMENSION_PARAMS[dimension];
+  if (param) {
+    params.set(param, trimmed);
+  } else {
+    const breakdownKey = effectiveAttributionBreakdownKey(filters);
+    if (!breakdownKey) return null;
+    if (filters.attribution?.length) {
+      const updated = filters.attribution.map(parseAttributionParam).filter((row) => row.key !== breakdownKey);
+      updated.push({ key: breakdownKey, value: trimmed });
+      params.delete('attribution');
+      params.delete('attribution_key');
+      params.delete('attribution_value');
+      for (const row of updated) {
+        const serialized = serializeAttributionRow(row);
+        if (serialized) params.append('attribution', serialized);
       }
-      default:
-        break;
+    } else {
+      params.set('attribution_key', breakdownKey);
+      params.set('attribution_value', trimmed);
     }
   }
 

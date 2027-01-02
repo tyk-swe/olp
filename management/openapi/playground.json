@@ -60,7 +60,7 @@
     },
     "/api/v1/playground/stream": {
       "post": {
-        "description": "Generation-only streaming playground: each transient provider frame is wrapped as `event: frame`, attached MCP tool calls emit `event: tool_call` and `event: tool_result`, and a metadata-only `event: done` or `event: error` terminates the stream. Frames and prompts are never stored.",
+        "description": "Generation-only streaming playground: each transient provider frame is wrapped as `event: frame`, attached MCP tool calls emit `event: tool_call` and `event: tool_result`, and `event: done` or `event: error` terminates the stream. `done` carries run metadata and, for a run with inline `tools`, the `tool_calls` the caller must answer. Frames and prompts are never stored.",
         "operationId": "stream_playground",
         "requestBody": {
           "content": {
@@ -215,7 +215,8 @@
           },
           "max_output_tokens": {
             "format": "int32",
-            "minimum": 0,
+            "maximum": 1048576,
+            "minimum": 1,
             "type": [
               "integer",
               "null"

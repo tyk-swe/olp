@@ -45,8 +45,8 @@ type AttributionTag struct {
 	Value *string `json:"value,omitempty"`
 }
 
-// Filters is the strict allowlist of validated filter fields persisted with a
-// saved view. Unknown fields and secret tokens are rejected at decode time.
+// Filters is the allowlist of validated filter fields persisted with a saved
+// view. Decoding drops members it does not declare, so they are never stored.
 type Filters struct {
 	Route            *string          `json:"route,omitempty"`
 	ProviderID       *string          `json:"provider_id,omitempty"`
@@ -80,6 +80,11 @@ type Filters struct {
 	TraceID       *string  `json:"trace_id,omitempty"`
 	RequestID     *string  `json:"request_id,omitempty"`
 	View          *string  `json:"view,omitempty"`
+
+	Search           *string `json:"search,omitempty"`
+	HasPayload       *bool   `json:"has_payload,omitempty"`
+	GuardrailID      *string `json:"guardrail_id,omitempty"`
+	GuardrailOutcome *string `json:"guardrail_outcome,omitempty"`
 }
 
 type SavedView struct {
@@ -213,12 +218,17 @@ func (f Filters) NormalizeAndValidate(scope Scope) (Filters, error) {
 		TraceID:          trimOptional(f.TraceID),
 		RequestID:        trimOptional(f.RequestID),
 		View:             trimOptional(f.View),
+		Search:           trimOptional(f.Search),
+		HasPayload:       f.HasPayload,
+		GuardrailID:      trimOptional(f.GuardrailID),
+		GuardrailOutcome: trimOptional(f.GuardrailOutcome),
 	}
 
 	if scope == ScopeUsage {
 		if out.StatusCode != nil || out.StatusClass != nil || out.CacheResult != nil ||
 			out.ErrorClass != nil || out.StartedAfter != nil || out.StartedBefore != nil ||
-			out.TraceID != nil || out.RequestID != nil || out.View != nil || out.HasFeedback != nil || out.FeedbackMin != nil || out.FeedbackMax != nil {
+			out.TraceID != nil || out.RequestID != nil || out.View != nil || out.HasFeedback != nil || out.FeedbackMin != nil || out.FeedbackMax != nil ||
+			out.Search != nil || out.HasPayload != nil || out.GuardrailID != nil || out.GuardrailOutcome != nil {
 			return Filters{}, problem.Fail(http.StatusBadRequest, "invalid_filter", "Usage saved views cannot include request history filter fields.")
 		}
 		if out.Metric != nil {
@@ -229,8 +239,15 @@ func (f Filters) NormalizeAndValidate(scope Scope) (Filters, error) {
 			}
 		}
 	} else {
-		feedback := reports.RequestFilters{HasFeedback: out.HasFeedback, FeedbackMin: out.FeedbackMin, FeedbackMax: out.FeedbackMax}
-		if err := feedback.Validate(); err != nil {
+		if out.GuardrailOutcome != nil {
+			outcome := strings.ToLower(*out.GuardrailOutcome)
+			out.GuardrailOutcome = &outcome
+		}
+		history := reports.RequestFilters{
+			HasFeedback: out.HasFeedback, FeedbackMin: out.FeedbackMin, FeedbackMax: out.FeedbackMax,
+			GuardrailID: out.GuardrailID, GuardrailOutcome: out.GuardrailOutcome,
+		}
+		if err := history.Validate(); err != nil {
 			return Filters{}, err
 		}
 		if out.Metric != nil || out.Start != nil || out.End != nil || out.Dimension != nil || out.Granularity != nil {
@@ -386,8 +403,40 @@ func (f Filters) NormalizeAndValidate(scope Scope) (Filters, error) {
 		}
 		out.TraceID = &trimmed
 	}
+	// The request list bounds what payload search combines with, so a view that
+	// searches is checked as the whole query it will send.
+	if out.Search != nil {
+		if err := out.searchQuery().Validate(); err != nil {
+			return Filters{}, err
+		}
+	}
 
 	return out, nil
+}
+
+// searchQuery is the request list query of a view whose fields have already
+// passed NormalizeAndValidate.
+func (f Filters) searchQuery() reports.RequestFilters {
+	at := func(raw *string) *time.Time {
+		if raw == nil {
+			return nil
+		}
+		parsed, _ := time.Parse(time.RFC3339, *raw)
+		return &parsed
+	}
+	query := reports.RequestFilters{
+		Search: f.Search, HasPayload: f.HasPayload,
+		Route: f.Route, ProviderID: f.ProviderID, Model: f.Model, APIKey: f.APIKeyID, ProjectID: f.ProjectID,
+		SessionID: f.SessionID, RequestID: f.RequestID, Operation: f.Operation, ErrorClass: f.ErrorClass,
+		StatusCode: f.StatusCode, StatusClass: f.StatusClass, CacheResult: f.CacheResult,
+		HasFeedback: f.HasFeedback, FeedbackMin: f.FeedbackMin, FeedbackMax: f.FeedbackMax,
+		GuardrailID: f.GuardrailID, GuardrailOutcome: f.GuardrailOutcome,
+		StartedAfter: at(f.StartedAfter), StartedBefore: at(f.StartedBefore),
+	}
+	if f.TraceID != nil {
+		query.TraceID, _ = hex.DecodeString(*f.TraceID)
+	}
+	return query
 }
 
 const selectColumns = `id::text, name, scope, visibility, project_id::text, owner_user_id::text, filters, etag::text, created_at, updated_at`

@@ -88,9 +88,17 @@ func (r Runner) ReserveCostCall(c CostCaps, amount, leaseID string, ttl time.Dur
 	}
 }
 
-func (r Runner) VerifyCostCall(c CostCaps) Call {
+// VerifyCostCall judges a durable debit whose exposure is already installed.
+// bounded says the debit's own bound is above zero and so part of that
+// exposure, which may then fill a limit exactly. A zero bound adds nothing and
+// is refused at an exhausted limit, as ReserveCost refuses it.
+func (r Runner) VerifyCostCall(c CostCaps, bounded bool) Call {
+	amount := "0"
+	if bounded {
+		amount = "verify"
+	}
 	return Call{
-		call:   r.costCall(c, "verify", "", 0),
+		call:   r.costCall(c, amount, "", 0),
 		decode: func(value any) error { return decodeCost(value, c.Owner.Basis) },
 	}
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/aws/smithy-go/eventstream"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
@@ -161,6 +162,41 @@ func checkBlocked(t *testing.T, e exchange) run {
 func TestBlockedTextNeverReachesTheClient(t *testing.T) {
 	for _, e := range textExchanges() {
 		t.Run(string(e.family), func(t *testing.T) { checkBlocked(t, e) })
+	}
+}
+
+// A provider pings for as long as a model is busy. Pings carry no content, so
+// they neither wait behind held text or tool calls nor fill the window.
+func TestAnthropicPingsPassHeldFramesWithoutFillingTheWindow(t *testing.T) {
+	t.Parallel()
+	var ping []byte
+	upstream := "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[]}}\n\n" +
+		"event: ping\ndata: {\"type\": \"ping\"}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	if _, err := protocols.Stream(wire.Anthropic, wire.Anthropic, strings.NewReader(upstream), 4096, "route", func(frame []byte) error {
+		if bytes.Contains(frame, []byte("ping")) {
+			ping = bytes.Clone(frame)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, held := range []string{
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"held"}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"lookup"}}`,
+	} {
+		g, err := New(Config{Engine: keywordEngine(t, guardrail.Block), Family: wire.Anthropic, Window: 256, Strict: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := g.Push(context.Background(), sse(held)); err != nil || len(out) != 0 {
+			t.Fatalf("%s was not held: %q, %v", held, out, err)
+		}
+		for i := range 20 {
+			out, err := g.Push(context.Background(), ping)
+			if err != nil || len(out) != 1 || !bytes.Equal(out[0], ping) {
+				t.Fatalf("ping %d behind %s: released %q, error %v", i, held, out, err)
+			}
+		}
 	}
 }
 

@@ -43,15 +43,7 @@ func (a Authority) Delegated(spec DelegationDerivation) *Authority {
 		WorkloadDigest:   spec.Agent.WorkloadDigest,
 		WorkloadRevision: spec.Agent.WorkloadRevision,
 		WorkloadMapping:  spec.Agent.WorkloadMapping,
-		Limits: AdmissionLimits{
-			RequestsPerMinute: spec.Agent.Policy.RequestsPerMinute,
-			TokensPerMinute:   spec.Agent.Policy.TokensPerMinute,
-			MaxConcurrency:    spec.Agent.Policy.MaxConcurrency,
-			DailyCostLimit:    spec.Agent.Policy.DailyCostLimit,
-			WeeklyCostLimit:   spec.Agent.Policy.WeeklyCostLimit,
-			MonthlyCostLimit:  spec.Agent.Policy.MonthlyCostLimit,
-			CostBasis:         spec.Agent.Policy.CostBasis,
-		},
+		Limits:           spec.Agent.Policy.AdmissionLimits(),
 	}
 	next.Policy.Scopes = slices.Clone(spec.Scopes)
 	next.Policy.AllowedRoutes = slices.Clone(spec.Routes)

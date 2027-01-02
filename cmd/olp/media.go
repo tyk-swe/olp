@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/media/jobs"
 	"github.com/tyk-swe/olp/internal/media/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -30,7 +29,6 @@ func newMediaPlane(c Config, pool *pgxpool.Pool, policy *egress.Policy, credenti
 	}
 	life.addResource("media spool", func(context.Context) error { return spool.Close() })
 	mediaTransport := transport.New(transport.Deps{
-		Client:           policy.Client(kernel.UpstreamHeaderTimeout),
 		Auth:             connectortransport.NewAuth(policy, os.Getenv),
 		Egress:           policy,
 		Spool:            spool,

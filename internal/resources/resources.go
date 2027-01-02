@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -48,6 +49,12 @@ var (
 )
 
 const metadataLimit = 16384
+
+// MetadataFits reports whether metadata stays within the limit both as encoded
+// and as jsonb renders it, with a space after each separator.
+func MetadataFits(metadata []byte) bool {
+	return len(metadata)+bytes.Count(metadata, []byte{','})+bytes.Count(metadata, []byte{':'}) <= metadataLimit
+}
 
 type Resource struct {
 	RetainedAccounting *RetainedAccounting `json:"-"`

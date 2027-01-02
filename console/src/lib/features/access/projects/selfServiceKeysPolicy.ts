@@ -12,6 +12,7 @@ export type SelfServiceKeysForm = {
   allowedRouteGroups: string;
   allowAllRoutes: boolean;
   defaultLimitTemplate: string;
+  defaultBudgetGroupId: string;
   maxExpiryDays: string;
   maxActiveKeysPerUser: string;
 };
@@ -29,6 +30,7 @@ export function selfServiceKeysForm(policy?: SelfServiceKeysPolicy | null): Self
     allowedRouteGroups: (policy?.allowed_route_groups ?? []).join(', '),
     allowAllRoutes: policy?.allow_all_routes ?? false,
     defaultLimitTemplate: policy?.default_limit_template ?? '',
+    defaultBudgetGroupId: policy?.default_budget_group_id ?? '',
     maxExpiryDays: policy?.max_expiry_days != null ? String(policy.max_expiry_days) : '',
     maxActiveKeysPerUser: policy?.max_active_keys_per_user != null ? String(policy.max_active_keys_per_user) : ''
   };
@@ -66,6 +68,7 @@ export function selfServiceKeysInput(form: SelfServiceKeysForm): SelfServiceKeys
     allowed_route_groups: splitList(form.allowedRouteGroups),
     allow_all_routes: form.allowAllRoutes,
     default_limit_template: optionalText(form.defaultLimitTemplate),
+    default_budget_group_id: optionalText(form.defaultBudgetGroupId),
     max_expiry_days: optionalInt(form.maxExpiryDays),
     max_active_keys_per_user: optionalInt(form.maxActiveKeysPerUser)
   };

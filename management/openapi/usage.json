@@ -163,6 +163,9 @@
               }
             },
             "description": "Observed subtotals, accounting completeness, and comparable route changes if available"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
           }
         },
         "security": [
@@ -3992,6 +3995,30 @@
             "maximum": 10,
             "minimum": -10,
             "type": "number"
+          },
+          "search": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "has_payload": {
+            "type": "boolean"
+          },
+          "guardrail_id": {
+            "type": "string"
+          },
+          "guardrail_outcome": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "blocked",
+              "redacted",
+              "masked",
+              "annotated",
+              "monitored",
+              "failed_open",
+              "failed_closed",
+              "skipped"
+            ]
           }
         }
       },

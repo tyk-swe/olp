@@ -276,7 +276,6 @@ func runMediaCase(t *testing.T, tc mediaCase) mediaRecord {
 	if tc.failWriteDeadline {
 		mux := http.NewServeMux()
 		mediaDeps := surfacemedia.Deps{Transport: transport.New(transport.Deps{
-			Client: h.gateway.Services.Egress.Client(kernel.UpstreamHeaderTimeout),
 			Auth:   connectortransport.NewAuth(h.gateway.Services.Egress, func(string) string { return "" }),
 			Egress: h.gateway.Services.Egress, Spool: h.stores.Staging, MaxResponseBytes: 1 << 20,
 			Log:  slog.New(slog.DiscardHandler),

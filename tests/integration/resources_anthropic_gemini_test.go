@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -157,6 +158,91 @@ func TestGeminiUploadResumeAndOffsetMismatch(t *testing.T) {
 		if !strings.Contains(string(raw), "has been cancelled") {
 			t.Fatalf("session after a late %s is %s, want it still cancelled", last.command, raw)
 		}
+	}
+}
+
+func TestGeminiUploadSendsOneChunkPerOffset(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	const send = "POST /upload/session-" + providerOwned
+	var g *storedGateway
+	var session string
+	chunkHeaders := geminiKey("owner", map[string]string{"X-Goog-Upload-Command": "upload", "X-Goog-Upload-Offset": "0"})
+	var refuse, overlap atomic.Bool
+	upstream := &retainedUpstream{
+		replies: geminiReplies,
+		headers: func(r *http.Request) map[string]string {
+			// A second request for the same offset arrives while the provider holds the first.
+			if r.Header.Get("X-Goog-Upload-Command") == "upload" && overlap.CompareAndSwap(true, false) {
+				second, err := http.NewRequestWithContext(t.Context(), "POST", g.server.URL+session, strings.NewReader("hello"))
+				if err != nil {
+					t.Error(err)
+					return nil
+				}
+				second.Header.Set("X-OLP-Route", g.plan.slug)
+				for name, value := range chunkHeaders {
+					second.Header.Set(name, value)
+				}
+				response, err := g.server.Client().Do(second)
+				if err != nil {
+					t.Error(err)
+					return nil
+				}
+				_ = response.Body.Close()
+				if response.StatusCode != http.StatusConflict {
+					t.Errorf("overlapping chunk = %d, want 409", response.StatusCode)
+				}
+			}
+			return geminiUploadHeaders(r)
+		},
+		status: func(request string) int {
+			if request == send && refuse.CompareAndSwap(true, false) {
+				return http.StatusBadRequest
+			}
+			return http.StatusOK
+		},
+	}
+	g = newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+		slug: "gemini-overlap", model: "gemini-model", kind: "gemini", surface: "gemini", version: "/v1beta", secure: true,
+		operations: []string{"generation", "batch"}, upstream: upstream,
+	})
+	g.key(t, "owner")
+	started, _ := g.send(t, "POST", "/gemini/upload/v1beta/files", geminiKey("owner", map[string]string{
+		"Content-Type": "application/json", "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start",
+		"X-Goog-Upload-Header-Content-Length": "10", "X-Goog-Upload-Header-Content-Type": "text/plain",
+	}), `{"file":{"display_name":"notes"}}`, 200)
+	session, _ = strings.CutPrefix(started.Get("X-Goog-Upload-URL"), g.server.URL)
+
+	// A refused chunk gives up its offset so the client can send it again.
+	refuse.Store(true)
+	g.send(t, "POST", session, chunkHeaders, "hello", http.StatusBadRequest)
+	overlap.Store(true)
+	g.send(t, "POST", session, chunkHeaders, "hello", http.StatusOK)
+	if sent := upstream.sent(send); len(sent) != 2 {
+		t.Fatalf("the provider session received %+v, want the refused chunk and one retry", sent)
+	}
+	reply, _ := g.send(t, "POST", session, geminiKey("owner", map[string]string{"X-Goog-Upload-Command": "query"}), "", 200)
+	if got := reply.Get("X-Goog-Upload-Size-Received"); got != "5" {
+		t.Fatalf("session reports %q bytes, want 5", got)
+	}
+}
+
+func TestGeminiDownloadRetiresProviderDeletedFile(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	// The provider answers the unlisted download with 404.
+	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+		slug: "gemini-gone", model: "gemini-model", kind: "gemini", surface: "gemini", version: "/v1beta", secure: true,
+		operations: []string{"generation", "batch"}, upstream: &retainedUpstream{replies: geminiReplies, headers: geminiUploadHeaders},
+	})
+	g.key(t, "owner")
+	file := g.uploadGeminiFile(t, "owner", "text/plain", "hello")
+	_, raw := g.send(t, "GET", "/gemini/download/v1beta/"+file.Name+":download?alt=media", geminiKey("owner", nil), "", http.StatusNotFound)
+	if !strings.Contains(string(raw), "No Gemini file with this name exists") {
+		t.Fatalf("download of a provider-deleted file = %s, want the missing-file error", raw)
+	}
+	if _, listed := g.send(t, "GET", "/gemini/v1beta/files", geminiKey("owner", nil), "", 200); strings.Contains(string(listed), file.Name) {
+		t.Fatalf("a provider-deleted file is still listed: %s", listed)
 	}
 }
 

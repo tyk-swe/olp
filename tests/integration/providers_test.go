@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"runtime"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/guardrails/definition"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
@@ -29,6 +31,42 @@ import (
 )
 
 const providerEndpoint = `{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":"http://127.0.0.1:9/v1"}`
+
+func TestListSearchTreatsWildcardsLiterally(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	ownerID, _ := keyOwner(t, pool)
+	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		providers.New(providers.Deps{Access: server, Secrets: security.store, Egress: &egress.Policy{}, Getenv: func(string) string { return "" }, Log: slog.New(slog.DiscardHandler)}).Register(mux)
+		definition.NewAPI(server, nil).Register(mux)
+	})
+	// Only the "a_b%c" rows hold the wildcard characters themselves.
+	for _, name := range []string{"a_b%c", "axbyc"} {
+		providerID := uuid.NewString()
+		mustExec(t, pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by) VALUES($1,$2,'openai_compatible','draft',$3,$1,$1,$4)`,
+			providerID, name, providerEndpoint, ownerID)
+		mustExec(t, pool, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities) VALUES($1,$2,$3,$3,true,'[]')`,
+			uuid.NewString(), providerID, name)
+		mustExec(t, pool, `WITH guardrail AS (
+			INSERT INTO olp.guardrails(id,name,type,latest_revision_id,etag,created_by) VALUES($1,$2,'builtin.regex',$3,$1,$4) RETURNING id
+		) INSERT INTO olp.guardrail_revisions(id,guardrail_id,revision,created_by) SELECT $3,id,1,$4 FROM guardrail`,
+			uuid.NewString(), name, uuid.NewString(), ownerID)
+	}
+	for _, path := range []string{"/api/v1/providers", "/api/v1/provider-models", "/api/v1/guardrails"} {
+		for _, search := range []string{"%", "_"} {
+			reply := expectStatus(t, path, client.call(t, http.MethodGet, path+"?search="+url.QueryEscape(search), "", ""), http.StatusOK)
+			var body struct {
+				Items []json.RawMessage `json:"items"`
+			}
+			if err := json.Unmarshal(reply.body, &body); err != nil {
+				t.Fatalf("%s: %v", path, err)
+			}
+			if len(body.Items) != 1 || !bytes.Contains(body.Items[0], []byte("a_b%c")) {
+				t.Errorf("GET %s?search=%s returned %s, want only the row containing it", path, search, reply.body)
+			}
+		}
+	}
+}
 
 func TestProviderSlotsShowActiveSharedQuota(t *testing.T) {
 	t.Parallel()

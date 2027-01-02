@@ -675,6 +675,52 @@ func TestCodeDecisionsKeepRecordsContentFree(t *testing.T) {
 	}
 }
 
+func TestCodePoolAccountsRequireTheApproversProject(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, project := keyOwner(t, pool)
+	viewer, poolID := uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,access_scope,etag)
+		VALUES($1::uuid,$1::text||'@example.test','Viewer','operator','assigned',$1::uuid)`, viewer)
+	mustExec(t, pool, `INSERT INTO olp.project_members(project_id,user_id,role,added_by) VALUES($1,$2,'viewer',$3)`, project, viewer, owner)
+	mustExec(t, pool, `INSERT INTO olp.code_pools(id,project_id,name,kind,etag,created_by) VALUES($1::uuid,$2,'approvals','shared',$1::uuid,$3)`, poolID, project, owner)
+	clients := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		admin.NewAPI(server).Register(mux)
+	})
+	approver, bystander := clients.as(t, owner), clients.as(t, viewer)
+	selection := "/api/v1/code/accounts?pool_id=" + poolID
+	expectStatus(t, "viewer omits project", bystander.call(t, http.MethodGet, selection, "", ""), http.StatusUnprocessableEntity)
+	expectStatus(t, "viewer names project", bystander.call(t, http.MethodGet, selection+"&project_id="+project, "", ""), http.StatusNotFound)
+	expectStatus(t, "approver names project", approver.call(t, http.MethodGet, selection+"&project_id="+project, "", ""), http.StatusOK)
+}
+
+func TestCodeRoutePublicationIsAuditedInItsProject(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, project := keyOwner(t, pool)
+	poolID := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.code_pools(id,project_id,name,kind,etag,created_by) VALUES($1::uuid,$2,'audited','shared',$1::uuid,$3)`, poolID, project, owner)
+	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		admin.NewAPI(server).Register(mux)
+	})
+	created := expectStatus(t, "create route", client.call(t, http.MethodPost, "/api/v1/code/routes", "",
+		`{"project_id":"`+project+`","slug":"audited","pool_id":"`+poolID+`","models":["m"],"enabled":false}`), http.StatusCreated)
+	var route struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(created.body, &route); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, "publish route", client.call(t, http.MethodPost, "/api/v1/code/routes/"+route.ID+"/publish", created.etag, ""), http.StatusOK)
+	var audited string
+	if err := pool.QueryRow(t.Context(), `SELECT coalesce(project_id::text,'') FROM olp.audit WHERE action='code_route.publish' AND resource_id=$1`, route.ID).Scan(&audited); err != nil {
+		t.Fatal(err)
+	}
+	if audited != project {
+		t.Fatalf("publication audited in project %q, want %q", audited, project)
+	}
+}
+
 func TestCodeDecisionsFilterAttemptsByProjectAccess(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)

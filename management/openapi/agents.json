@@ -2452,11 +2452,6 @@
             "sessionCookie": [
               "keys"
             ]
-          },
-          {
-            "managementToken": [
-              "keys"
-            ]
           }
         ],
         "tags": [

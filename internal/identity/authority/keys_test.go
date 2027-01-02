@@ -2,6 +2,7 @@ package authority
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -35,6 +36,29 @@ func TestEnforcementModeNormalizationAndDefaults(t *testing.T) {
 	got, ok := errors.AsType[*problem.Problem](err)
 	if !ok || got.Status != 422 || got.Field != "enforcement_mode" {
 		t.Fatalf("invalid enforcement_mode err = %#v, want 422 for enforcement_mode", err)
+	}
+}
+
+func TestDelegatedAgentKeepsItsOwnLimitBoundary(t *testing.T) {
+	t.Parallel()
+	project := "00000000-0000-0000-0000-000000000001"
+	agent := Authority{ID: "00000000-0000-0000-0000-0000000000a1", LookupID: "agent_lookup", ProjectID: &project,
+		Policy: KeyPolicy{LimitTemplate: new("agent")}}
+	if err := agent.BindLimitTemplates(LimitTemplates{"agent": {
+		RequestsPerMinute: new(int64(10)), TokensPerMinute: new(int64(1000)), MaxConcurrency: new(int64(2)),
+		DailyCostLimit: new("1"), WeeklyCostLimit: new("5"), MonthlyCostLimit: new("10"), TotalCostLimit: new("20"), BudgetDuration: new("30d"),
+		CostBasis: "charge", EnforcementMode: "throttle", ThrottlePercent: new(25),
+		ThrottleRequestsPerMinute: new(int64(1)), ThrottleTokensPerMinute: new(int64(100)),
+		RolloverOverspend: true, RolloverUnusedCap: new("2"),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	key := Authority{ID: "00000000-0000-0000-0000-0000000000b1", LookupID: "key_lookup", ProjectID: &project}
+	delegated := key.Delegated(DelegationDerivation{Agent: agent})
+
+	direct, through := agent.LimitsFor(""), delegated.LimitsFor("")
+	if want, got := direct.Boundary(Key), through.Boundary(Agent); !reflect.DeepEqual(got, want) {
+		t.Fatalf("delegated agent boundary = %+v (budget %+v), want the direct boundary %+v (budget %+v)", got, got.Budget, want, want.Budget)
 	}
 }
 

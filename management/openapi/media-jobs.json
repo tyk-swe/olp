@@ -253,6 +253,9 @@
             },
             "description": "Transient artifact stream; content is never persisted by this surface"
           },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
           "404": {
             "$ref": "./shared.json#/components/responses/NotFound"
           },

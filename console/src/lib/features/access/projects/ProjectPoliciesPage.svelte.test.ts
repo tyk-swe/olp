@@ -345,6 +345,36 @@ it('keeps Members tab and shows retryable detail error until project detail load
   expect(target.querySelector('button[aria-label="Project actions"]')).not.toBeNull();
 });
 
+it('keeps the default budget group when the personal keys policy is saved', async () => {
+  const saved = vi.fn();
+  const group = '33333333-3333-4333-8333-333333333333';
+  serve(
+    routes({
+      ...projectFixtures('manager'),
+      [`GET /api/v1/projects/${projectId}/self-service-keys-policy`]: {
+        policy: { enabled: true, default_budget_group_id: group },
+        etag: 'ss-etag'
+      },
+      [`PUT /api/v1/projects/${projectId}/self-service-keys-policy`]: async (request) => {
+        const body = await request.json();
+        saved(body);
+        return { policy: body.policy, etag: 'ss-etag-2' };
+      }
+    }),
+    ['read', 'manage_projects', 'configure', 'access']
+  );
+
+  projectUrl.href = `${baseUrl}?tab=self-service-keys`;
+  const { target } = mountWithState(ProjectPoliciesPage, { projectId }, { attach: true });
+
+  await eventually(() => expect(findControl(target, 'Max expiry (days)', HTMLInputElement).disabled).toBe(false));
+  setFieldValue(findControl(target, 'Max expiry (days)'), '30');
+  clickButton(target, 'Save personal self-service keys policy');
+
+  await eventually(() => expect(saved).toHaveBeenCalledOnce());
+  expect(saved.mock.calls[0][0].policy.default_budget_group_id).toBe(group);
+});
+
 it('configures and saves project personal self-service API key guardrails', async () => {
   const saved = vi.fn();
   const fixtures = projectFixtures('manager');

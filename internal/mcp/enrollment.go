@@ -28,7 +28,7 @@ func (s *Server) startGrantEnrollment(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ToolsetID string `json:"toolset_id"`
 	}
-	if err := httpwire.DecodeJSON(r, &input); err != nil {
+	if err := httpwire.DecodeJSONBounded(r, &input, maxCallBodyBytes); err != nil {
 		writeError(w, fail(http.StatusBadRequest, "invalid_request", "invalid_request_error", "Supply a toolset identifier."))
 		return
 	}

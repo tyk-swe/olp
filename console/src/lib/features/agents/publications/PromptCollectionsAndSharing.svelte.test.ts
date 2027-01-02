@@ -6,6 +6,7 @@ import { clickButton, findButton, findControl, mountWithState, setFieldValue } f
 import type { PromptCollection, PromptShare } from '#lib/domain/publications/api.js';
 import type { Publication } from './publicationApi.js';
 import PublicationsPage from './PublicationsPage.svelte';
+import PromptForkDialog from './PromptForkDialog.svelte';
 import PromptShareDialog from './PromptShareDialog.svelte';
 
 const projectA = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50001';
@@ -379,4 +380,25 @@ it('lists, grants, and revokes prompt shares in PromptShareDialog', async () => 
   });
 
   view.unmount();
+});
+
+it('closes an untouched fork dialog without asking to discard the suggested name', async () => {
+  serve(routes({}), ['read', 'configure']);
+  const onClose = vi.fn();
+  const { target } = mountWithState(
+    PromptForkDialog,
+    {
+      publication: sharedPrompt,
+      managedProjects: [{ id: projectA, name: 'Support' }],
+      collections: [],
+      onForked: () => {},
+      onClose
+    },
+    { attach: true }
+  );
+  await eventually(() => expect(findControl(target, 'Prompt name').value).toBe('Global System Guard (fork)'));
+
+  clickButton(target, 'Cancel');
+
+  await eventually(() => expect(onClose).toHaveBeenCalled());
 });

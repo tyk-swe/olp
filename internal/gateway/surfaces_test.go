@@ -498,7 +498,7 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 		Runtime: rt, Egress: &policy, Log: log, Sink: sink, Getenv: func(string) string { return "" }, Stores: stores.ResourceStores,
 	}
 	mediaDeps := media.Deps{Transport: transport.New(transport.Deps{
-		Client: policy.Client(kernel.UpstreamHeaderTimeout), Auth: connectortransport.NewAuth(&policy, func(string) string { return "" }),
+		Auth:   connectortransport.NewAuth(&policy, func(string) string { return "" }),
 		Egress: &policy, Spool: spool, MaxResponseBytes: 1 << 20, Log: log,
 		Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
 	})}

@@ -2,19 +2,23 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/param"
 	"github.com/tyk-swe/olp/internal/usage/reports"
+	"github.com/tyk-swe/olp/management"
 )
 
 func usageRequest(t *testing.T, query string) *http.Request {
@@ -55,6 +59,40 @@ func TestUsageQueryRequiresABoundedRange(t *testing.T) {
 		"start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z&provider_id=nope"), authz.Principal{})
 	if problem := usageProblem(t, err); problem.Status != 400 || problem.Code != "invalid_filter" {
 		t.Fatalf("problem = %d %s, want 400 invalid_filter", problem.Status, problem.Code)
+	}
+}
+
+func TestRejectedInputStatusesAreDeclared(t *testing.T) {
+	var document struct {
+		Paths map[string]map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.Unmarshal(management.Document, &document); err != nil {
+		t.Fatal(err)
+	}
+	api := &API{}
+	for _, tc := range []struct {
+		path, param string
+		handle      func(*http.Request, authz.Principal) (httpkit.Reply, error)
+	}{
+		{"/api/v1/requests/{request_id}", "request_id", api.getRequest},
+		{"/api/v1/request-exports/{export_id}", "export_id", api.getRequestExport},
+		{"/api/v1/usage/comparison", "", api.usageComparison},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		if tc.param != "" {
+			r.SetPathValue(tc.param, "not-an-id")
+		}
+		_, err := tc.handle(r, authz.Principal{})
+		status := usageProblem(t, err).Status
+		var operation struct {
+			Responses map[string]json.RawMessage `json:"responses"`
+		}
+		if err := json.Unmarshal(document.Paths[tc.path]["get"], &operation); err != nil {
+			t.Fatal(err)
+		}
+		if _, declared := operation.Responses[strconv.Itoa(status)]; !declared {
+			t.Errorf("GET %s answers %d, which the contract does not declare", tc.path, status)
+		}
 	}
 }
 

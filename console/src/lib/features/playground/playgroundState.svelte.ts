@@ -674,7 +674,11 @@ export class PlaygroundState {
 
   continueToolCalls = async () => {
     if (this.running || this.composer === 'advanced' || this.plan.kind !== 'composer') return;
-    const calls = this.execution.lastResponse?.tool_calls ?? this.mutation.data?.tool_calls ?? [];
+    const calls =
+      this.execution.streamDone?.tool_calls ??
+      this.execution.lastResponse?.tool_calls ??
+      this.mutation.data?.tool_calls ??
+      [];
     if (calls.length === 0) return;
     if (calls.some((_, index) => !(this.standardToolResults[index] ?? '').trim())) return;
 

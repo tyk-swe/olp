@@ -193,7 +193,15 @@ func (g *Stream) filterTerminal(frames [][]byte) [][]byte {
 	return ready
 }
 
+var anthropicPing = []byte("event: ping\ndata: {\"type\":\"ping\"}\n\n")
+
 func (g *Stream) Push(ctx context.Context, frame []byte) ([][]byte, error) {
+	// A provider pings for as long as a model is busy. A ping carries no
+	// content, so it neither waits behind held frames nor fills the window.
+	// Only the bare ping qualifies: nothing rides past inspection on one.
+	if g.config.Family == wire.Anthropic && bytes.Equal(frame, anthropicPing) {
+		return [][]byte{frame}, nil
+	}
 	touched, payload, err := g.collectTools(frame)
 	if err != nil {
 		return nil, err

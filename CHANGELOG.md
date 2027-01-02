@@ -53,6 +53,22 @@ formats without compatibility or upgrade guarantees.
 
 ### Changed
 
+- **Breaking change.** Permitting a native MCP executable and creating a
+  delegation consent now require an owner or manager browser session with
+  recent authentication. Without it both answer `428`, and management tokens
+  can no longer call either operation.
+- **Breaking change.** `PUT /api/v1/sinks/{sink_id}` without `enabled` answers
+  `422` instead of enabling the sink. `GET /api/v1/code/accounts` with
+  `pool_id` requires `project_id`, plugin approval requires `origins`, and
+  media content downloads require `variant`.
+- Organization member updates enforce `If-Match`, creating the OIDC
+  configuration answers `201`, and a refused A2A task cancellation answers
+  `409 a2a_task_not_cancelable`.
+- The prompt editor has separate required and optional variable inputs, and
+  the Personal keys tab can choose the default budget group.
+- `PATCH` on an HTTPS webhook sink accepts `credential_patch`, which rotates
+  the signing secret or a header and keeps the rest of the stored credential.
+- Secret-store lookups are limited to five seconds.
 - **Breaking change** for users of the [generated inference Go client](inference/client.gen.go).
   `StreamGeminiContentWithPromptResponse.JSON200` and `GetJSON200()` now use
   `*[]map[string]any` for [Gemini's streamed JSON array](docs/use/compatibility.md#gemini-surface).
@@ -134,6 +150,27 @@ formats without compatibility or upgrade guarantees.
 
 ### Fixed
 
+- Agents no longer exceed their own total cost limit, budget duration or
+  enforcement mode through delegation, and delegated spend in background,
+  batch and code-mode paths counts against the agent.
+- Credentials held in an external secret store no longer answer `503` for a few
+  seconds after each one-minute cache expiry.
+- Streaming: Anthropic `ping` events reach clients and keep the idle timer
+  alive. The playground offers mock results for streamed inline tool calls.
+- Gateway: strict batch jobs report `guardrail_summary`, a provider-deleted
+  Gemini file leaves the listing, a concurrent duplicate upload chunk answers
+  `409`, and workflow responses omit `usage` when a turn reports none.
+- Budgets: a zero-cost debit is refused once a budget is spent to its limit,
+  and routing preview applies budget group limits.
+- Evaluation runs cancelled on one replica stop on the replica running them,
+  and a failed cancellation is reported.
+- Console: saved history views keep search, payload and guardrail filters,
+  exported Anthropic and Gemini snippets use working paths, batch retries reuse
+  their idempotency key until the outcome is known, and clearing the
+  CloudEvents source or turning off route pass-through now takes effect.
+- Smaller fixes to usage reports and drill-downs, search wildcards, audit
+  project attribution, grant re-enrollment cleanup, password file permissions,
+  plugin staging errors and the published API contract.
 - [Management readiness](docs/operate/operations.md#accounting-delivery-and-shutdown)
   returns `null` for `cost_gap_until` when no end time is known.
 - Health probes use the configured guardrail plugins. Budget health checks
@@ -162,6 +199,12 @@ formats without compatibility or upgrade guarantees.
 
 ### Security
 
+- A successful MCP tool result that echoes the stored server credential is now
+  withheld, including base64-encoded blobs.
+- Listing code-mode pool accounts always checks the caller is an approver on the
+  project. Omitting `project_id` previously exposed other users' paired
+  accounts.
+- MCP grant enrollment request bodies are limited to 1 MiB.
 - [Azure Key Vault](docs/operate/external-secrets.md#azure-key-vault-urls)
   secret and wrapping key URLs require a recognized vault host. Requests
   follow provider egress policy and refuse redirects.

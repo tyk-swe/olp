@@ -156,6 +156,29 @@ describe('SaveLogsToDatasetDialog', () => {
     expect(toasts.items).toHaveLength(0);
   });
 
+  it('names the dataset project in the zero-save warning of a project-scoped log view', async () => {
+    serve(
+      routes({
+        'GET /api/v1/evals/datasets': () =>
+          json({ items: [{ id: 'ds-alpha', project_id: 'proj-alpha', name: 'Alpha Eval', item_count: 1 }] }),
+        'GET /api/v1/projects': () => json({ items: [{ id: 'proj-alpha', name: 'Alpha' }], next_cursor: null }),
+        'POST /api/v1/evals/datasets/ds-alpha/items/from-logs': () =>
+          json({ created_count: 0, skipped_count: 0, item_count: 1 }, 200)
+      }),
+      ['read', 'usage', 'configure', 'read_payloads']
+    );
+
+    const { target } = mountWithState(
+      SaveLogsToDatasetDialog,
+      { filters: { project_id: 'proj-alpha' }, onClose: () => {} },
+      { attach: true }
+    );
+    await eventually(() => expect(findControl(target, 'Target dataset', HTMLSelectElement).value).toBe('ds-alpha'));
+    clickButton(target, 'Save to dataset');
+
+    await eventually(() => expect(target.querySelector('.callout.warning')?.textContent).toContain('project Alpha'));
+  });
+
   it('shows inline retry on dataset load failure, disables submit until recovered, and submits after retry', async () => {
     toasts.clear();
     let datasetAttempts = 0;

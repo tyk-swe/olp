@@ -620,3 +620,81 @@ it('clears action errors, ignores late failures, and resets detail tab and settl
   expect(findControl(target, 'Upstream resource hint (optional)', HTMLInputElement).value).toBe('');
   expect(findControl(target, 'Verified usage evidence', HTMLTextAreaElement).value).toBe('');
 });
+
+it('replays one retry key until the retry is accepted or closed as uncertain', async () => {
+  const parentJob: BatchJob = { ...sampleJob, id: '66666666-6666-6666-6666-666666666666' };
+  const child: BatchJob = { ...sampleJob, id: '77777777-7777-7777-7777-777777777777', parent_job_id: parentJob.id };
+  const unresolved: BatchJob = { ...child, upstream_id: '', state: 'submitting', settlement_state: 'submitting' };
+  const replies = [
+    () => problem(502, 'The retry outcome is unknown.'),
+    () => json(unresolved),
+    () => json(child),
+    () => json(unresolved, 201),
+    () => json({ ...unresolved, settlement_state: 'uncertain' }),
+    () => json(child, 201)
+  ];
+  const keys: string[] = [];
+  let parentReads = 0;
+  gotoMock.mockReset();
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'POST' && path === `/api/v1/batch-jobs/${parentJob.id}/retry`) {
+        keys.push(request.headers.get('Idempotency-Key') ?? '');
+        return replies[keys.length - 1]();
+      }
+      if (path === `/api/v1/batch-jobs/${parentJob.id}`) {
+        parentReads += 1;
+        return json(parentJob);
+      }
+      return json({ items: [], lines: [] });
+    },
+    ['read', 'configure']
+  );
+
+  const listState = $state(batchJobUrl.state(new URLSearchParams()));
+  const { target } = mountWithState(BatchJobsPage, { jobId: parentJob.id, listState }, { attach: true });
+  const retry = () =>
+    eventually(() => {
+      expect(findButton(target, 'Retry failed lines')?.disabled).toBe(false);
+      clickButton(target, 'Retry failed lines');
+    });
+
+  await retry();
+  await eventually(() => expect(target.textContent).toContain('The retry outcome is unknown.'));
+  await eventually(() => expect(parentReads).toBeGreaterThan(1));
+  for (const navigations of [1, 2, 3, 4, 5]) {
+    await retry();
+    await eventually(() => expect(gotoMock).toHaveBeenCalledTimes(navigations));
+  }
+
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).toBe(keys[0]);
+  expect(keys[3]).not.toBe(keys[0]);
+  expect(keys[4]).toBe(keys[3]);
+  expect(keys[5]).not.toBe(keys[3]);
+});
+
+it('replays an unresolved retry key after a page reload', async () => {
+  const keys: string[] = [];
+  const retry = async () => {
+    // Fresh module instances are what a reload leaves behind.
+    vi.resetModules();
+    const transport = await import('#lib/session/test/transport.js');
+    transport.serve(
+      (request) => {
+        keys.push(request.headers.get('Idempotency-Key') ?? '');
+        return transport.problem(502, 'The retry outcome is unknown.');
+      },
+      ['read', 'configure']
+    );
+    const { retryBatchJobFailedLines } = await import('./api.js');
+    await expect(retryBatchJobFailedLines('88888888-8888-8888-8888-888888888888')).rejects.toThrow();
+  };
+
+  await retry();
+  await retry();
+
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).toBe(keys[0]);
+});

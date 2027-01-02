@@ -112,6 +112,7 @@ type apiResult struct {
 	status     int
 	etag       string
 	location   string
+	cookies    []*http.Cookie
 	body       []byte
 }
 
@@ -289,6 +290,7 @@ func (c *managementClient) tryCall(ctx context.Context, method, path, ifMatch, b
 		retryAfter: response.Header.Get("Retry-After"),
 		etag:       response.Header.Get("ETag"),
 		location:   response.Header.Get("Location"),
+		cookies:    response.Cookies(),
 		body:       raw,
 	}, nil
 }

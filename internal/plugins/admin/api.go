@@ -136,7 +136,7 @@ func (a *API) approve(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 		if rec.ApprovedAt != nil {
 			return httpkit.Detail(toContract(rec), rec.ETag), access.Event{Action: "plugin.approve", Resource: "plugin", ID: digest}, nil
 		}
-		if input.Origins != nil && !slices.Equal(slices.Sorted(slices.Values(input.Origins)), slices.Sorted(slices.Values(rec.Manifest.Origins))) {
+		if input.Origins == nil || !slices.Equal(slices.Sorted(slices.Values(input.Origins)), slices.Sorted(slices.Values(rec.Manifest.Origins))) {
 			return httpkit.Reply{}, access.Event{}, &problem.Problem{Status: http.StatusUnprocessableEntity, Code: "plugin_origins_mismatch", Field: "origins",
 				Detail: "Approve exactly the origins the plugin declares; review them again."}
 		}

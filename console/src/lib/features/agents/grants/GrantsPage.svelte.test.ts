@@ -379,3 +379,43 @@ it('updates baseline on save, clears unchanged write-only secrets, and preserves
   expect(attemptNavigation('/providers')).toHaveBeenCalledOnce();
   unsavedChangesPrompt.current!.finish(false);
 });
+
+it('keeps both enrollment actions unavailable until an API key is chosen', async () => {
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/mcp-servers': { items: [serverA] },
+      'GET /api/v1/mcp-servers/server-a': serverA,
+      'GET /api/v1/agents': { items: [{ id: 'agent-a', name: 'Helper', revision_id: 'rev-a', retired: false }] },
+      'GET /api/v1/api-keys': { items: [{ id: 'key-1', name: 'Ops Key', project_id: 'project', scopes: ['chat'] }] }
+    }),
+    [...fullScopes]
+  );
+
+  const { target } = mountWithState(GrantsPage, undefined, { attach: true });
+  const section = serverAuthSection(target);
+  const server = await eventually(() => findControl(section, 'Registered server', HTMLSelectElement));
+  setFieldValue(server, 'server-a', 'change');
+  const agent = await eventually(() => {
+    const select = findControl(target, 'Published agent', HTMLSelectElement);
+    expect(select.querySelector('option[value="agent-a"]')).not.toBeNull();
+    return select;
+  });
+  setFieldValue(agent, 'agent-a', 'change');
+
+  for (const [label, action] of [
+    ['API key', 'Start key enrollment'],
+    ['Agent API key', 'Start agent key enrollment']
+  ]) {
+    const picker = await eventually(() => findControl(target, label));
+    expect(findButton(target, action)?.disabled).toBe(true);
+    picker.focus();
+    const option = await eventually(() => {
+      const found = picker.closest('.entity-picker')?.querySelector<HTMLElement>('[role="option"]');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    option.click();
+    await eventually(() => expect(findButton(target, action)?.disabled).toBe(false));
+  }
+});

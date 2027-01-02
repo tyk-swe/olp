@@ -106,10 +106,14 @@ func (c *Chat) read(root oif.Value) {
 		if !present && u.Input != nil && u.Output != nil {
 			u.Total = new(*u.Input + *u.Output)
 		}
-		if u.Validate() != nil {
-			u = code.Usage{}
+		// An object that reports no count says nothing about consumption, while
+		// conflicting counts leave it unknown.
+		if u != (code.Usage{}) {
+			if u.Validate() != nil {
+				u = code.Usage{}
+			}
+			c.usage = u
 		}
-		c.usage = u
 	}
 }
 

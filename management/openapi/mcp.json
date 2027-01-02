@@ -157,12 +157,6 @@
               "manage_plugins",
               "installation"
             ]
-          },
-          {
-            "managementToken": [
-              "access",
-              "installation"
-            ]
           }
         ],
         "tags": [

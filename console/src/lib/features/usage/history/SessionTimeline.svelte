@@ -41,6 +41,7 @@
     status_code: applied.status_code,
     status_class: applied.status_class,
     trace_id: applied.trace_id,
+    request_id: applied.request_id,
     error_class: applied.error_class,
     started_after: applied.started_after,
     started_before: applied.started_before,
@@ -54,7 +55,9 @@
     feedback_min: applied.feedback_min,
     feedback_max: applied.feedback_max,
     search: applied.search,
-    has_payload: applied.has_payload
+    has_payload: applied.has_payload,
+    guardrail_id: applied.guardrail_id,
+    guardrail_outcome: applied.guardrail_outcome
   });
 
   const summary = createQuery(() => ({

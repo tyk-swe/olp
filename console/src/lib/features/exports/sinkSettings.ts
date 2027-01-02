@@ -191,8 +191,9 @@ function stripeSettingsError(
   return '';
 }
 
+/** `patch` changes only the parts in `value`; the rest of the stored credential stays. */
 export type SinkCredentialChange =
-  { kind: 'keep' } | { kind: 'clear' } | { kind: 'replace'; value: Record<string, unknown> };
+  { kind: 'keep' } | { kind: 'clear' } | { kind: 'replace' | 'patch'; value: Record<string, unknown> };
 
 export function parseSinkCredential(input: {
   clear: boolean;

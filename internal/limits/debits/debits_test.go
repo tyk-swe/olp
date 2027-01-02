@@ -889,7 +889,7 @@ func (tx *fakeAdmitTx) QueryRow(_ context.Context, sql string, args ...any) pgx.
 		if !ok || d.claimID != claim || !d.preparedUntil.After(time.Now()) {
 			return fakeRow{err: pgx.ErrNoRows}
 		}
-		return fakeRow{vals: []any{d.state}}
+		return fakeRow{vals: []any{d.state, d.costBound > 0, d.chargeBound > 0}}
 	case strings.Contains(sql, "olp.budget_windows"):
 		tx.db.projectionSQLQueries.Add(1)
 		w := tx.db.windows

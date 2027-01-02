@@ -208,7 +208,7 @@ Some endpoints also require a browser session even when a management token can h
 | Operation | Browser-only requests |
 | --- | --- |
 | `read` | `POST /api/v1/budget-increase-requests` |
-| `keys` | `GET /api/v1/delegation-options`, `POST /api/v1/agents/{agent_id}/grant-enrollments` and `POST /api/v1/mcp-servers/{server_id}/grant-enrollments` |
+| `keys` | `GET /api/v1/delegation-options`, `POST /api/v1/delegation-consents`, `POST /api/v1/agents/{agent_id}/grant-enrollments` and `POST /api/v1/mcp-servers/{server_id}/grant-enrollments` |
 | `playground` | `POST /api/v1/guardrails/evaluate` and `POST /api/v1/guardrails/compare` |
 
 Revocation and expiry take effect immediately, and audit records attribute actions to the token. Configuration promotion needs `configure` plus permissions for changed pricing, settings, project key policies or installation identity policy. See [configuration promotion](../operate/automation.md#configuration-promotion).

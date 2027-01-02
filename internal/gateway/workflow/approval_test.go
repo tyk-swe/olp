@@ -312,6 +312,48 @@ func TestToolLoopStopsBeforeExcessDispatch(t *testing.T) {
 	}
 }
 
+func TestWorkflowUsageIsOmittedWhenATurnReportsNone(t *testing.T) {
+	t.Parallel()
+	const call = `[{"index":0,"id":"a","type":"function","function":{"name":"lookup","arguments":"{}"}}]`
+	const usage = `{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7}`
+	unary := []string{
+		`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":` + call + `}}]}`,
+		`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"done"}}],"usage":` + usage + `}`,
+	}
+	streamed := []string{
+		`data: {"id":"x","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":` + call + `},"finish_reason":"tool_calls"}]}` + "\n\ndata: [DONE]\n\n",
+		`data: {"id":"y","choices":[{"index":0,"delta":{"content":"done"},"finish_reason":"stop"}]}` + "\n\n" +
+			`data: {"id":"y","choices":[],"usage":` + usage + `}` + "\n\ndata: [DONE]\n\n",
+	}
+	for _, tc := range []struct {
+		name, request string
+		replies       []string
+	}{
+		{"unary", chatRequest, unary},
+		{"streaming", `{"stream":true,"stream_options":{"include_usage":true},` + chatRequest[1:], streamed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			host := &script{t: t, store: &approvalStore{}, replies: tc.replies}
+			run := host.prepare(wire.Chat, tc.request, nil)
+			if e := run.Start(t.Context(), authority.Authority{}); e != nil {
+				t.Fatal(e)
+			}
+			out := run.Execute(t.Context())
+			if out.Err != nil {
+				t.Fatal(out.Err)
+			}
+			answer := string(run.FinalFrames)
+			if tc.name == "unary" {
+				answer = string(out.Completion.Body)
+			}
+			if !strings.Contains(answer, "done") || strings.Contains(answer, `"usage"`) {
+				t.Fatalf("a partial total was reported: %s", answer)
+			}
+		})
+	}
+}
+
 func TestCostCeilingIncludesEarlierTurns(t *testing.T) {
 	t.Parallel()
 	one, ok := rates.ParseCost("1")

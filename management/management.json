@@ -143,6 +143,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "502": {
             "$ref": "#/components/responses/BadGateway"
           }
@@ -7937,11 +7940,6 @@
             "sessionCookie": [
               "keys"
             ]
-          },
-          {
-            "managementToken": [
-              "keys"
-            ]
           }
         ],
         "tags": [
@@ -12144,12 +12142,6 @@
               "manage_plugins",
               "installation"
             ]
-          },
-          {
-            "managementToken": [
-              "access",
-              "installation"
-            ]
           }
         ],
         "tags": [
@@ -14018,6 +14010,9 @@
               }
             },
             "description": "Transient artifact stream; content is never persisted by this surface"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -18290,7 +18285,7 @@
     },
     "/api/v1/playground/stream": {
       "post": {
-        "description": "Generation-only streaming playground: each transient provider frame is wrapped as `event: frame`, attached MCP tool calls emit `event: tool_call` and `event: tool_result`, and a metadata-only `event: done` or `event: error` terminates the stream. Frames and prompts are never stored.",
+        "description": "Generation-only streaming playground: each transient provider frame is wrapped as `event: frame`, attached MCP tool calls emit `event: tool_call` and `event: tool_result`, and `event: done` or `event: error` terminates the stream. `done` carries run metadata and, for a run with inline `tools`, the `tool_calls` the caller must answer. Frames and prompts are never stored.",
         "operationId": "stream_playground",
         "requestBody": {
           "content": {
@@ -25430,6 +25425,9 @@
               }
             },
             "description": ""
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -27457,6 +27455,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -28589,6 +28590,9 @@
               }
             },
             "description": "Metadata timeline"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -31661,6 +31665,35 @@
           },
           {
             "$ref": "#/components/parameters/RequestHasPayload"
+          },
+          {
+            "description": "Filter requests that evaluated the specified guardrail check identifier.",
+            "in": "query",
+            "name": "guardrail_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter requests by guardrail decision outcome.",
+            "in": "query",
+            "name": "guardrail_outcome",
+            "required": false,
+            "schema": {
+              "enum": [
+                "passed",
+                "blocked",
+                "redacted",
+                "masked",
+                "annotated",
+                "monitored",
+                "failed_open",
+                "failed_closed",
+                "skipped"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -33431,6 +33464,9 @@
               }
             },
             "description": "Observed subtotals, accounting completeness, and comparable route changes if available"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           }
         },
         "security": [
@@ -63926,7 +63962,8 @@
           },
           "max_output_tokens": {
             "format": "int32",
-            "minimum": 0,
+            "maximum": 1048576,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
@@ -76224,6 +76261,30 @@
             "maximum": 10,
             "minimum": -10,
             "type": "number"
+          },
+          "search": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "has_payload": {
+            "type": "boolean"
+          },
+          "guardrail_id": {
+            "type": "string"
+          },
+          "guardrail_outcome": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "blocked",
+              "redacted",
+              "masked",
+              "annotated",
+              "monitored",
+              "failed_open",
+              "failed_closed",
+              "skipped"
+            ]
           }
         }
       },
@@ -78931,6 +78992,14 @@
               "null"
             ],
             "additionalProperties": true
+          },
+          "credential_patch": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "description": "Parts of an https sink credential laid over the stored one: signing_secret and headers replaced by name. Parts left out are kept. Cannot be combined with credential, and cannot change the destination of a sink that has a stored credential."
           },
           "enabled": {
             "type": "boolean"

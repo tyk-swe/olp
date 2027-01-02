@@ -5,7 +5,7 @@ import { visibleLabel } from '#test/a11y.js';
 import { eventually } from '#test/eventually.js';
 import { findControl, mountState, setFieldValue } from '#test/mount.js';
 import { clickButton, mountWithState } from '#test/mount.js';
-import { listRoutes } from '#lib/domain/routes/api.js';
+import { listRoutes, type ActiveRoute } from '#lib/domain/routes/api.js';
 import { simulateRouting } from '#lib/domain/routes/simulation.js';
 import { continuationVersion } from './browserContinuation';
 import {
@@ -1429,6 +1429,51 @@ describe('playground composer', () => {
     await eventually(() => expect(state.mutation.data?.output_text).toBe('It is 22C and sunny in Paris.'));
     expect(state.messages.at(-1)).toEqual({ role: 'assistant', content: 'It is 22C and sunny in Paris.' });
     expect(state.standardToolResults).toEqual([]);
+  });
+
+  it('offers mock results for a streamed tool call and continues the tool loop', async () => {
+    vi.mocked(listRoutes).mockResolvedValue([
+      {
+        id: 'route-1',
+        slug: 'support-chat',
+        state: 'active',
+        latest_revision: { id: 'rev-1', revision: 1, fidelity: { mode: 'transformed' }, operations: ['generation'] }
+      } as unknown as ActiveRoute
+    ]);
+    vi.mocked(simulateRouting).mockResolvedValue([{ attempt: {} }] as never);
+    const toolCall = { id: 'call_weather_1', name: 'get_weather', arguments: '{"city":"Paris"}' };
+    const requests: Array<Record<string, unknown>> = [];
+    // jsdom has no ReadableStream; the stream client checks for the one fetch uses.
+    vi.stubGlobal('ReadableStream', new Response('').body!.constructor);
+    serve(async (req) => {
+      if (req.method === 'GET') return json({ items: [], next_cursor: null });
+      route(req, 'POST', '/api/v1/playground/stream');
+      requests.push((await req.json()) as Record<string, unknown>);
+      const done = { id: 'res-1', model: 'support-chat', ...(requests.length === 1 ? { tool_calls: [toolCall] } : {}) };
+      return new Response(`event: done\ndata: ${JSON.stringify(done)}\n\n`, {
+        headers: { 'Content-Type': 'text/event-stream' }
+      });
+    });
+
+    const state = playground();
+    state.model = 'support-chat';
+    await eventually(() => expect(state.selectedRoute?.slug).toBe('support-chat'));
+    state.toggleStream(true);
+    await eventually(() => expect(state.streamCheck).toBe('ok'));
+    state.mode = 'tools';
+    state.input = 'What is the weather in Paris?';
+    await state.submit(submitEvent());
+
+    const { target } = mountWithState(PlaygroundResult, { playground: state }, { attach: true });
+    setFieldValue(findControl(target, 'Mock result for call 1 (get_weather)', HTMLTextAreaElement), '{"temp_c":22}');
+    clickButton(target, 'Submit tool results');
+
+    await eventually(() => expect(requests).toHaveLength(2));
+    expect(requests[1]?.messages).toEqual([
+      { role: 'user', content: 'What is the weather in Paris?' },
+      { role: 'assistant', content: '', tool_calls: [toolCall] },
+      { role: 'tool', tool_call_id: 'call_weather_1', content: '{"temp_c":22}' }
+    ]);
   });
 
   it('keeps server tool calls out of manual turns and scopes approval to the rerun', async () => {

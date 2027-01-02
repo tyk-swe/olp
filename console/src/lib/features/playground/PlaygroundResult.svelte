@@ -65,6 +65,11 @@
         : (playground.streamDone?.tool_executions ?? [])
       : (response?.tool_executions ?? [])
   );
+  const manualToolCalls = $derived(
+    toolExecutions.length
+      ? []
+      : ((playground.hasStream ? playground.streamDone?.tool_calls : response?.tool_calls) ?? [])
+  );
   const pendingApprovalTools = $derived([
     ...new Set(
       toolExecutions
@@ -409,6 +414,47 @@
   {/if}
 {/snippet}
 
+{#snippet toolCallResults()}
+  {#if manualToolCalls.length}
+    <div class="strict-group" data-testid="standard-tool-calls">
+      <h3>Tool calls</h3>
+      {#each manualToolCalls as call, index (call.id)}
+        <div class="tool-call" data-testid={`standard-tool-call-${index}`}>
+          <div class="output-head">
+            <strong>Call {index + 1} · <span class="mono">{call.name}</span></strong>
+            <span class="tool-call-id mono">{call.id}</span>
+          </div>
+          <details>
+            <summary>Arguments</summary>
+            <CodeBlock label="Tool call arguments" maxHeight="28rem">{call.arguments}</CodeBlock>
+          </details>
+          {#if playground.standardToolResults}
+            <TextareaField
+              label={`Mock result for call ${index + 1} (${call.name})`}
+              bind:value={playground.standardToolResults[index]}
+              rows={3}
+              class="mono"
+              spellcheck="false"
+              placeholder={'{"result": "..."}'}
+            />
+          {/if}
+        </div>
+      {/each}
+      {#if playground.continueToolCalls && playground.standardToolResults}
+        <Button
+          variant="primary"
+          onclick={playground.continueToolCalls}
+          busy={playground.running}
+          disabled={playground.running ||
+            manualToolCalls.some((_, index) => !(playground.standardToolResults[index] ?? '').trim())}
+        >
+          {playground.running ? 'Submitting tool results…' : 'Submit tool results'}
+        </Button>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 <section class="card result stack" aria-labelledby="result-title">
   <p class="sr-only" role="status" aria-atomic="true">{lifecycleStatus}</p>
   <div class="result-heading">
@@ -501,6 +547,7 @@
         </div>
       {/if}
     {/if}
+    {@render toolCallResults()}
     {#if playground.streamDone}
       {@const done = playground.streamDone}
       {@render facts([
@@ -541,44 +588,7 @@
       {@render block('Text', response.output_text)}
     {/if}
     {@render toolTimeline(toolExecutions)}
-    {#if response.tool_calls?.length && !toolExecutions.length}
-      <div class="strict-group" data-testid="standard-tool-calls">
-        <h3>Tool calls</h3>
-        {#each response.tool_calls as call, index (call.id)}
-          <div class="tool-call" data-testid={`standard-tool-call-${index}`}>
-            <div class="output-head">
-              <strong>Call {index + 1} · <span class="mono">{call.name}</span></strong>
-              <span class="tool-call-id mono">{call.id}</span>
-            </div>
-            <details>
-              <summary>Arguments</summary>
-              <CodeBlock label="Tool call arguments" maxHeight="28rem">{call.arguments}</CodeBlock>
-            </details>
-            {#if playground.standardToolResults}
-              <TextareaField
-                label={`Mock result for call ${index + 1} (${call.name})`}
-                bind:value={playground.standardToolResults[index]}
-                rows={3}
-                class="mono"
-                spellcheck="false"
-                placeholder={'{"result": "..."}'}
-              />
-            {/if}
-          </div>
-        {/each}
-        {#if playground.continueToolCalls && playground.standardToolResults}
-          <Button
-            variant="primary"
-            onclick={playground.continueToolCalls}
-            busy={playground.running}
-            disabled={playground.running ||
-              response.tool_calls.some((_, index) => !(playground.standardToolResults[index] ?? '').trim())}
-          >
-            {playground.running ? 'Submitting tool results…' : 'Submit tool results'}
-          </Button>
-        {/if}
-      </div>
-    {/if}
+    {@render toolCallResults()}
     {#if response.structured_output !== undefined && response.structured_output !== null}
       {@render block('Structured output', JSON.stringify(response.structured_output, null, 2))}
     {/if}

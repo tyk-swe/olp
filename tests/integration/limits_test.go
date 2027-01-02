@@ -125,6 +125,51 @@ func TestSupplyReportsEachLookupsTightestHeadroom(t *testing.T) {
 	}
 }
 
+func TestAdmitRefusesAZeroBoundDebitAtAnExhaustedBudget(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	fixture := newUsageFixture(t, pool)
+	store := debits.NewStore(pool)
+	syncer := debits.NewSyncer(store, newRunner(t))
+	owner := limits.Owner{ID: fixture.keyID, Kind: limits.OwnerKey, Basis: limits.BasisCost}
+	boundaries := []limits.Boundary{{Owner: owner, Budget: limits.Budget(owner, new("1.00"), nil, nil, "")}}
+	spend := func(cost string) {
+		tx, err := pool.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ledger.AddDelta(t.Context(), tx, limits.OwnerKey, fixture.keyID, ledger.Delta{ObservedAt: time.Now().UTC(), Cost: cost, Charge: cost}); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admit := func(bound string) (debits.Intent, error) {
+		intent := debits.Intent{
+			ID: uuid.NewString(), APIKeyID: fixture.keyID, ProjectID: fixture.projectID, Kind: debits.KindAPI, ClaimID: uuid.NewString(),
+			Affinity: debits.Affinity{ReleaseID: fixture.generationID, RevisionID: uuid.NewString()},
+			Currency: "USD", CostBound: bound, ChargeBound: bound, PreparedUntil: time.Now().Add(time.Minute),
+		}
+		if _, err := store.Prepare(t.Context(), intent, []limits.Owner{owner}); err != nil {
+			t.Fatal(err)
+		}
+		return intent, syncer.Admit(t.Context(), intent.ID, intent.ClaimID, boundaries)
+	}
+	spend("0.80")
+	fitting, err := admit("0.20")
+	if err != nil {
+		t.Fatalf("got %v for a bound that fills the 1.00 budget exactly", err)
+	}
+	if err := store.ReleaseUndispatched(t.Context(), fitting.ID, fitting.ClaimID); err != nil {
+		t.Fatal(err)
+	}
+	spend("0.20")
+	if _, err := admit("0"); refusal(err).Dimension != limits.DimensionDailyCost {
+		t.Fatalf("got %v for a zero bound with the whole budget spent, want a daily cost refusal", err)
+	}
+}
+
 func TestBudgetExposureSurvivesLosingValkey(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)

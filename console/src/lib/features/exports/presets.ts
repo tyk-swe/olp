@@ -21,7 +21,7 @@ export type ExportSinkPreset = {
   fields: PresetCredentialField[];
   compile?: (
     values: Record<string, string>
-  ) => { kind: 'keep' } | { kind: 'replace'; value: Record<string, unknown> } | { kind: 'invalid'; message: string };
+  ) => Exclude<SinkCredentialChange, { kind: 'clear' }> | { kind: 'invalid'; message: string };
 };
 
 function encodeBase64(value: string): string {
@@ -63,7 +63,7 @@ function compileHttpsWebhook(values: Record<string, string>): ReturnType<NonNull
   if (signingSecret && signingSecret.length < 16)
     return { kind: 'invalid', message: 'Signing secret must be at least 16 characters.' };
   return {
-    kind: 'replace',
+    kind: 'patch',
     value: {
       ...(signingSecret ? { signing_secret: signingSecret } : {}),
       ...(authorization ? { headers: { Authorization: authorization } } : {})

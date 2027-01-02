@@ -130,6 +130,27 @@ func TestTransportCapabilitiesResourcesAndPrompts(t *testing.T) {
 	}
 }
 
+func TestToolResultReflectsCredentialInBlobs(t *testing.T) {
+	t.Parallel()
+	cred := []byte("super-secret-bearer")
+	leaked := base64.StdEncoding.EncodeToString([]byte("bin: super-secret-bearer"))
+	safe := base64.StdEncoding.EncodeToString([]byte("bin: nothing"))
+	for name, content := range map[string]func(string) ToolContent{
+		"image": func(blob string) ToolContent { return ToolContent{Type: "image", Data: blob, MimeType: "image/png"} },
+		"audio": func(blob string) ToolContent { return ToolContent{Type: "audio", Data: blob, MimeType: "audio/wav"} },
+		"resource": func(blob string) ToolContent {
+			return ToolContent{Type: "resource", Resource: &ResourceContents{URI: "file:///a", Blob: &blob}}
+		},
+	} {
+		if !(ToolResult{Content: []ToolContent{content(leaked)}}).ReflectsCredential(cred) {
+			t.Errorf("%s: base64 credential reflection was not detected", name)
+		}
+		if (ToolResult{Content: []ToolContent{content(safe)}}).ReflectsCredential(cred) {
+			t.Errorf("%s: unexpected credential reflection", name)
+		}
+	}
+}
+
 func TestResourceAndPromptCredentialReflection(t *testing.T) {
 	t.Parallel()
 	cred := []byte("super-secret-bearer")

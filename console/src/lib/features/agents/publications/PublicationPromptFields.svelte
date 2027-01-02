@@ -58,7 +58,8 @@
     </Button>
   </div>
 </div>
-<InputField label="String variables (comma separated)" bind:value={form.variables} />
+<InputField label="Required variables (comma separated)" bind:value={form.variables} />
+<InputField label="Optional variables (comma separated)" bind:value={form.optionalVariables} />
 <fieldset class="stack">
   <legend>Default generation parameters</legend>
   <div class="form-grid">
@@ -67,4 +68,6 @@
     <InputField label="Maximum output tokens" inputmode="numeric" bind:value={form.maxOutputTokens} />
   </div>
 </fieldset>
-<p class="section-help">Use {'{{name}}'} variables. Defaults apply when omitted.</p>
+<p class="section-help">
+  Use {'{{name}}'} variables. Omitted optional variables render as empty text. Default parameters apply when omitted.
+</p>

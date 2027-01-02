@@ -79,6 +79,42 @@ function serveEditor() {
   return { load, activate };
 }
 
+it('publishes a pass-through route that was switched back to modeled operations', async () => {
+  const { load, activate } = serveEditor();
+  load.mockImplementation(() =>
+    json({
+      ...draft,
+      operations: ['passthrough'],
+      max_attempts: 1,
+      passthrough: { dialect: 'bound-native', methods: ['GET'], paths: ['/v1/*'], acknowledge_opaque_unmetered: true }
+    })
+  );
+  const { target } = mountWithState(RouteDraftEditor, { routeId: draft.id, draft: true }, { attach: true });
+  const checkbox = (text: string) =>
+    [...target.querySelectorAll('label')]
+      .find((label) => label.textContent?.includes(text))
+      ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+
+  const panel = await eventually(() => {
+    const summary = [...target.querySelectorAll('summary')].find((item) =>
+      item.textContent?.includes('Protocol, fidelity & tool execution')
+    );
+    expect(summary).toBeDefined();
+    return summary!;
+  });
+  panel.click();
+  flushSync();
+  await eventually(() => expect(checkbox('Serve unmodeled provider endpoints')?.checked).toBe(true));
+
+  checkbox('Serve unmodeled provider endpoints')!.click();
+  flushSync();
+  checkbox('Text generation')!.click();
+  flushSync();
+  findButton(target, 'Save & publish')!.click();
+
+  await eventually(() => expect(activate).toHaveBeenCalledOnce());
+});
+
 it.each(['existing', 'missing'] as const)('links history to a draft only when it is %s', async (association) => {
   const draftId = association === 'existing' ? draft.id : null;
   const detail = vi.fn(() => json({ draft_id: draftId }));

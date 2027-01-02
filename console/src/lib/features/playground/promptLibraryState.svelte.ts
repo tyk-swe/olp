@@ -154,7 +154,6 @@ export class PromptLibraryState {
       this.loadedPublication = publication;
       this.loadedRevision = revision;
       this.assignedLabels = revision?.labels ? [...revision.labels] : [];
-      this.selectedPromptId = publication.id;
       this.missingVariables = [];
 
       const mapped = promptDefinitionToPlayground(definition);
@@ -178,6 +177,8 @@ export class PromptLibraryState {
     } finally {
       if (isCurrent() && epoch === this.loadEpoch) {
         this.loading = false;
+        // A failed load leaves the previous prompt loaded, so the picker follows it.
+        this.selectedPromptId = this.loadedPublication?.id ?? '';
       }
     }
   };

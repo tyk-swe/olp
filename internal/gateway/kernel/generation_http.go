@@ -24,7 +24,10 @@ func (s *Settlement) pendingGeneration(x *Run, fact *events.AttemptFact) (*event
 	return events.PendingHTTP(events.Envelope{
 		SpanContext:  x.Identity.trace.SpanContext(),
 		AccountingID: x.Identity.accountingID(), KeyID: x.Caller.keyID,
-		BudgetGroupID: x.Caller.budgetGroupID, Attribution: x.Caller.attribution, EndUserDigest: x.Caller.endUserDigest,
+		AgentPrincipalID:     x.Caller.authority.DelegationAgentID,
+		MemberPrincipalID:    x.Caller.authority.DelegationMemberID,
+		DelegationPairDigest: x.Caller.authority.DelegationPairDigest,
+		BudgetGroupID:        x.Caller.budgetGroupID, Attribution: x.Caller.attribution, EndUserDigest: x.Caller.endUserDigest,
 		EvaluatorGuardrailID: x.lineage.evaluatorGuardrailID, GuardrailDecisions: x.Accounting.guard.Evidence(), Route: x.Plan.named().Slug,
 		Operation: x.Identity.family.Operation(), Surface: x.Identity.family.Surface(),
 		RuntimeGenerationID: x.Identity.release.Snapshot().Generation().ID,

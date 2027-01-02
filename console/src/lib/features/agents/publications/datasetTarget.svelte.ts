@@ -92,7 +92,8 @@ export class DatasetTarget {
     }));
     this.projectsQuery = createQuery(() => ({
       ...projectQueries.all(),
-      enabled: !this.projectId(),
+      // Saving from logs names the dataset project even when it is fixed.
+      enabled: !this.projectId() || this.source === 'logs',
       notifyOnChangeProps: 'all'
     }));
 
@@ -182,7 +183,7 @@ export class DatasetTarget {
   projectNameFor(datasetId: string): string | undefined {
     const dataset = this.datasets.find((item) => item.id === datasetId);
     if (!dataset?.project_id) return undefined;
-    return this.projects.find((project) => project.id === dataset.project_id)?.name;
+    return this.projectsQuery.data?.find((project) => project.id === dataset.project_id)?.name;
   }
 
   clearErrors() {

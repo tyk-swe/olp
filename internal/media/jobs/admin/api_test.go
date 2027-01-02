@@ -419,11 +419,13 @@ func TestHandlersGetListContentAndDelete(t *testing.T) {
 		t.Fatalf("list body = %+v", listReply.Body)
 	}
 
-	badContent := httptest.NewRequest(http.MethodGet, "/api/v1/media-jobs/"+rec.ID+"/content?variant=nope", nil)
-	badContent.SetPathValue("job_id", rec.ID)
-	err = api.content(httptest.NewRecorder(), badContent, owner)
-	if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Status != http.StatusBadRequest {
-		t.Fatalf("content(bad variant) = %v, want 400", err)
+	for _, query := range []string{"", "?variant=", "?variant=nope"} {
+		badContent := httptest.NewRequest(http.MethodGet, "/api/v1/media-jobs/"+rec.ID+"/content"+query, nil)
+		badContent.SetPathValue("job_id", rec.ID)
+		err = api.content(httptest.NewRecorder(), badContent, owner)
+		if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Status != http.StatusBadRequest || p.Code != "invalid_request" {
+			t.Fatalf("content(%q) = %v, want 400 invalid_request", query, err)
+		}
 	}
 
 	noContent := httptest.NewRequest(http.MethodGet, "/api/v1/media-jobs/"+rec.ID+"/content?variant=video", nil)

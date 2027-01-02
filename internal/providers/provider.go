@@ -131,7 +131,7 @@ const listSummaryQuery = "WITH page AS (" +
 	"COALESCE(p.configuration->>'cloud_project','') AS cloud_project," +
 	"p.configuration->'options'->'network' AS network" +
 	" FROM olp.providers p" +
-	" WHERE p.id<$1 AND ($2='' OR p.name ILIKE '%'||$2||'%') AND ($3 OR p.project_id=ANY($4::uuid[]))" +
+	" WHERE p.id<$1 AND ($2='' OR p.name ILIKE $2) AND ($3 OR p.project_id=ANY($4::uuid[]))" +
 	" ORDER BY p.id DESC LIMIT $5" +
 	") SELECT p.id::text,p.name,p.kind,p.state,p.etag::text,p.draft_dirty,p.active_revision," +
 	"p.last_probe_at,p.last_probe_status,p.created_at,p.updated_at,p.project_id::text," +
@@ -218,6 +218,9 @@ func (s *Server) providers(r *http.Request, principal authz.Principal) (httpkit.
 	search := strings.TrimSpace(r.URL.Query().Get("search"))
 	if len(search) > 100 {
 		return httpkit.Reply{}, problem.Invalid("search", "Use at most 100 characters.")
+	}
+	if search != "" {
+		search = httpkit.EscapeLikePattern(search)
 	}
 	rows, err := s.access.Pool.Query(r.Context(), listSummaryQuery, page.Before, search, principal.AllProjects, principal.ProjectIDs(), page.Limit+1)
 	if err != nil {

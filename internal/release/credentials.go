@@ -48,7 +48,7 @@ func (m *Manager) Eligibility(credentialID string) routing.Eligibility {
 	if eligibility != routing.Eligible {
 		return eligibility
 	}
-	if known, available := m.external.available(credentialID); known && !available {
+	if m.external.failed(credentialID) {
 		return routing.ExternalUnavailable
 	}
 	return routing.Eligible

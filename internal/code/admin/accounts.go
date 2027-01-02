@@ -61,10 +61,10 @@ func (a *API) listAccounts(r *http.Request, p authz.Principal) (httpkit.Reply, e
 			return httpkit.Reply{}, problem.Invalid("pool_id", "Choose a valid pool.")
 		}
 		project := r.URL.Query().Get("project_id")
-		if project != "" && !ids.Valid(project) {
+		if !ids.Valid(project) {
 			return httpkit.Reply{}, problem.Invalid("project_id", "Choose a valid project.")
 		}
-		if p.Authorize(authz.Configure) != nil || (project != "" && p.Project(&project, authz.Change) != nil) {
+		if p.Authorize(authz.Configure) != nil || p.Project(&project, authz.Change) != nil {
 			return httpkit.Reply{}, problem.NotFound
 		}
 	}

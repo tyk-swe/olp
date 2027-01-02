@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/code/runner/agent"
+	"github.com/tyk-swe/olp/internal/code/runner/bundle"
 	"github.com/tyk-swe/olp/internal/code/runner/bundles"
 	"github.com/tyk-swe/olp/internal/code/runner/link"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
@@ -95,7 +96,7 @@ func (c containerRunner) build(ctx context.Context, server, token string) comple
 	dir := filepath.Join(c.work, "stage")
 	b, err := stagePackage(ctx, dir, source, pi)
 	if err != nil {
-		return failedStage("Cannot stage package or dependencies")
+		return failedStage("Cannot stage package or dependencies, " + bundle.StageReason(err))
 	}
 	p := protocol.Permissions{Origins: []string{}, Files: []string{}, Executables: []string{}}
 	m, endpoints, err := finishStage(ctx, dir, bun, b, []byte("{}"), p, c)

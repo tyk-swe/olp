@@ -28,6 +28,7 @@ type streamProjection struct {
 	visible   bool
 	replay    ReasoningReplay
 	aggregate bool
+	keepalive func()
 }
 
 func streamWithEventsReasoning(encodedWire, target wire.Format, r io.Reader, maxEvent int, route string, includeUsage bool, emit wire.Emit, observe func(oif.Event) error, projection streamProjection, expectedCandidates ...int64) (*wire.Completion, error) {
@@ -83,7 +84,7 @@ func streamWithEventsReasoning(encodedWire, target wire.Format, r io.Reader, max
 	case wire.CohereChat:
 		c, err = streamCohereEvents(r, maxEvent, emit, observe)
 	case wire.Anthropic:
-		c, err = streamAnthropicEvents(r, maxEvent, route, emit, emitDoc, observe)
+		c, err = streamAnthropicEvents(r, maxEvent, route, emit, emitDoc, observe, projection.keepalive)
 	case wire.Gemini:
 		c, err = streamGeminiEvents(r, maxEvent, route, emit, emitDoc, observe, expected)
 	case wire.Bedrock:

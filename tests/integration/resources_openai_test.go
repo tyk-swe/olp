@@ -22,9 +22,11 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/connectors/transport"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -259,6 +261,67 @@ func TestStrictBatchKeepsInputOnFileIDReuse(t *testing.T) {
 	}
 	if got := g.call(t, "owner", "GET", "/v1/batches/"+batch.ID, 200); got.InputFileID != file.ID {
 		t.Fatalf("batch input changed to %q, want the original gateway ID %q", got.InputFileID, file.ID)
+	}
+}
+
+func TestStrictBatchJobReportsGuardrailSummary(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		idPrefix string
+		flagged  int
+		sampled  bool
+	}{
+		"with samples": {flagged: 1, sampled: true},
+		// Escaped, these custom IDs push the samples past the file metadata limit.
+		"samples too large to store": {idPrefix: strings.Repeat("<", 126), flagged: 25},
+	} {
+		t.Run(name, func(t *testing.T) {
+			idPrefix, flagged, sampled := tc.idPrefix, tc.flagged, tc.sampled
+			t.Parallel()
+			pool, _ := harness.Database(t)
+			const slug, model = "strict-guarded-batch", "batch-model"
+			fixture := newUsageFixture(t, pool)
+			g := newStoredGateway(t, fixture, storedPlan{
+				slug: slug, model: model, kind: "azure_openai", profile: "azure-v1-chat", version: "/openai/v1", fidelity: routing.FidelityStrict,
+				operations: []string{"generation", "batch"}, upstream: http.StripPrefix("/openai", &retainedUpstream{replies: openAIReplies}),
+				guardrails: &guardrails.Registry{
+					Definitions: map[string]guardrails.Revision{"keywords": {
+						ID: "keywords", GuardrailID: "keywords", ProjectID: fixture.projectID, Type: "builtin.keywords",
+						Configuration: json.RawMessage(`{"words":["secret"]}`), TimeoutMS: 1000, OnError: guardrail.FailClosed,
+					}},
+					Policies: map[string]guardrails.PolicyRevision{"input": {
+						ID: "input", ProjectID: fixture.projectID,
+						Entries: []guardrails.Entry{{RevisionID: "keywords", GuardrailID: "keywords", Phase: guardrail.Input, Action: guardrail.Annotate}},
+					}},
+					Attachments: []guardrails.Attachment{{ID: uuid.NewString(), Scope: guardrail.ProjectScope, ScopeID: fixture.projectID, PolicyRevisionID: "input"}},
+				},
+			})
+			g.key(t, "owner")
+			lines := batchLine(model)
+			for i := range flagged {
+				line := strings.Replace(batchLine(model), `"one"`, fmt.Sprintf(`"%s%d"`, idPrefix, i), 1)
+				lines += strings.Replace(line, `"content":"hi"`, `"content":"a secret"`, 1)
+			}
+			form := batchFileForm(lines)
+			file := g.post(t, "owner", "/v1/files", "multipart/form-data; boundary=b", form, 200)
+			g.post(t, "owner", "/v1/batches", "application/json", `{"input_file_id":"`+file.ID+`","endpoint":"/v1/chat/completions","completion_window":"24h"}`, 200)
+
+			client := managementHTTPAs(t, pool, fixture.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+				(&batchesadmin.API{Access: server, Resolver: resources.NewResolver(pool)}).Register(mux)
+			})
+			listed := client.call(t, "GET", "/api/v1/batch-jobs", "", "")
+			var list contract.BatchJobListResponse
+			if err := json.Unmarshal(listed.body, &list); err != nil || listed.status != 200 || len(list.Items) != 1 {
+				t.Fatalf("list jobs = %d %s", listed.status, listed.body)
+			}
+			summary, err := list.Items[0].GuardrailSummary.Get()
+			if err != nil || summary.ScannedLines != int64(flagged+1) || summary.FlaggedLines != int64(flagged) {
+				t.Fatalf("strict batch job guardrail summary = %+v (%v), want %d flagged of %d lines: %s", summary, err, flagged, flagged+1, listed.body)
+			}
+			if got := summary.SampleTriggers != nil; got != sampled {
+				t.Fatalf("sample triggers present = %t, want %t: %s", got, sampled, listed.body)
+			}
+		})
 	}
 }
 

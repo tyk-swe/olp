@@ -100,6 +100,49 @@ describe('RequestExportPanel', () => {
     expect(receivedBody?.filters).not.toHaveProperty('attribution');
   });
 
+  it('keeps a newly created job and keeps polling when an older list request answers late', async () => {
+    const job = (id: string, status: string) => ({
+      id,
+      format: 'csv',
+      filters: {},
+      effective_fields: ['request_id'],
+      status,
+      row_count: 0,
+      max_rows: 50000,
+      cancel_requested: false,
+      created_at: '2026-04-01T12:00:00Z',
+      updated_at: '2026-04-01T12:00:00Z'
+    });
+    const staleList = Promise.withResolvers<Response>();
+    let lists = 0;
+    serve(
+      routes({
+        'GET /api/v1/request-exports/field-restrictions': () => baseRestrictions,
+        'GET /api/v1/request-exports': () =>
+          ++lists === 1 ? { items: [job('exp-old', 'running')] } : staleList.promise,
+        'POST /api/v1/request-exports': () => job('exp-new', 'queued')
+      }),
+      ['read', 'usage']
+    );
+
+    const { target, value: component } = mountState(({ target }) =>
+      mount(RequestExportPanel, { target, props: { filters: {} }, context: getAllContexts() })
+    );
+    onTestFinished(() => unmount(component));
+    await eventually(() => expect(target.textContent).toContain('running'));
+
+    clickButton(target, 'Refresh');
+    await eventually(() => expect(lists).toBe(2));
+    clickButton(target, 'Start async export');
+    await eventually(() => expect(target.textContent).toContain('queued'));
+
+    staleList.resolve(Response.json({ items: [job('exp-old', 'completed')] }));
+    await eventually(() => expect(findButton(target, 'Refresh')?.hasAttribute('aria-busy')).toBe(false));
+
+    expect(target.textContent).toContain('queued');
+    expect(target.textContent).toContain('Polling live');
+  });
+
   it('polls running export jobs, supports cancelling active jobs, and exposes download when completed', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     onTestFinished(() => {

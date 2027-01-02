@@ -996,3 +996,31 @@ func TestBatchUploadErrorPathsReleaseHoldAndCleanSpool(t *testing.T) {
 		})
 	}
 }
+
+func TestUploadedFileMetadataDropsOversizedTriggerSamples(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, customID string
+		sampled        bool
+	}{
+		{"small samples", "one", true},
+		// Each "<" is escaped to six bytes, past the metadata limit.
+		{"oversized samples", strings.Repeat("<", 128), false},
+	} {
+		summary := batch.GuardrailSummary{ScannedLines: 30, FlaggedLines: 25}
+		for range batch.MaxSampleTriggers {
+			summary.SampleTriggers = append(summary.SampleTriggers, batch.GuardrailTrigger{CustomID: tc.customID})
+		}
+		encoded, err := uploadedFileMetadata(pinned.DurableMetadata("model"), nil, connectors.BatchOpenAI, batch.Manifest{}, &summary)
+		var stored struct {
+			Summary batch.GuardrailSummary `json:"guardrail_summary"`
+		}
+		if err != nil || json.Unmarshal(encoded, &stored) != nil {
+			t.Fatalf("%s: metadata %s, %v", tc.name, encoded, err)
+		}
+		if !resources.MetadataFits(encoded) || stored.Summary.FlaggedLines != 25 || stored.Summary.ScannedLines != 30 ||
+			(len(stored.Summary.SampleTriggers) > 0) != tc.sampled {
+			t.Errorf("%s: stored %d bytes with summary %+v", tc.name, len(encoded), stored.Summary)
+		}
+	}
+}

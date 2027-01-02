@@ -344,7 +344,7 @@ function resolveAdvancedRequest(input: CodeExportInput, route: string): Advanced
         const rest = { ...raw };
         delete rest.model;
         return {
-          path: `/v1beta/models/${encodeURIComponent(route)}:countTokens`,
+          path: `/gemini/v1beta/models/${encodeURIComponent(route)}:countTokens`,
           auth: 'gemini',
           headers: {},
           payload: rest
@@ -354,7 +354,7 @@ function resolveAdvancedRequest(input: CodeExportInput, route: string): Advanced
     default: {
       if (input.surface === 'anthropic') {
         return {
-          path: '/v1/messages',
+          path: '/anthropic/v1/messages',
           auth: 'anthropic',
           headers: {},
           payload: { ...raw, model: route, ...(input.stream ? { stream: true } : {}) }
@@ -366,7 +366,7 @@ function resolveAdvancedRequest(input: CodeExportInput, route: string): Advanced
         delete rest.model;
         delete rest.stream;
         return {
-          path: `/v1beta/models/${encodeURIComponent(route)}:${method}`,
+          path: `/gemini/v1beta/models/${encodeURIComponent(route)}:${method}`,
           auth: 'gemini',
           headers: {},
           payload: rest
@@ -550,7 +550,7 @@ function generateCurl(input: CodeExportInput, baseUrl: string, routingHeader?: s
   if (input.surface === 'anthropic') {
     const body = JSON.stringify(anthropicPayload(input), null, 2);
     return [
-      `curl -X POST ${baseUrl}/v1/messages \\`,
+      `curl -X POST ${baseUrl}/anthropic/v1/messages \\`,
       `  -H "Content-Type: application/json" \\`,
       `  -H "x-api-key: $OLP_API_KEY" \\`,
       `  -H "anthropic-version: 2023-06-01" \\`,
@@ -562,7 +562,7 @@ function generateCurl(input: CodeExportInput, baseUrl: string, routingHeader?: s
     const method = input.stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
     const body = JSON.stringify(geminiPayload(input), null, 2);
     return [
-      `curl -X POST "${baseUrl}/v1beta/models/${encodeURIComponent(route)}:${method}" \\`,
+      `curl -X POST "${baseUrl}/gemini/v1beta/models/${encodeURIComponent(route)}:${method}" \\`,
       `  -H "Content-Type: application/json" \\`,
       `  -H "x-goog-api-key: $OLP_API_KEY" \\`,
       ...routingLine,
@@ -600,7 +600,7 @@ function generatePython(input: CodeExportInput, baseUrl: string, routingHeader?:
       'from anthropic import Anthropic',
       '',
       'client = Anthropic(',
-      `    base_url=${pyString(baseUrl)},`,
+      `    base_url=${pyString(`${baseUrl}/anthropic`)},`,
       '    api_key=os.environ["OLP_API_KEY"],',
       ')',
       '',
@@ -626,7 +626,7 @@ function generatePython(input: CodeExportInput, baseUrl: string, routingHeader?:
       'import httpx',
       '',
       'response = httpx.post(',
-      `    ${pyString(`${baseUrl}/v1beta/models/${encodeURIComponent(route)}:${method}`)},`,
+      `    ${pyString(`${baseUrl}/gemini/v1beta/models/${encodeURIComponent(route)}:${method}`)},`,
       ...headersLines,
       `    json=${pyLiteral(payload, 4)},`,
       ')',
@@ -675,7 +675,7 @@ function generateTypeScript(input: CodeExportInput, baseUrl: string, routingHead
       "import Anthropic from '@anthropic-ai/sdk';",
       '',
       'const client = new Anthropic({',
-      `  baseURL: ${JSON.stringify(baseUrl)},`,
+      `  baseURL: ${JSON.stringify(`${baseUrl}/anthropic`)},`,
       '  apiKey: process.env.OLP_API_KEY,',
       '});',
       '',
@@ -689,7 +689,7 @@ function generateTypeScript(input: CodeExportInput, baseUrl: string, routingHead
     const payload = geminiPayload(input);
     const method = input.stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
     return [
-      `const response = await fetch(${JSON.stringify(`${baseUrl}/v1beta/models/${encodeURIComponent(route)}:${method}`)}, {`,
+      `const response = await fetch(${JSON.stringify(`${baseUrl}/gemini/v1beta/models/${encodeURIComponent(route)}:${method}`)}, {`,
       "  method: 'POST',",
       '  headers: {',
       "    'Content-Type': 'application/json',",
@@ -736,7 +736,7 @@ function resolvePromptReferenceRequest(input: CodeExportInput, route: string): A
     delete payload.system;
     delete payload.messages;
     return {
-      path: '/v1/messages',
+      path: '/anthropic/v1/messages',
       auth: 'anthropic',
       headers: {},
       payload: { ...payload, model: route, olp_prompt: olpPrompt }
@@ -748,7 +748,7 @@ function resolvePromptReferenceRequest(input: CodeExportInput, route: string): A
     delete payload.contents;
     const method = input.stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
     return {
-      path: `/v1beta/models/${encodeURIComponent(route)}:${method}`,
+      path: `/gemini/v1beta/models/${encodeURIComponent(route)}:${method}`,
       auth: 'gemini',
       headers: {},
       payload: { olp_prompt: olpPrompt, ...payload }

@@ -1,12 +1,28 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import { budgetGroupQueries } from '#lib/domain/budget-groups/api.js';
+  import { createQuery } from '@tanstack/svelte-query';
   import type { SelfServiceKeysForm } from './selfServiceKeysPolicy';
 
   let {
     form = $bindable(),
+    projectId,
     disabled = false
   }: { form: SelfServiceKeysForm; prefix?: string; projectId?: string; disabled?: boolean } = $props();
+
+  const groups = createQuery(budgetGroupQueries.all);
+  const groupOptions = $derived.by(() => {
+    const options = (groups.data ?? [])
+      .filter((group) => group.project_id === projectId)
+      .map((group) => ({ value: group.id, label: group.name }));
+    // A stored group that is no longer listed stays visible, so that it can be cleared.
+    const stored = form.defaultBudgetGroupId;
+    return !stored || options.some((option) => option.value === stored)
+      ? options
+      : [...options, { value: stored, label: stored }];
+  });
 </script>
 
 <fieldset class="guardrails" {disabled}>
@@ -99,6 +115,13 @@
         bind:value={form.defaultLimitTemplate}
         placeholder="dev-tier"
         hint="Optional project limit template automatically attached to personal keys."
+      />
+      <SelectField
+        label="Default budget group"
+        placeholder="No budget group"
+        options={groupOptions}
+        bind:value={form.defaultBudgetGroupId}
+        hint="Optional project budget group that new personal keys are charged to."
       />
     </div>
   {/if}
