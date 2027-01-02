@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/agents/tasks"
 	"github.com/tyk-swe/olp/internal/cache"
+	codepacing "github.com/tyk-swe/olp/internal/code/pacing"
 	"github.com/tyk-swe/olp/internal/code/runner"
 	"github.com/tyk-swe/olp/internal/code/runner/egressproxy"
 	"github.com/tyk-swe/olp/internal/code/runner/runtime"
@@ -38,6 +39,8 @@ type runtimeCore struct {
 	auth           *secrets.AuthKey
 	keys           *secrets.KeyRing
 	policy         *egress.Policy
+	codexPacer     *codepacing.CodexPacer
+	codePool       *egress.ScopedTransportPool
 	business       *telemetry.BusinessMetrics
 	responseCache  *cache.Store
 	exporter       *stream.Worker
@@ -56,12 +59,15 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 	}
 	policy := new(c.Egress.policy())
 	core := runtimeCore{
-		runners:  runner.New(pool, secrets.SecretStore{Installation: installation, Keys: keys}, vk),
-		auth:     auth,
-		keys:     keys,
-		policy:   policy,
-		business: telemetry.NewBusinessMetrics(c.Telemetry.MetricsSeriesCap, c.Telemetry.MetricsTenantLabels),
+		runners:    runner.New(pool, secrets.SecretStore{Installation: installation, Keys: keys}, vk),
+		auth:       auth,
+		keys:       keys,
+		policy:     policy,
+		codexPacer: codepacing.NewCodexPacer(),
+		codePool:   egress.NewScopedTransportPool(*policy, 256),
+		business:   telemetry.NewBusinessMetrics(c.Telemetry.MetricsSeriesCap, c.Telemetry.MetricsTenantLabels),
 	}
+	life.addResource("code transport pool", func(context.Context) error { core.codePool.CloseIdleConnections(); return nil })
 	life.addResource("provider runners", core.runners.Close)
 	driver, err := c.PluginRuntime.driver(installation)
 	if err != nil {

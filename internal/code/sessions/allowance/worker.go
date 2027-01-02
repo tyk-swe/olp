@@ -7,13 +7,17 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/auth/codex"
+	codepacing "github.com/tyk-swe/olp/internal/code/pacing"
 	"github.com/tyk-swe/olp/internal/code/plans"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
@@ -30,6 +34,8 @@ const (
 	allowanceLockID          = int64(0x4f4c505f414c5752)
 	defaultRejectionCooldown = time.Minute
 	maxRejectionCooldown     = 24 * time.Hour
+	interAccountJitterMin    = 100 * time.Millisecond
+	interAccountJitterMax    = 300 * time.Millisecond
 )
 
 type DueAccount struct {
@@ -41,6 +47,8 @@ type Store interface {
 	DueAllowanceReads(ctx context.Context, now time.Time, limit int, qualifiedProfileIDs []string) ([]DueAccount, error)
 	ObserveAllowance(ctx context.Context, account string, allowance code.Allowance) error
 	ObserveHealth(ctx context.Context, accountID string, observation code.HealthObservation) error
+	ObserveCooldownClass(ctx context.Context, accountID, model string, classification adapter.Classification, observedAt time.Time) error
+	DeactivateAccount(ctx context.Context, accountID, reason string, observedAt time.Time) error
 	InvalidateActiveAllowance(ctx context.Context, account string) error
 	CompleteAllowanceRead(ctx context.Context, account string, readAt time.Time) error
 }
@@ -60,10 +68,15 @@ type Reader struct {
 	CredentialRefused func(credentialID string, generation int64)
 	Locker            Locker
 	Egress            *egress.Policy
+	TransportPool     *egress.ScopedTransportPool
+	CodexPacer        *codepacing.CodexPacer
 	NetworkSecret     func(ctx context.Context, providerID, credentialID string) ([]byte, error)
 	Client            *http.Client
 	Log               *slog.Logger
 	Now               func() time.Time
+	sleep             func(context.Context, time.Duration) error
+	onEvictHost       func(scopeKey, host string)
+	qualified         func(routing.Configuration) bool
 }
 
 func (r *Reader) now() time.Time {
@@ -120,9 +133,15 @@ func (r *Reader) Pass(ctx context.Context) (worker.Outcome, bool) {
 		return worker.OutcomeFailure, false
 	}
 	progress := false
+	attempted := 0
 	for _, entry := range due {
-		if !qualifiedForActiveRead(entry.Configuration) {
+		if !r.isQualified(entry.Configuration) {
 			continue
+		}
+		if attempted > 0 {
+			if err := r.wait(ctx, interAccountDelay()); err != nil {
+				return worker.OutcomeFailure, progress
+			}
 		}
 		ran, wrote, err := r.locker().TryLock(ctx, entry.Account.ID, func() (bool, error) {
 			return r.read(ctx, entry)
@@ -133,12 +152,22 @@ func (r *Reader) Pass(ctx context.Context) (worker.Outcome, bool) {
 			}
 			return worker.OutcomeFailure, progress
 		}
+		if ran {
+			attempted++
+		}
 		progress = progress || ran && wrote
 	}
 	return worker.OutcomeSuccess, progress
 }
 
 var errAllowanceReadUnqualified = errors.New("allowance read is not qualified for this adapter")
+
+func (r *Reader) isQualified(configuration routing.Configuration) bool {
+	if r.qualified != nil {
+		return r.qualified(configuration)
+	}
+	return qualifiedForActiveRead(configuration)
+}
 
 func qualifiedForActiveRead(configuration routing.Configuration) bool {
 	signal, ok := adapter.AllowanceSignalForProfile(configuration.Kind, configuration.AuthMode, configuration.ProfileID)
@@ -156,7 +185,7 @@ func (r *Reader) read(ctx context.Context, entry DueAccount) (bool, error) {
 	}
 	step, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	allowance, parsed, err := r.fetchForAdapter(step, vendor.Adapter, entry, now)
+	allowance, parsed, err := r.fetchForAdapter(step, vendor, entry, now)
 	if errors.Is(err, errAllowanceReadUnqualified) {
 		return false, nil
 	}
@@ -176,14 +205,14 @@ func (r *Reader) read(ctx context.Context, entry DueAccount) (bool, error) {
 	return parsed, nil
 }
 
-func (r *Reader) fetchForAdapter(ctx context.Context, adapter code.Adapter, entry DueAccount, now time.Time) (code.Allowance, bool, error) {
-	switch adapter {
+func (r *Reader) fetchForAdapter(ctx context.Context, vendor adapter.Vendor, entry DueAccount, now time.Time) (code.Allowance, bool, error) {
+	switch vendor.Adapter {
 	case code.AdapterCodex:
-		return r.fetchCodex(ctx, entry, now)
+		return r.fetchCodex(ctx, vendor, entry, now)
 	case code.AdapterMiniMaxPlan:
-		return r.fetchMiniMax(ctx, entry, now)
+		return r.fetchMiniMax(ctx, vendor, entry, now)
 	default:
-		return code.Allowance{}, false, fmt.Errorf("%w: %s", errAllowanceReadUnqualified, adapter)
+		return code.Allowance{}, false, fmt.Errorf("%w: %s", errAllowanceReadUnqualified, vendor.Adapter)
 	}
 }
 
@@ -205,14 +234,22 @@ func (r *Reader) httpClient(ctx context.Context, entry DueAccount) (*http.Client
 		}
 		secret = resolved
 	}
-	if entry.Configuration.ProfileID == "codex-subscription" {
-		client, err := r.Egress.FingerprintClient(
-			"account:"+entry.Account.ID,
-			egress.FingerprintConfig{Profile: egress.ProfileChromeAuto},
+	if entry.Configuration.ProfileID == codex.ProfileID {
+		scopeKey := accountScopeKey(entry.Account.ID)
+		fp := egress.FingerprintConfig{Profile: egress.ProfileChromeAuto}
+		opts := []egress.ClientOption{
 			egress.WithConnectionOptions(entry.Configuration.Options.Network),
 			egress.WithNetworkSecret(secret),
 			egress.WithResponseHeaderTimeout(readTimeout),
-		)
+		}
+		if r.TransportPool != nil {
+			client, err := r.TransportPool.Client(scopeKey, fp, opts...)
+			if err != nil {
+				return nil, nil, err
+			}
+			return client, func() {}, nil
+		}
+		client, err := r.Egress.FingerprintClient(scopeKey, fp, opts...)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -269,11 +306,36 @@ func (r *Reader) fetchJSON(ctx context.Context, entry DueAccount, targetURL stri
 	return res
 }
 
-func (r *Reader) handleRejection(ctx context.Context, entry DueAccount, auth code.Authorization, res fetchResult, now time.Time) error {
+func (r *Reader) handleRejection(ctx context.Context, vendor adapter.Vendor, endpoint adapter.Endpoint, targetURL string, entry DueAccount, auth code.Authorization, res fetchResult, now time.Time) error {
+	if res.status < http.StatusBadRequest {
+		return nil
+	}
+	if classification, matched := vendor.Classify(endpoint, res.status, res.body, res.headers, now); matched {
+		if vendor.Adapter == code.AdapterCodex {
+			classification = r.CodexPacer.EscalateCooldown(entry.Account.ID, classification, now)
+		}
+		if classification.EvictEdgePool {
+			r.evictEdgeHost(entry.Account.ID, targetURL)
+		}
+		if classification.DeactivateCredential {
+			return r.Store.DeactivateAccount(ctx, entry.Account.ID, cmp.Or(classification.Envelope, "account_deactivated"), now)
+		}
+		if classification.SuppressFallback {
+			return nil
+		}
+		if classification.Scope == adapter.ScopeModel {
+			classification.Scope = adapter.ScopeCredential
+		}
+		classification = adapter.WithCycleReset(classification, entry.Account.CycleAnchor, now)
+		if classification.RetryAt.IsZero() {
+			classification.RetryAt = rejectionRetryAt(res.retryAfter, now)
+		}
+		return r.Store.ObserveCooldownClass(ctx, entry.Account.ID, "", classification, now)
+	}
 	credID := cmp.Or(auth.CredentialID, entry.Account.CredentialID)
 	retryAt := rejectionRetryAt(res.retryAfter, now)
 	switch res.status {
-	case http.StatusUnauthorized:
+	case http.StatusUnauthorized, http.StatusForbidden:
 		if r.CredentialRefused != nil && credID != "" {
 			r.CredentialRefused(credID, auth.GrantGeneration)
 		}
@@ -282,16 +344,10 @@ func (r *Reader) handleRejection(ctx context.Context, entry DueAccount, auth cod
 			ObservedAt: now,
 			RetryAt:    &retryAt,
 		})
-	case http.StatusForbidden:
-		if !isCloudflareChallenge(res.headers, res.body) && r.CredentialRefused != nil && credID != "" {
-			r.CredentialRefused(credID, auth.GrantGeneration)
-		}
-		return r.Store.ObserveHealth(ctx, entry.Account.ID, code.HealthObservation{
-			Status:     "unavailable",
-			ObservedAt: now,
-			RetryAt:    &retryAt,
-		})
 	case http.StatusTooManyRequests:
+		if vendor.Adapter == code.AdapterCodex {
+			r.CodexPacer.RecordThrottle(entry.Account.ID, now, retryAt)
+		}
 		return r.Store.ObserveHealth(ctx, entry.Account.ID, code.HealthObservation{
 			Status:     "quota_limited",
 			ObservedAt: now,
@@ -309,25 +365,61 @@ func rejectionRetryAt(retryAfter string, now time.Time) time.Time {
 	return now.Add(defaultRejectionCooldown)
 }
 
-func isCloudflareChallenge(headers http.Header, body []byte) bool {
-	if strings.TrimSpace(headers.Get("Cf-Mitigated")) != "" {
-		return true
-	}
-	lower := strings.ToLower(string(body))
-	if strings.Contains(lower, "challenge-platform") ||
-		strings.Contains(lower, "__cf_chl_") ||
-		strings.Contains(lower, "cf-browser-verification") {
-		return true
-	}
-	if strings.Contains(lower, "cloudflare") && (strings.Contains(lower, "just a moment") ||
-		strings.Contains(lower, "attention required") ||
-		strings.Contains(lower, "enable javascript and cookies")) {
-		return true
-	}
-	return false
+func accountScopeKey(accountID string) string {
+	return "account:" + accountID
 }
 
-func (r *Reader) fetchCodex(ctx context.Context, entry DueAccount, now time.Time) (code.Allowance, bool, error) {
+func targetHost(rawURL string) string {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(parsed.Hostname())
+}
+
+func (r *Reader) evictEdgeHost(accountID, targetURL string) {
+	if accountID == "" {
+		return
+	}
+	host := targetHost(targetURL)
+	if host == "" {
+		return
+	}
+	scopeKey := accountScopeKey(accountID)
+	if r.TransportPool != nil {
+		r.TransportPool.EvictHost(scopeKey, host)
+	}
+	if r.onEvictHost != nil {
+		r.onEvictHost(scopeKey, host)
+	}
+}
+
+func interAccountDelay() time.Duration {
+	return interAccountJitterMin + rand.N(interAccountJitterMax-interAccountJitterMin)
+}
+
+func (r *Reader) wait(ctx context.Context, d time.Duration) error {
+	if r.sleep != nil {
+		return r.sleep(ctx, d)
+	}
+	return sleepWithContext(ctx, d)
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func (r *Reader) fetchCodex(ctx context.Context, vendor adapter.Vendor, entry DueAccount, now time.Time) (code.Allowance, bool, error) {
 	auth, err := r.Authorizer.AuthorizeCode(ctx, entry.Configuration, entry.Account, code.Dispatch{
 		Adapter: code.AdapterCodex, Protocol: code.ProtocolResponses, ClientPath: "responses",
 	})
@@ -335,14 +427,21 @@ func (r *Reader) fetchCodex(ctx context.Context, entry DueAccount, now time.Time
 		r.Log.Warn("code allowance read authorization unavailable", "account_id", entry.Account.ID, "error", err)
 		return code.Allowance{}, false, nil
 	}
+	if delay := r.CodexPacer.ReserveDelay(entry.Account.ID, r.now()); delay > 0 {
+		if err := r.wait(ctx, delay); err != nil {
+			return code.Allowance{}, false, err
+		}
+	}
 	headers := auth.Headers.Clone()
 	headers.Set("Accept", "application/json")
 	headers.Set("User-Agent", code.CodexTUIUserAgentForAccount(cmp.Or(strings.TrimSpace(entry.Account.Principal), strings.TrimSpace(entry.Account.ID))))
 	headers.Set("Originator", code.CodexTUIOriginator)
 	res := r.fetchJSON(ctx, entry, UsageURL, headers)
 	if !res.ok {
-		return code.Allowance{}, false, r.handleRejection(ctx, entry, auth, res, now)
+		endpoint, _ := vendor.Endpoint("responses")
+		return code.Allowance{}, false, r.handleRejection(ctx, vendor, endpoint, UsageURL, entry, auth, res, now)
 	}
+	r.CodexPacer.RecordSuccess(entry.Account.ID, r.now())
 	allowance, ok := ParseUsage(res.body, now)
 	if !ok {
 		r.Log.Warn("code allowance read response did not match the pinned usage schema", "account_id", entry.Account.ID)
@@ -362,7 +461,7 @@ func remainsURL(profileID string) (string, bool) {
 	}
 }
 
-func (r *Reader) fetchMiniMax(ctx context.Context, entry DueAccount, now time.Time) (code.Allowance, bool, error) {
+func (r *Reader) fetchMiniMax(ctx context.Context, vendor adapter.Vendor, entry DueAccount, now time.Time) (code.Allowance, bool, error) {
 	targetURL, ok := remainsURL(entry.Configuration.ProfileID)
 	if !ok {
 		return code.Allowance{}, false, nil
@@ -383,7 +482,8 @@ func (r *Reader) fetchMiniMax(ctx context.Context, entry DueAccount, now time.Ti
 	headers.Set("User-Agent", code.ClaudeCLIUserAgent)
 	res := r.fetchJSON(ctx, entry, targetURL, headers)
 	if !res.ok {
-		return code.Allowance{}, false, r.handleRejection(ctx, entry, auth, res, now)
+		endpoint, _ := vendor.Endpoint("v1/messages")
+		return code.Allowance{}, false, r.handleRejection(ctx, vendor, endpoint, targetURL, entry, auth, res, now)
 	}
 	allowance, parsed := ParseRemains(res.body, entry.Account.Models, now)
 	if !parsed {

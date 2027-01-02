@@ -141,9 +141,11 @@ func newServing(f foundation) (serving, error) {
 			Store:     jobs.NewStore(stores.pool),
 		}, &traces.Store{Pool: stores.pool, Limiter: stores.limiter, Auth: f.core.auth, Metrics: s.traceMetrics})
 		s.codeMetrics = gateway.RegisterCode(gw.Entry, gw.Services, f.public, &code.Services{
-			Runner:     f.core.runners,
-			Ledger:     codesessions.New(stores.pool),
-			Authorizer: &accounts.Authorizer{Pool: stores.pool, Credentials: f.core.rt, Plugins: f.core.pluginHost},
+			Runner:        f.core.runners,
+			Ledger:        codesessions.New(stores.pool),
+			Authorizer:    &accounts.Authorizer{Pool: stores.pool, Credentials: f.core.rt, Plugins: f.core.pluginHost},
+			CodexPacer:    f.core.codexPacer,
+			TransportPool: f.core.codePool,
 		})
 	}
 	return s, nil
