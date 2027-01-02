@@ -397,13 +397,8 @@ func extractClaudeCloakIDs(t *testing.T, req CloakedRequest) (sessionHeader, met
 
 	for _, blk := range body.System {
 		const marker = "cc_prompt_id="
-		if idx := strings.Index(blk.Text, marker); idx >= 0 {
-			rest := blk.Text[idx+len(marker):]
-			if end := strings.IndexByte(rest, ';'); end >= 0 {
-				ccPromptID = rest[:end]
-			} else {
-				ccPromptID = rest
-			}
+		if _, rest, ok := strings.Cut(blk.Text, marker); ok {
+			ccPromptID, _, _ = strings.Cut(rest, ";")
 			break
 		}
 	}
