@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/auth/antigravity"
 	"github.com/tyk-swe/olp/internal/code/auth/claude"
@@ -84,7 +85,7 @@ func newLaneReport(writer *reportWriter, lanes []lane) *laneReport {
 
 func (r *laneReport) complete(t *testing.T, record runRecord) {
 	t.Helper()
-	delete(r.pending, laneName(record.Client, record.Adapter, record.Transport))
+	delete(r.pending, laneName(record.Client, record.Adapter, record.Profile, record.Transport))
 	r.writer.emit(t, record)
 }
 
@@ -137,14 +138,23 @@ func (l lane) modelName() string {
 }
 
 func (l lane) name() string {
-	return laneName(l.client.name, l.seed.adapter, l.transportName())
+	return laneName(l.client.name, l.seed.adapter, l.seed.profile, l.transportName())
 }
 
-func laneName(client, adapter, transport string) string {
-	if transport != "" && transport != "http" {
-		return client + "-" + adapter + "-" + transport
+func adapterHasMultipleProfiles(adapterName string) bool {
+	vendor, ok := adapter.Lookup(code.Adapter(adapterName))
+	return ok && len(vendor.Manifest().Profiles) > 1
+}
+
+func laneName(client, adapterName, profile, transport string) string {
+	name := client + "-" + adapterName
+	if profile != "" && adapterHasMultipleProfiles(adapterName) {
+		name += "-" + profile
 	}
-	return client + "-" + adapter
+	if transport != "" && transport != "http" {
+		name += "-" + transport
+	}
+	return name
 }
 
 func (l lane) record(result, detail, version string, executed bool) runRecord {
@@ -217,6 +227,7 @@ func lanes(t *testing.T) []lane {
 			seed:      laneSeed{adapter: "codex", profile: codex.ProfileID, manifest: codex.Manifest, token: token, principal: identity.Principal(), facts: identity.Facts(), expiresAt: &expires},
 			protocol:  "responses",
 			transport: "websocket",
+			toolLoop:  true,
 		},
 		{
 			client:   laneClient{name: "claude-code", binary: "claude"},
@@ -236,6 +247,11 @@ func lanes(t *testing.T) []lane {
 			protocol: "messages",
 		},
 		{
+			client:   laneClient{name: "claude-code", binary: "claude"},
+			seed:     laneSeed{adapter: "zai_coding", profile: plans.BigModelProfile, manifest: plans.ZAIManifest, token: zaiKey, principal: plans.Principal(plans.BigModelProfile, zaiKey), facts: map[string]string{}},
+			protocol: "messages",
+		},
+		{
 			client:   laneClient{name: "opencode", binary: "opencode"},
 			seed:     laneSeed{adapter: "opencode_go", profile: plans.OpenCodeGoProfile, manifest: plans.OpenCodeGoManifest, token: openCodeGoKey, principal: plans.Principal(plans.OpenCodeGoProfile, openCodeGoKey), facts: map[string]string{}},
 			protocol: "chat",
@@ -252,12 +268,32 @@ func lanes(t *testing.T) []lane {
 		},
 		{
 			client:   laneClient{name: "claude-code", binary: "claude"},
+			seed:     laneSeed{adapter: "kimi_code", profile: plans.KimiCNProfile, manifest: plans.KimiManifest, token: kimiKey, principal: plans.Principal(plans.KimiCNProfile, kimiKey), facts: map[string]string{}},
+			protocol: "messages",
+		},
+		{
+			client:   laneClient{name: "opencode", binary: "opencode"},
+			seed:     laneSeed{adapter: "kimi_code", profile: plans.KimiProfile, manifest: plans.KimiManifest, token: kimiKey, principal: plans.Principal(plans.KimiProfile, kimiKey), facts: map[string]string{}},
+			protocol: "chat",
+		},
+		{
+			client:   laneClient{name: "claude-code", binary: "claude"},
 			seed:     laneSeed{adapter: "minimax_plan", profile: plans.MiniMaxProfile, manifest: plans.MiniMaxManifest, token: miniMaxKey, principal: plans.Principal(plans.MiniMaxProfile, miniMaxKey), facts: map[string]string{}},
 			protocol: "messages",
 		},
 		{
 			client:   laneClient{name: "claude-code", binary: "claude"},
+			seed:     laneSeed{adapter: "minimax_plan", profile: plans.MiniMaxCNProfile, manifest: plans.MiniMaxManifest, token: miniMaxKey, principal: plans.Principal(plans.MiniMaxCNProfile, miniMaxKey), facts: map[string]string{}},
+			protocol: "messages",
+		},
+		{
+			client:   laneClient{name: "claude-code", binary: "claude"},
 			seed:     laneSeed{adapter: "qwen_token_plan", profile: plans.QwenTokenPlanProfile, manifest: plans.QwenTokenPlanManifest, token: qwenKey, principal: plans.Principal(plans.QwenTokenPlanProfile, qwenKey), facts: map[string]string{}},
+			protocol: "messages",
+		},
+		{
+			client:   laneClient{name: "claude-code", binary: "claude"},
+			seed:     laneSeed{adapter: "qwen_token_plan", profile: plans.QwenTokenPlanCNProfile, manifest: plans.QwenTokenPlanManifest, token: qwenKey, principal: plans.Principal(plans.QwenTokenPlanCNProfile, qwenKey), facts: map[string]string{}},
 			protocol: "messages",
 		},
 		{
@@ -592,8 +628,24 @@ func TestCodeModeQualificationLanes(t *testing.T) {
 			if !strings.Contains(output, map[bool]string{false: vendorAnswer, true: toolLoopAnswer}[spec.toolLoop]) {
 				return output, executed, fmt.Errorf("journey did not return the fixture answer")
 			}
-			if spec.transportName() == "websocket" && vendor.wsTurns.Load() == wsBefore {
-				return output, executed, fmt.Errorf("websocket lane completed without using WebSocket transport")
+			if spec.transportName() == "websocket" {
+				if turns := vendor.wsTurns.Load() - wsBefore; turns < 2 {
+					return output, executed, fmt.Errorf("websocket tool-loop lane completed %d turn(s), want at least 2", turns)
+				}
+				wsSession := vendor.lastWSSession()
+				if wsSession == "" {
+					return output, executed, fmt.Errorf("websocket lane did not record a Codex session ID")
+				}
+				status, raw := s.Do(consumer, "POST", "/code/"+slug+"/responses", map[string]any{"model": model, "input": "Say hello."}, map[string]string{
+					"Session-Id": wsSession,
+					"Thread-Id":  wsSession,
+				})
+				if status != http.StatusOK {
+					return output, executed, fmt.Errorf("websocket turn-state follow-up request failed: status=%d body=%s", status, string(raw))
+				}
+				if got := vendor.turnStateForSession(wsSession); got != codexWSTurnState {
+					return output, executed, fmt.Errorf("X-Codex-Turn-State not propagated after WebSocket upgrade: got %q, want %q", got, codexWSTurnState)
+				}
 			}
 			return output, executed, nil
 		})

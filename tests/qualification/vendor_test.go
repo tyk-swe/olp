@@ -4,6 +4,7 @@ package qualification_test
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -25,6 +26,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/coder/websocket"
 	codewire "github.com/tyk-swe/olp/internal/code/wire"
@@ -48,6 +50,7 @@ const (
 	miniMaxKey           = "sk-cp-qualify-minimax-plan-key-1"
 	kimiKey              = "qualify-kimi-code-key-1"
 	qwenKey              = "sk-sp-qualify-qwen-token-plan-key-1"
+	codexWSTurnState     = "fixture-ws-turn-state-1"
 )
 
 var requiredStainlessHeaders = []string{
@@ -57,6 +60,15 @@ var requiredStainlessHeaders = []string{
 	"X-Stainless-Package-Version",
 	"X-Stainless-Runtime",
 	"X-Stainless-Runtime-Version",
+}
+
+var requiredKimiMshHeaders = []string{
+	"X-Msh-Platform",
+	"X-Msh-Version",
+	"X-Msh-Device-Name",
+	"X-Msh-Device-Model",
+	"X-Msh-Device-Id",
+	"X-Msh-Os-Version",
 }
 
 type vendorRequest struct {
@@ -71,7 +83,43 @@ type vendorRequest struct {
 
 type vendorMux struct {
 	*http.ServeMux
-	wsTurns atomic.Int64
+	wsTurns        atomic.Int64
+	stateMu        sync.Mutex
+	wsSessionID    string
+	httpTurnStates map[string]string
+}
+
+func (vm *vendorMux) recordWSSession(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	vm.stateMu.Lock()
+	vm.wsSessionID = sessionID
+	vm.stateMu.Unlock()
+}
+
+func (vm *vendorMux) lastWSSession() string {
+	vm.stateMu.Lock()
+	defer vm.stateMu.Unlock()
+	return vm.wsSessionID
+}
+
+func (vm *vendorMux) recordHTTPTurnState(sessionID, turnState string) {
+	if sessionID == "" || turnState == "" {
+		return
+	}
+	vm.stateMu.Lock()
+	if vm.httpTurnStates == nil {
+		vm.httpTurnStates = map[string]string{}
+	}
+	vm.httpTurnStates[sessionID] = turnState
+	vm.stateMu.Unlock()
+}
+
+func (vm *vendorMux) turnStateForSession(sessionID string) string {
+	vm.stateMu.Lock()
+	defer vm.stateMu.Unlock()
+	return vm.httpTurnStates[sessionID]
 }
 
 func refuseVendor(w http.ResponseWriter, status int, body string) {
@@ -184,6 +232,158 @@ func checkClaudeWireHeaders(w http.ResponseWriter, r *http.Request, requireOAuth
 	if strings.TrimSpace(r.Header.Get("X-Claude-Code-Session-Id")) == "" {
 		rejectWire(w, "missing X-Claude-Code-Session-Id header")
 		return false
+	}
+	if app := headerValueCI(r.Header, "X-App"); app != "cli" {
+		rejectWire(w, "missing or invalid X-App header: got %q, want %q", app, "cli")
+		return false
+	}
+	return true
+}
+
+func checkClaudeOAuthBody(w http.ResponseWriter, raw []byte) bool {
+	var body struct {
+		System   json.RawMessage `json:"system"`
+		Metadata struct {
+			UserID string `json:"user_id"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		rejectWire(w, "invalid Claude request JSON: %v", err)
+		return false
+	}
+	billingText, ok := extractClaudeBillingText(body.System)
+	if !ok {
+		rejectWire(w, "missing x-anthropic-billing-header in system")
+		return false
+	}
+	if !hasSignedCCH(billingText) {
+		rejectWire(w, "missing or unsigned billing header cch= tag in %q", billingText)
+		return false
+	}
+	if !checkOrderedClaudeUserID(body.Metadata.UserID) {
+		rejectWire(w, "invalid metadata.user_id: %q", body.Metadata.UserID)
+		return false
+	}
+	return true
+}
+
+func extractClaudeBillingText(sysRaw json.RawMessage) (string, bool) {
+	if len(bytes.TrimSpace(sysRaw)) == 0 {
+		return "", false
+	}
+	var sysStr string
+	if json.Unmarshal(sysRaw, &sysStr) == nil {
+		trimmed := strings.TrimLeftFunc(sysStr, unicode.IsSpace)
+		if strings.HasPrefix(trimmed, "x-anthropic-billing-header:") {
+			return trimmed, true
+		}
+		return "", false
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(sysRaw, &blocks) != nil || len(blocks) == 0 {
+		return "", false
+	}
+	if blocks[0].Type != "" && blocks[0].Type != "text" {
+		return "", false
+	}
+	trimmed := strings.TrimLeftFunc(blocks[0].Text, unicode.IsSpace)
+	if !strings.HasPrefix(trimmed, "x-anthropic-billing-header:") {
+		return "", false
+	}
+	return trimmed, true
+}
+
+func hasSignedCCH(billingText string) bool {
+	const prefix = "cch="
+	for pos := 0; pos < len(billingText); {
+		rel := strings.Index(billingText[pos:], prefix)
+		if rel < 0 {
+			return false
+		}
+		start := pos + rel + len(prefix)
+		end := start + 5
+		if end <= len(billingText) && (end == len(billingText) || billingText[end] == ';') {
+			tag := billingText[start:end]
+			if isLowerHex5(tag) && tag != "00000" {
+				return true
+			}
+		}
+		pos = start
+	}
+	return false
+}
+
+func isLowerHex5(s string) bool {
+	if len(s) != 5 {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func checkOrderedClaudeUserID(raw string) bool {
+	trimmed := bytes.TrimSpace([]byte(raw))
+	if len(trimmed) < 2 || trimmed[0] != '{' || !json.Valid(trimmed) {
+		return false
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		return false
+	}
+	wantOrder := []string{"device_id", "account_uuid", "session_id"}
+	matched := 0
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return false
+		}
+		if matched < len(wantOrder) {
+			if key != wantOrder[matched] {
+				return false
+			}
+			var val string
+			if err := dec.Decode(&val); err != nil || strings.TrimSpace(val) == "" {
+				return false
+			}
+			matched++
+			continue
+		}
+		var ignored json.RawMessage
+		if err := dec.Decode(&ignored); err != nil {
+			return false
+		}
+	}
+	endTok, err := dec.Token()
+	if err != nil || endTok != json.Delim('}') {
+		return false
+	}
+	return matched == len(wantOrder)
+}
+
+func checkKimiWireHeaders(w http.ResponseWriter, r *http.Request) bool {
+	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
+	if !strings.HasPrefix(ua, "kimi-code-cli/") {
+		rejectWire(w, "missing or invalid Kimi User-Agent: got %q, want prefix %q", ua, "kimi-code-cli/")
+		return false
+	}
+	for _, name := range requiredKimiMshHeaders {
+		if headerValueCI(r.Header, name) == "" {
+			rejectWire(w, "missing required Kimi header %s", name)
+			return false
+		}
 	}
 	return true
 }
@@ -341,7 +541,7 @@ func newVendorMux(codexToken string) *vendorMux {
 	// OpenDesign Go / MiniMax chat completions (/v1/chat/completions)
 	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		expectedKey := openDesignGoKey
-		if requestHost(r) == "api.minimax.io" {
+		if host := requestHost(r); host == "api.minimax.io" || host == "api.minimax.cn" {
 			expectedKey = miniMaxKey
 		}
 		if bearer(r) != "Bearer "+expectedKey {
@@ -356,6 +556,26 @@ func newVendorMux(codexToken string) *vendorMux {
 			return
 		}
 		if request.Stream && !checkPlanHeaders(w, r, "opencode/") {
+			return
+		}
+		writeChatResponse(w, request.Stream)
+	})
+
+	// Kimi non-messages chat completions (/coding/v1/chat/completions)
+	mux.HandleFunc("POST /coding/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		if bearer(r) != "Bearer "+kimiKey {
+			refuseVendor(w, http.StatusUnauthorized, badKey)
+			return
+		}
+		request, ok := decodeVendor(w, r, openAIError)
+		if !ok {
+			return
+		}
+		if request.Stream && strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.UserAgent())), "opencode/") {
+			if !checkPlanHeaders(w, r, "opencode/") {
+				return
+			}
+		} else if !checkKimiWireHeaders(w, r) {
 			return
 		}
 		writeChatResponse(w, request.Stream)
@@ -380,6 +600,8 @@ func newVendorMux(codexToken string) *vendorMux {
 			if !checkCodexWireHeaders(w, r, false) {
 				return
 			}
+			sessionID := cmp.Or(headerValueCI(r.Header, "Session-Id"), headerValueCI(r.Header, "Thread-Id"))
+			vm.recordHTTPTurnState(sessionID, headerValueCI(r.Header, "X-Codex-Turn-State"))
 		} else {
 			if !checkNotGoUserAgent(w, r) {
 				return
@@ -413,6 +635,9 @@ func newVendorMux(codexToken string) *vendorMux {
 		if !checkCodexWireHeaders(w, r, true) {
 			return
 		}
+		sessionID := cmp.Or(headerValueCI(r.Header, "Session-Id"), headerValueCI(r.Header, "Thread-Id"))
+		vm.recordWSSession(sessionID)
+		w.Header().Set("X-Codex-Turn-State", codexWSTurnState)
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 		if err != nil {
 			return
@@ -428,15 +653,52 @@ func newVendorMux(codexToken string) *vendorMux {
 				continue
 			}
 			var frame struct {
-				Type  string `json:"type"`
-				Model string `json:"model"`
+				Type               string          `json:"type"`
+				Model              string          `json:"model"`
+				PreviousResponseID string          `json:"previous_response_id"`
+				Tools              []vendorTool    `json:"tools"`
+				Input              json.RawMessage `json:"input"`
+				Include            []string        `json:"include"`
 			}
 			if err := json.Unmarshal(data, &frame); err != nil || frame.Type != "response.create" || frame.Model != vendorModel {
 				_ = conn.Close(websocket.StatusPolicyViolation, "invalid response.create frame")
 				return
 			}
 			vm.wsTurns.Add(1)
-			events, _ := responsesEvents(vendorAnswer)
+			req := vendorRequest{
+				Model:   frame.Model,
+				Stream:  true,
+				Tools:   frame.Tools,
+				Input:   frame.Input,
+				Include: frame.Include,
+				raw:     data,
+			}
+			var items []vendorItem
+			_ = json.Unmarshal(frame.Input, &items)
+			hasOutput := slices.ContainsFunc(items, func(item vendorItem) bool {
+				return item.Type == "function_call_output" && item.CallID == fixtureCallID
+			})
+			var events []map[string]any
+			switch {
+			case hasOutput:
+				answer := toolLoopAnswer
+				if frame.PreviousResponseID == "" && slices.Contains(frame.Include, "reasoning.encrypted_content") {
+					reasoning := slices.IndexFunc(items, func(item vendorItem) bool {
+						return item.Type == "reasoning" && item.EncryptedContent == fixtureReasoning
+					})
+					call := slices.IndexFunc(items, func(item vendorItem) bool {
+						return item.Type == "function_call" && item.CallID == fixtureCallID
+					})
+					if reasoning < 0 || reasoning > call {
+						answer = reasoningLost
+					}
+				}
+				events, _ = responsesEvents(answer)
+			case bytes.Contains(data, []byte(toolLoopPrompt)) && req.firstTool() != "":
+				events = responsesToolCallEvents(req.firstTool(), slices.Contains(frame.Include, "reasoning.encrypted_content"))
+			default:
+				events, _ = responsesEvents(vendorAnswer)
+			}
 			for _, event := range events {
 				encoded, err := json.Marshal(event)
 				if err != nil {
@@ -478,6 +740,9 @@ func newVendorMux(codexToken string) *vendorMux {
 		}
 		request, ok := decodeVendor(w, r, anthropicNotFoundErr)
 		if !ok {
+			return
+		}
+		if !checkClaudeOAuthBody(w, request.raw) {
 			return
 		}
 		writeMessagesResponse(w, request)
@@ -608,12 +873,16 @@ func (l *singleConnListener) Addr() net.Addr { return l.conn.LocalAddr() }
 var fixtureVendorHosts = []string{
 	"chatgpt.com",
 	"api.z.ai",
+	"open.bigmodel.cn",
 	"opencode.ai",
 	"api.anthropic.com",
 	"daily-cloudcode-pa.googleapis.com",
 	"api.kimi.ai",
+	"api.kimi.com",
 	"api.minimax.io",
+	"api.minimax.cn",
 	"token-plan.ap-southeast-1.maas.aliyuncs.com",
+	"token-plan.cn-beijing.maas.aliyuncs.com",
 	"amr-link.open-design.ai",
 }
 
@@ -701,14 +970,30 @@ func TestVendorMuxRejectsInvalidWireHeaders(t *testing.T) {
 	codexToken, _ := codexFixtureToken()
 	vm := newVendorMux(codexToken)
 
-	validClaudeRequest := func() *http.Request {
-		r := httptest.NewRequest(http.MethodPost, "https://api.anthropic.com/v1/messages?beta=true", strings.NewReader(`{"model":"fixture-model","messages":[{"role":"user","content":"hi"}]}`))
+	validClaudeBody := `{"model":"fixture-model","system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.358.abc; cc_entrypoint=cli; cch=1a2b3;"}],"metadata":{"user_id":"{\"device_id\":\"dev-1\",\"account_uuid\":\"acct-1\",\"session_id\":\"session-1\"}"},"messages":[{"role":"user","content":"hi"}]}`
+
+	validClaudeRequestWithBody := func(body string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "https://api.anthropic.com/v1/messages?beta=true", strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+claudeToken)
 		r.Header.Set("User-Agent", "claude-cli/2.1.358 (external, cli)")
 		r.Header.Set("Anthropic-Version", "2023-06-01")
 		r.Header.Set("Anthropic-Beta", "claude-code-20250219,oauth-2025-04-20")
 		r.Header.Set("X-Claude-Code-Session-Id", "session-1")
+		r.Header.Set("X-App", "cli")
 		for _, name := range requiredStainlessHeaders {
+			r.Header.Set(name, "test-value")
+		}
+		return r
+	}
+	validClaudeRequest := func() *http.Request {
+		return validClaudeRequestWithBody(validClaudeBody)
+	}
+
+	validKimiChatRequest := func() *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "https://api.kimi.ai/coding/v1/chat/completions", strings.NewReader(`{"model":"fixture-model","messages":[{"role":"user","content":"hi"}]}`))
+		r.Header.Set("Authorization", "Bearer "+kimiKey)
+		r.Header.Set("User-Agent", "kimi-code-cli/2.10.1")
+		for _, name := range requiredKimiMshHeaders {
 			r.Header.Set(name, "test-value")
 		}
 		return r
@@ -786,6 +1071,70 @@ func TestVendorMuxRejectsInvalidWireHeaders(t *testing.T) {
 			wantSub: "Session-Id/Thread-Id",
 		},
 		{
+			name: "claude missing X-App",
+			build: func() *http.Request {
+				r := validClaudeRequest()
+				r.Header.Del("X-App")
+				return r
+			},
+			wantSub: "X-App",
+		},
+		{
+			name: "claude missing billing header",
+			build: func() *http.Request {
+				return validClaudeRequestWithBody(`{"model":"fixture-model","metadata":{"user_id":"{\"device_id\":\"dev-1\",\"account_uuid\":\"acct-1\",\"session_id\":\"session-1\"}"},"messages":[{"role":"user","content":"hi"}]}`)
+			},
+			wantSub: "x-anthropic-billing-header",
+		},
+		{
+			name: "claude unsigned billing header",
+			build: func() *http.Request {
+				return validClaudeRequestWithBody(`{"model":"fixture-model","system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.358.abc; cc_entrypoint=cli; cch=00000;"}],"metadata":{"user_id":"{\"device_id\":\"dev-1\",\"account_uuid\":\"acct-1\",\"session_id\":\"session-1\"}"},"messages":[{"role":"user","content":"hi"}]}`)
+			},
+			wantSub: "cch=",
+		},
+		{
+			name: "claude invalid metadata.user_id",
+			build: func() *http.Request {
+				return validClaudeRequestWithBody(`{"model":"fixture-model","system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.358.abc; cc_entrypoint=cli; cch=1a2b3;"}],"metadata":{"user_id":"not-json"},"messages":[{"role":"user","content":"hi"}]}`)
+			},
+			wantSub: "metadata.user_id",
+		},
+		{
+			name: "claude misordered metadata.user_id",
+			build: func() *http.Request {
+				return validClaudeRequestWithBody(`{"model":"fixture-model","system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.358.abc; cc_entrypoint=cli; cch=1a2b3;"}],"metadata":{"user_id":"{\"account_uuid\":\"acct-1\",\"device_id\":\"dev-1\",\"session_id\":\"session-1\"}"},"messages":[{"role":"user","content":"hi"}]}`)
+			},
+			wantSub: "metadata.user_id",
+		},
+		{
+			name: "kimi missing User-Agent",
+			build: func() *http.Request {
+				r := validKimiChatRequest()
+				r.Header.Set("User-Agent", "Go-http-client/1.1")
+				return r
+			},
+			wantSub: "User-Agent",
+		},
+		{
+			name: "kimi missing X-Msh-Platform",
+			build: func() *http.Request {
+				r := validKimiChatRequest()
+				r.Header.Del("X-Msh-Platform")
+				return r
+			},
+			wantSub: "X-Msh-Platform",
+		},
+		{
+			name: "kimi missing X-Msh-Device-Id",
+			build: func() *http.Request {
+				r := validKimiChatRequest()
+				r.Header.Del("X-Msh-Device-Id")
+				return r
+			},
+			wantSub: "X-Msh-Device-Id",
+		},
+		{
 			name: "codex default Go User-Agent",
 			build: func() *http.Request {
 				r := validCodexRequest()
@@ -794,6 +1143,22 @@ func TestVendorMuxRejectsInvalidWireHeaders(t *testing.T) {
 			},
 			wantSub: "User-Agent",
 		},
+	}
+
+	for _, valid := range []struct {
+		name  string
+		build func() *http.Request
+	}{
+		{name: "valid claude", build: validClaudeRequest},
+		{name: "valid kimi chat", build: validKimiChatRequest},
+	} {
+		t.Run(valid.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			vm.ServeHTTP(rec, valid.build())
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body=%q", rec.Code, rec.Body.String())
+			}
+		})
 	}
 
 	for _, tc := range cases {
