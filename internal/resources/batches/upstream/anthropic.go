@@ -113,7 +113,7 @@ func (r anthropicReader) ReadResults(ctx context.Context, target Target, snapsho
 		return false, err
 	}
 	parse := func(line []byte, _ int64) (batches.Result, error) { return parseAnthropicLine(line, target.Model) }
-	next, err := stream(ctx, r.transport, target, endpoint, r.transport.provider(target, target.Config, nil), batches.MaxBatchBytes,
+	next, err := stream(ctx, r.transport, target, endpoint, r.transport.provider(target, nil), batches.MaxBatchBytes,
 		func(body io.Reader, remaining int64) (batches.Cursor, int64, error) {
 			next, consumed, _, err := readPages(body, cursor, snapshot.ID, batches.PhaseOutput, parse, commit, remaining)
 			return next, consumed, err

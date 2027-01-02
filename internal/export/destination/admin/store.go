@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/export/destination"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -108,15 +110,16 @@ func readSink(ctx context.Context, q database.Queryer, id string) (json.RawMessa
 }
 
 func readStoredSink(ctx context.Context, q database.Queryer, id string) (stored, error) {
-	var sink stored
-	err := q.QueryRow(ctx, getStoredSinkSQL, id).Scan(&sink.ID, &sink.Name, &sink.ProjectID, &sink.Type, &sink.Destination,
-		&sink.Streams, &sink.Format, &sink.Filter, &sink.Settings, &sink.Enabled, &sink.ETag, &sink.CredentialID)
-	return sink, database.NotFoundOr(err)
+	return scanStoredSink(q.QueryRow(ctx, getStoredSinkSQL, id))
 }
 
 func lockSink(ctx context.Context, q database.Queryer, id string) (stored, error) {
+	return scanStoredSink(q.QueryRow(ctx, lockSinkSQL, id))
+}
+
+func scanStoredSink(row pgx.Row) (stored, error) {
 	var sink stored
-	err := q.QueryRow(ctx, lockSinkSQL, id).Scan(&sink.ID, &sink.Name, &sink.ProjectID, &sink.Type, &sink.Destination,
+	err := row.Scan(&sink.ID, &sink.Name, &sink.ProjectID, &sink.Type, &sink.Destination,
 		&sink.Streams, &sink.Format, &sink.Filter, &sink.Settings, &sink.Enabled, &sink.ETag, &sink.CredentialID)
 	return sink, database.NotFoundOr(err)
 }

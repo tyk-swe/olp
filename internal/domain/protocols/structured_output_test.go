@@ -11,14 +11,11 @@ import (
 
 const chatGenerationFixture = `{"model":"team-model","messages":[{"role":"user","content":"hello"}],"max_tokens":32}`
 
-func requestWithFormat(t *testing.T, format string, stream bool) *wire.Request {
+func requestWithFormat(t *testing.T, format string) *wire.Request {
 	t.Helper()
 	fields, _ := object([]byte(chatGenerationFixture))
 	if format != "" {
 		fields["response_format"] = json.RawMessage(format)
-	}
-	if stream {
-		fields["stream"] = json.RawMessage("true")
 	}
 	r, err := Parse(wire.Chat, raw(fields), "")
 	if err != nil {
@@ -69,7 +66,7 @@ func TestResponsesJSONSchemaTranslatesToChat(t *testing.T) {
 
 func TestAnthropicStructuredOutputTranslation(t *testing.T) {
 	for _, format := range []string{"", `{"type":"text"}`} {
-		body, _, err := Encode(requestWithFormat(t, format, false), "anthropic", "anthropic", "wire-model", nil)
+		body, _, err := Encode(requestWithFormat(t, format), "anthropic", "anthropic", "wire-model", nil)
 		if err != nil {
 			t.Fatalf("format %q: %v", format, err)
 		}
@@ -81,7 +78,7 @@ func TestAnthropicStructuredOutputTranslation(t *testing.T) {
 			t.Fatalf("format %q emitted output_config: %s", format, body)
 		}
 	}
-	body, _, err := Encode(requestWithFormat(t, schemaFormat, false), "anthropic", "anthropic", "wire-model", nil)
+	body, _, err := Encode(requestWithFormat(t, schemaFormat), "anthropic", "anthropic", "wire-model", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +91,7 @@ func TestAnthropicStructuredOutputTranslation(t *testing.T) {
 		`{"type":"json_schema","json_schema":{"schema":{"type":"object"}}}`,
 		`{"type":"json_schema","json_schema":{"name":"","schema":{"type":"object"}}}`,
 	} {
-		if _, _, err := Encode(requestWithFormat(t, format, false), "anthropic", "anthropic", "wire-model", nil); err != nil {
+		if _, _, err := Encode(requestWithFormat(t, format), "anthropic", "anthropic", "wire-model", nil); err != nil {
 			t.Errorf("rejected relaxed schema format %s: %v", format, err)
 		}
 	}
@@ -107,7 +104,7 @@ func TestAnthropicStructuredOutputTranslation(t *testing.T) {
 		`{"type":"json_object"}`,
 		`{"type":"bogus"}`,
 	} {
-		if _, _, err := Encode(requestWithFormat(t, format, false), "anthropic", "anthropic", "wire-model", nil); err == nil {
+		if _, _, err := Encode(requestWithFormat(t, format), "anthropic", "anthropic", "wire-model", nil); err == nil {
 			t.Errorf("accepted %s", format)
 		}
 	}

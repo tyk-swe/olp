@@ -4,7 +4,7 @@ import type { Valid, Validation } from '#lib/editing/validation.js';
 import { errorMessage, fieldIssues, isEtagMismatch, type FieldIssue } from '#lib/management/http.js';
 import type { ConnectionField } from './connectionValidation';
 
-export type WizardField = ConnectionField | 'manualModelNames';
+type WizardField = ConnectionField | 'manualModelNames';
 export type WizardOperation = ReturnType<typeof useWizardOperation>;
 
 type Problem = { message: string; issues: FieldIssue[] };

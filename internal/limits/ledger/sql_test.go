@@ -84,15 +84,14 @@ func TestCostDeltaSQLParity(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name      string
-		kind      limits.OwnerKind
-		storage   storage
-		withTotal bool
+		name    string
+		kind    limits.OwnerKind
+		storage storage
 	}{
-		{name: "key", kind: limits.OwnerKey, storage: keyWindows, withTotal: true},
-		{name: "group", kind: limits.OwnerGroup, storage: groupWindows, withTotal: true},
-		{name: "end_user", kind: limits.OwnerEndUser, storage: endUserWindows, withTotal: true},
-		{name: "aggregate", kind: limits.OwnerAggregate, storage: aggregateWindows, withTotal: true},
+		{name: "key", kind: limits.OwnerKey, storage: keyWindows},
+		{name: "group", kind: limits.OwnerGroup, storage: groupWindows},
+		{name: "end_user", kind: limits.OwnerEndUser, storage: endUserWindows},
+		{name: "aggregate", kind: limits.OwnerAggregate, storage: aggregateWindows},
 	}
 
 	for _, tc := range cases {
@@ -122,43 +121,26 @@ func TestCostDeltaSQLParity(t *testing.T) {
 			}
 
 			cols := finalSelectColumns(t, query)
-			if tc.withTotal {
-				if len(cols) != 24 {
-					t.Fatalf("SELECT column count = %d, want 24", len(cols))
+			if len(cols) != 24 {
+				t.Fatalf("SELECT column count = %d, want 24", len(cols))
+			}
+			if cols[23] != "NULL::timestamptz" {
+				t.Errorf("column 24 = %q, want NULL::timestamptz", cols[23])
+			}
+			for _, want := range []string{
+				"total_meta AS MATERIALIZED (",
+				"CASE WHEN before_reset THEN 0 ELSE accrued END,",
+				"FROM deltas CROSS JOIN total_meta",
+				"SELECT 'total'::text,total_id,CASE WHEN $6 >= total_start THEN $2::text::numeric ELSE 0 END",
+				"olp.custom_budget_window(",
+				"$6::timestamptz",
+			} {
+				if !strings.Contains(query, want) {
+					t.Errorf("total-capable delta query missing %q", want)
 				}
-				if cols[23] != "NULL::timestamptz" {
-					t.Errorf("column 24 = %q, want NULL::timestamptz", cols[23])
-				}
-				for _, want := range []string{
-					"total_meta AS MATERIALIZED (",
-					"CASE WHEN before_reset THEN 0 ELSE accrued END,",
-					"FROM deltas CROSS JOIN total_meta",
-					"SELECT 'total'::text,total_id,CASE WHEN $6 >= total_start THEN $2::text::numeric ELSE 0 END",
-					"olp.custom_budget_window(",
-					"$6::timestamptz",
-				} {
-					if !strings.Contains(query, want) {
-						t.Errorf("total-capable delta query missing %q", want)
-					}
-				}
-				if strings.Contains(query, "statement_timestamp()") {
-					t.Error("delta query must not use statement_timestamp()")
-				}
-			} else {
-				if len(cols) != 18 {
-					t.Fatalf("SELECT column count = %d, want 18", len(cols))
-				}
-				for _, forbid := range []string{
-					"total_meta",
-					"before_reset",
-					"window_kind='total'",
-					"NULL::timestamptz",
-					"statement_timestamp()",
-				} {
-					if strings.Contains(query, forbid) {
-						t.Errorf("standard delta query must not contain %q", forbid)
-					}
-				}
+			}
+			if strings.Contains(query, "statement_timestamp()") {
+				t.Error("delta query must not use statement_timestamp()")
 			}
 
 			if cols[0] != tc.storage.column+"::text" {
@@ -172,18 +154,17 @@ func TestReconcileCostWindowsSQLParity(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name      string
-		query     string
-		storage   storage
-		scoped    bool
-		withTotal bool
+		name    string
+		query   string
+		storage storage
+		scoped  bool
 	}{
-		{name: "keys_all", query: reconciliationSnapshotsSQL, storage: keyWindows, scoped: false, withTotal: true},
-		{name: "keys_scoped", query: reconciliationKeySnapshotSQL, storage: keyWindows, scoped: true, withTotal: true},
-		{name: "groups_all", query: reconciliationGroupSnapshotsSQL, storage: groupWindows, scoped: false, withTotal: true},
-		{name: "groups_scoped", query: reconciliationGroupSnapshotSQL, storage: groupWindows, scoped: true, withTotal: true},
-		{name: "aggregates_scoped", query: aggregateSnapshotsSQL, storage: aggregateWindows, scoped: true, withTotal: true},
-		{name: "end_users_scoped", query: endUserSnapshotsSQL, storage: endUserWindows, scoped: true, withTotal: true},
+		{name: "keys_all", query: reconciliationSnapshotsSQL, storage: keyWindows, scoped: false},
+		{name: "keys_scoped", query: reconciliationKeySnapshotSQL, storage: keyWindows, scoped: true},
+		{name: "groups_all", query: reconciliationGroupSnapshotsSQL, storage: groupWindows, scoped: false},
+		{name: "groups_scoped", query: reconciliationGroupSnapshotSQL, storage: groupWindows, scoped: true},
+		{name: "aggregates_scoped", query: aggregateSnapshotsSQL, storage: aggregateWindows, scoped: true},
+		{name: "end_users_scoped", query: endUserSnapshotsSQL, storage: endUserWindows, scoped: true},
 	}
 
 	for _, tc := range cases {
@@ -217,53 +198,32 @@ func TestReconcileCostWindowsSQLParity(t *testing.T) {
 			}
 
 			cols := finalSelectColumns(t, tc.query)
-			if tc.withTotal {
-				if len(cols) != 29 {
-					t.Fatalf("SELECT column count = %d, want 29", len(cols))
+			if len(cols) != 29 {
+				t.Fatalf("SELECT column count = %d, want 29", len(cols))
+			}
+			if cols[23] != "statement_timestamp()" {
+				t.Errorf("column 24 = %q, want statement_timestamp()", cols[23])
+			}
+			for _, want := range []string{
+				"prev_calendar AS MATERIALIZED (",
+				"rollover_calc AS (",
+				"rollover_saved AS (",
+				"pruned_rollovers AS (",
+				"GREATEST((SELECT daily_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz))",
+				"GREATEST((SELECT monthly_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz))",
+				"GREATEST((SELECT weekly_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz))",
+				"a.has_total AND u.observed_at >= a.total_start AND u.observed_at < a.total_end",
+				"SELECT t.id,'total',t.total_id,",
+				"FROM totals t LEFT JOIN rollover_calc rc ON rc.id=t.id WHERE t.has_total",
+				fmt.Sprintf("FROM reconciled r JOIN accounts a ON a.id=r.%s LEFT JOIN rollover_calc rc ON rc.id=r.%s GROUP BY r.%s, a.total_start, a.total_end, a.rollover_cfg, rc.daily_credit, rc.monthly_credit, rc.weekly_credit, rc.total_credit ORDER BY r.%s", tc.storage.column, tc.storage.column, tc.storage.column, tc.storage.column),
+				"olp.custom_budget_window(",
+			} {
+				if !strings.Contains(tc.query, want) {
+					t.Errorf("total-capable reconciliation query missing %q", want)
 				}
-				if cols[23] != "statement_timestamp()" {
-					t.Errorf("column 24 = %q, want statement_timestamp()", cols[23])
-				}
-				for _, want := range []string{
-					"prev_calendar AS MATERIALIZED (",
-					"rollover_calc AS (",
-					"rollover_saved AS (",
-					"pruned_rollovers AS (",
-					"GREATEST((SELECT daily_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz))",
-					"GREATEST((SELECT monthly_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz))",
-					"GREATEST((SELECT weekly_start FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz))",
-					"a.has_total AND u.observed_at >= a.total_start AND u.observed_at < a.total_end",
-					"SELECT t.id,'total',t.total_id,",
-					"FROM totals t LEFT JOIN rollover_calc rc ON rc.id=t.id WHERE t.has_total",
-					fmt.Sprintf("FROM reconciled r JOIN accounts a ON a.id=r.%s LEFT JOIN rollover_calc rc ON rc.id=r.%s GROUP BY r.%s, a.total_start, a.total_end, a.rollover_cfg, rc.daily_credit, rc.monthly_credit, rc.weekly_credit, rc.total_credit ORDER BY r.%s", tc.storage.column, tc.storage.column, tc.storage.column, tc.storage.column),
-					"olp.custom_budget_window(",
-				} {
-					if !strings.Contains(tc.query, want) {
-						t.Errorf("total-capable reconciliation query missing %q", want)
-					}
-				}
-				if strings.Contains(tc.query, "NULL::timestamptz") {
-					t.Error("reconciliation query must not use NULL::timestamptz for column 24")
-				}
-			} else {
-				if len(cols) != 22 {
-					t.Fatalf("SELECT column count = %d, want 22", len(cols))
-				}
-				for _, forbid := range []string{
-					"spend_reset_at",
-					"window_kind='total'",
-					"statement_timestamp()",
-					"total_accrued",
-					"total_charged",
-				} {
-					if strings.Contains(tc.query, forbid) {
-						t.Errorf("standard reconciliation query must not contain %q", forbid)
-					}
-				}
-				wantFrom := fmt.Sprintf("FROM reconciled r JOIN accounts a ON a.id=r.%s LEFT JOIN rollover_calc rc ON rc.id=r.%s GROUP BY r.%s, a.rollover_cfg, rc.daily_credit, rc.monthly_credit, rc.weekly_credit ORDER BY r.%s", tc.storage.column, tc.storage.column, tc.storage.column, tc.storage.column)
-				if !strings.Contains(tc.query, wantFrom) {
-					t.Errorf("standard reconciliation query missing %q", wantFrom)
-				}
+			}
+			if strings.Contains(tc.query, "NULL::timestamptz") {
+				t.Error("reconciliation query must not use NULL::timestamptz for column 24")
 			}
 
 			if cols[0] != "r."+tc.storage.column+"::text" {
@@ -290,35 +250,29 @@ func TestReconcileBuilderBranchMatrix(t *testing.T) {
 
 	for _, st := range storages {
 		for _, scoped := range []bool{false, true} {
-			for _, withTotal := range []bool{false, true} {
-				name := fmt.Sprintf("%s/scoped=%t/withTotal=%t", st.name, scoped, withTotal)
-				t.Run(name, func(t *testing.T) {
-					t.Parallel()
-					query := reconcileCostWindowsSQL(st.storage, scoped, withTotal, stubHead)
+			name := fmt.Sprintf("%s/scoped=%t", st.name, scoped)
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				query := reconcileCostWindowsSQL(st.storage, scoped, stubHead)
 
-					wantPlaceholders := []int{1}
-					if scoped {
-						wantPlaceholders = []int{1, 2}
-					}
-					if got := sqlPlaceholders(query); !slices.Equal(got, wantPlaceholders) {
-						t.Errorf("placeholders = %v, want %v", got, wantPlaceholders)
-					}
+				wantPlaceholders := []int{1}
+				if scoped {
+					wantPlaceholders = []int{1, 2}
+				}
+				if got := sqlPlaceholders(query); !slices.Equal(got, wantPlaceholders) {
+					t.Errorf("placeholders = %v, want %v", got, wantPlaceholders)
+				}
 
-					cols := finalSelectColumns(t, query)
-					wantCols := 22
-					if withTotal {
-						wantCols = 29
-					}
-					if len(cols) != wantCols {
-						t.Errorf("SELECT column count = %d, want %d", len(cols), wantCols)
-					}
+				cols := finalSelectColumns(t, query)
+				if len(cols) != 29 {
+					t.Errorf("SELECT column count = %d, want 29", len(cols))
+				}
 
-					totalPrune := fmt.Sprintf("a.id=%s.%s AND (NOT a.has_total OR %s.window_id < a.total_id)", st.storage.table, st.storage.column, st.storage.table)
-					if withTotal != strings.Contains(query, totalPrune) {
-						t.Errorf("withTotal=%t mismatch for total prune clause %q", withTotal, totalPrune)
-					}
-				})
-			}
+				totalPrune := fmt.Sprintf("a.id=%s.%s AND (NOT a.has_total OR %s.window_id < a.total_id)", st.storage.table, st.storage.column, st.storage.table)
+				if !strings.Contains(query, totalPrune) {
+					t.Errorf("missing total prune clause %q", totalPrune)
+				}
+			})
 		}
 	}
 }

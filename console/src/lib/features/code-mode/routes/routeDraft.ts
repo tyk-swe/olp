@@ -13,7 +13,7 @@ import type { CodeAccount, CodeResearchService, CodeRoute, CodeRouteWrite } from
 import { runnerProtocol, type PaidTargetOption } from '../presentation.js';
 import { MODEL_PATTERN, nativeModels } from '#lib/features/code-mode/drafts.js';
 
-export type RouteField =
+type RouteField =
   'slug' | 'poolId' | 'models' | 'maxBodyBytes' | 'aliases' | 'modelPools' | 'paidTargets' | 'researchAccount';
 
 export type AliasRow = { readonly id: string; alias: string; target: string };

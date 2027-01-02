@@ -6,7 +6,7 @@ export type PromptDefinition = components['schemas']['PromptDefinition'];
 export type PromptMessage = components['schemas']['PromptMessage'];
 export type PromptVariableSchema = components['schemas']['PromptVariableSchema'];
 
-export const PROMPT_VARIABLE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const PROMPT_VARIABLE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
 export type PromptVariableDescriptor = { name: string; required: boolean; declared: boolean; detected: boolean };
 
@@ -173,7 +173,7 @@ export function promptDefinitionToPlayground(definition: PromptDefinition): Play
   };
 }
 
-export type BuildPromptDefinitionInput = {
+type BuildPromptDefinitionInput = {
   systemPrompt: string;
   messages: readonly PlaygroundMessage[];
   input: string;

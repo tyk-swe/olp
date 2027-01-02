@@ -298,7 +298,7 @@ func (r filesReader) verifyOutput(ctx context.Context, target Target, snapshot S
 		digest   string
 		consumed int64
 	}
-	result, err := stream(ctx, r.transport, target, endpoint, r.transport.provider(target, target.Config, nil), batches.MaxBatchBytes,
+	result, err := stream(ctx, r.transport, target, endpoint, r.transport.provider(target, nil), batches.MaxBatchBytes,
 		func(body io.Reader, remaining int64) (hashed, int64, error) {
 			digest, consumed, err := hashLines(body, remaining)
 			return hashed{digest: digest, consumed: consumed}, consumed, err
@@ -348,7 +348,7 @@ func (r filesReader) readFile(ctx context.Context, target Target, fileID string,
 	parse := func(line []byte, _ int64) (batches.Result, error) {
 		return parseLine(line, endpoint, phase == batches.PhaseError)
 	}
-	return stream(ctx, r.transport, target, address, r.transport.provider(target, target.Config, nil), batches.MaxBatchBytes-total,
+	return stream(ctx, r.transport, target, address, r.transport.provider(target, nil), batches.MaxBatchBytes-total,
 		func(body io.Reader, remaining int64) (fileRead, int64, error) {
 			next, consumed, digest, err := readPages(body, cursor, fileID, phase, parse, commit, remaining)
 			return fileRead{cursor: next, consumed: total + consumed, digest: digest}, consumed, err

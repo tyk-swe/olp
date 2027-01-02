@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -251,12 +250,12 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	fetched, err := s.fetchSource(r.Context(), source)
+	fetched, err := s.fetcher().fetchSource(r.Context(), source)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	sum := hashSourceDocument(fetched.Encoded)
-	diff, err := s.diffLatest(r.Context(), fetched.Document.Prices)
+	diff, err := diffLatestPrices(r.Context(), s.Access.Pool, fetched.Document.Prices)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -290,10 +289,6 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 		refresh := SourceRefresh{Source: updatedSource, Snapshot: snapshot, Diff: diff, Skipped: fetched.Skipped}
 		return httpkit.OK(refresh), access.Event{Action: "pricing_source.refresh", Resource: "pricing_source", ID: source.ID}, nil
 	})
-}
-
-func (s *API) diffLatest(ctx context.Context, candidate []rates.Price) (SourceDiff, error) {
-	return diffLatestPrices(ctx, s.Access.Pool, candidate)
 }
 
 func diffLatestPrices(ctx context.Context, q database.Queryer, candidate []rates.Price) (SourceDiff, error) {
@@ -338,18 +333,6 @@ func diffLatestPrices(ctx context.Context, q database.Queryer, candidate []rates
 	return diff, nil
 }
 
-func parseIncludeDocument(r *http.Request) (bool, error) {
-	raw := r.URL.Query().Get("include_document")
-	if raw == "" {
-		return false, nil
-	}
-	parsed, err := strconv.ParseBool(raw)
-	if err != nil {
-		return false, problem.Fail(http.StatusBadRequest, "invalid_query", "include_document must be true or false.")
-	}
-	return parsed, nil
-}
-
 func (s *API) listPricingSourceSnapshots(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	var err error
 	id, err := httpkit.IDParam(r, "pricing_source_id")
@@ -363,7 +346,7 @@ func (s *API) listPricingSourceSnapshots(r *http.Request, p authz.Principal) (ht
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	includeDocument, err := parseIncludeDocument(r)
+	includeDocument, err := parseBoolQuery(r, "include_document")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

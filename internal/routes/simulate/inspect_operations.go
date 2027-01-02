@@ -106,7 +106,7 @@ func inspectionUnaryAccept(route routing.Route, sourceRoute string, source oif.R
 	return prepare, details
 }
 
-func inspectionMediaAccept(route routing.Route, source *media.Request, dialect string, context interaction.Context, client string, demand *routing.TokenDemand) (routing.PrepareCandidate, map[string]*interactionInspection) {
+func inspectionMediaAccept(source *media.Request, dialect string, context interaction.Context, client string, demand *routing.TokenDemand) (routing.PrepareCandidate, map[string]*interactionInspection) {
 	details := map[string]*interactionInspection{}
 	prepare := func(provider routing.Provider, target routing.Target) (*routing.CandidatePreparation, error) {
 		result := &interactionInspection{Status: "incompatible", Fidelity: routing.FidelityStrict, Evidence: []string{}}

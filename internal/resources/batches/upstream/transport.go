@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/connectors"
 	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -38,9 +37,9 @@ type transport struct {
 
 type signer func(context.Context, *http.Request) error
 
-func (t transport) provider(target Target, config connectors.Config, body []byte) signer {
+func (t transport) provider(target Target, body []byte) signer {
 	return func(ctx context.Context, request *http.Request) error {
-		_, err := t.auth.Apply(ctx, request, config, target.Secret, body)
+		_, err := t.auth.Apply(ctx, request, target.Config, target.Secret, body)
 		return err
 	}
 }
@@ -118,7 +117,7 @@ func (t transport) call(ctx context.Context, target Target, method, endpoint str
 }
 
 func (t transport) get(ctx context.Context, target Target, endpoint string, limit int64) ([]byte, error) {
-	return t.getSigned(ctx, target, endpoint, t.provider(target, target.Config, nil), limit)
+	return t.getSigned(ctx, target, endpoint, t.provider(target, nil), limit)
 }
 
 func (t transport) getSigned(ctx context.Context, target Target, endpoint string, sign signer, limit int64) ([]byte, error) {

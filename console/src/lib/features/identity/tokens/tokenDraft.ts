@@ -9,7 +9,7 @@ export type TokenDraft = {
   projectIds: string[];
 };
 export type TokenField = 'name' | 'scopes' | 'projectIds' | 'expiresInDays';
-export type TokenSubmission = {
+type TokenSubmission = {
   name: string;
   scopes: ManagementTokenScope[];
   expiresInDays: number;

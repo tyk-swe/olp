@@ -80,16 +80,16 @@ func (r Result) Schema() oif.Identity { return identity("search") }
 
 func Definitions() []operations.Dialect {
 	return []operations.Dialect{
-		searchDialect(Perplexity, "openai", "https://docs.perplexity.ai/api-reference/search-post", "search", operations.JSONTransport{},
+		searchDialect(Perplexity, "openai", "https://docs.perplexity.ai/api-reference/search-post",
 			operations.ObjectSchema(map[string]any{"query": map[string]any{"type": "string"}, "max_results": map[string]any{"type": "integer", "minimum": 1, "maximum": maxRows}}, "query"),
 			operations.ObjectSchema(map[string]any{"id": map[string]any{"type": "string"}, "results": map[string]any{"type": "array"}}, "id", "results")),
-		searchDialect(Tavily, "native", "https://docs.tavily.com/api-reference/endpoint/search", "search", operations.JSONTransport{},
+		searchDialect(Tavily, "native", "https://docs.tavily.com/api-reference/endpoint/search",
 			operations.ObjectSchema(map[string]any{"query": map[string]any{"type": "string"}, "max_results": map[string]any{"type": "integer"}}, "query"),
 			operations.ObjectSchema(map[string]any{"results": map[string]any{"type": "array"}}, "results")),
-		searchDialect(Exa, "native", "https://docs.exa.ai/reference/search", "search", operations.JSONTransport{},
+		searchDialect(Exa, "native", "https://docs.exa.ai/reference/search",
 			operations.ObjectSchema(map[string]any{"query": map[string]any{"type": "string"}, "numResults": map[string]any{"type": "integer"}, "contents": map[string]any{}}, "query"),
 			operations.ObjectSchema(map[string]any{"results": map[string]any{"type": "array"}}, "results")),
-		searchDialect(Parallel, "native", "https://docs.parallel.ai/api-reference/search", "search", operations.JSONTransport{},
+		searchDialect(Parallel, "native", "https://docs.parallel.ai/api-reference/search",
 			operations.ObjectSchema(map[string]any{"search_queries": map[string]any{"type": "array"}, "advanced_settings": map[string]any{"type": "object"}}, "search_queries"),
 			operations.ObjectSchema(map[string]any{"results": map[string]any{"type": "array"}}, "results")),
 		{
@@ -108,10 +108,10 @@ func Definitions() []operations.Dialect {
 	}
 }
 
-func searchDialect(id, surface, documentation, relativePath string, transport operations.TransportShape, requestSchema, resultSchema []byte) operations.Dialect {
+func searchDialect(id, surface, documentation string, requestSchema, resultSchema []byte) operations.Dialect {
 	return operations.Dialect{
-		Identity: identity(id), Operation: identity("search"), Surface: surface, Label: id + " web search", Documentation: documentation, Address: operations.Address{RelativePath: relativePath}, Evidence: id + "-results/1",
-		Transport:     transport,
+		Identity: identity(id), Operation: identity("search"), Surface: surface, Label: id + " web search", Documentation: documentation, Address: operations.Address{RelativePath: "search"}, Evidence: id + "-results/1",
+		Transport:     operations.JSONTransport{},
 		Request:       func(source oif.Request) (oif.View, error) { return parseRequest(source, id) },
 		Result:        func(source oif.Request, result oif.Result) (oif.View, error) { return parseResult(source, result, id) },
 		InputText:     func(request oif.Request) ([]operations.Text, error) { return inputText(request, id) },

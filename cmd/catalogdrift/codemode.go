@@ -323,23 +323,6 @@ func runAnthropicBetaProbe(ctx context.Context, client *http.Client, modelsURL, 
 	return report
 }
 
-func (r *codeModeReport) HasDrift() bool {
-	if r == nil {
-		return false
-	}
-	for _, f := range r.OAuth {
-		if !f.OK {
-			return true
-		}
-	}
-	for _, f := range r.CodingPlans {
-		if !f.OK {
-			return true
-		}
-	}
-	return len(r.AnthropicBetas.Refused) > 0 || r.AnthropicBetas.Error != ""
-}
-
 func (r *codeModeReport) writeMarkdown(out *strings.Builder) {
 	if r == nil {
 		return

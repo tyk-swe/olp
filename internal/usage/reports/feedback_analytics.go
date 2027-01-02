@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -249,29 +250,40 @@ func ReadFeedbackBreakdown(ctx context.Context, q database.Queryer, f Filters, d
 		" GROUP BY dimension ORDER BY 3 DESC, 2 DESC, dimension LIMIT ")
 	query.push(query.bind(int64(limit)))
 
+	items, err := scanBreakdown(ctx, q, &query, "read usage feedback breakdown", func(rows pgx.Rows, item *FeedbackBreakdownItem) error {
+		return rows.Scan(append([]any{&item.Dimension}, item.FeedbackMetrics.scanTargets()...)...)
+	}, func(item *FeedbackBreakdownItem) error {
+		return item.FeedbackMetrics.finalize()
+	})
+	if err != nil {
+		return FeedbackBreakdownReport{}, err
+	}
+	return FeedbackBreakdownReport{Items: items, Coverage: coverage}, nil
+}
+
+// scanBreakdown reads one dimension-plus-metrics row per group. Database
+// failures are wrapped with label; finalize failures return unchanged, so a
+// corrupt stored aggregate fails the report rather than reading as good news.
+func scanBreakdown[T any](ctx context.Context, q database.Queryer, query *filterQuery, label string,
+	scan func(pgx.Rows, *T) error, finalize func(*T) error) ([]T, error) {
 	rows, err := q.Query(ctx, query.sql(), query.args...)
 	if err != nil {
-		return FeedbackBreakdownReport{}, fmt.Errorf("read usage feedback breakdown: %w", err)
+		return nil, fmt.Errorf("%s: %w", label, err)
 	}
 	defer rows.Close()
-
-	items := []FeedbackBreakdownItem{}
+	items := []T{}
 	for rows.Next() {
-		var item FeedbackBreakdownItem
-		if err = rows.Scan(append([]any{&item.Dimension}, item.FeedbackMetrics.scanTargets()...)...); err != nil {
-			return FeedbackBreakdownReport{}, fmt.Errorf("read usage feedback breakdown: %w", err)
+		var item T
+		if err = scan(rows, &item); err != nil {
+			return nil, fmt.Errorf("%s: %w", label, err)
 		}
-		if err = item.FeedbackMetrics.finalize(); err != nil {
-			return FeedbackBreakdownReport{}, err
+		if err = finalize(&item); err != nil {
+			return nil, err
 		}
 		items = append(items, item)
 	}
 	if err = rows.Err(); err != nil {
-		return FeedbackBreakdownReport{}, fmt.Errorf("read usage feedback breakdown: %w", err)
+		return nil, fmt.Errorf("%s: %w", label, err)
 	}
-
-	return FeedbackBreakdownReport{
-		Items:    items,
-		Coverage: coverage,
-	}, nil
+	return items, nil
 }

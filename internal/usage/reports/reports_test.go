@@ -61,7 +61,7 @@ func TestUsageBreakdownDefaultsToRoute(t *testing.T) {
 }
 
 func TestOversizedExportIsUnprocessable(t *testing.T) {
-	_, err := RequestCSV(make([]RequestExportRow, 10001))
+	_, err := RequestCSVWithFields(make([]RequestExportRow, 10001), nil)
 	got := usageProblem(t, err)
 	if got.Status != 422 || got.Code != "export_too_large" {
 		t.Fatalf("problem = %d %s, want 422 export_too_large", got.Status, got.Code)
@@ -603,9 +603,9 @@ func TestRequestCSVFormatAndColumns(t *testing.T) {
 			},
 		},
 	}
-	got, err := RequestCSV(rows)
+	got, err := RequestCSVWithFields(rows, nil)
 	if err != nil {
-		t.Fatalf("RequestCSV: %v", err)
+		t.Fatalf("RequestCSVWithFields: %v", err)
 	}
 	want := strings.Join([]string{
 		"request_id,runtime_generation_id,api_key_id,origin,parent_request_id,route,operation,surface,started_at,completed_at,status_code,error_class,total_latency_ms,first_byte_ms,attempt_count,input_tokens,output_tokens,cached_input_tokens,cache_write_input_tokens,cache_write_5m_input_tokens,cache_write_1h_input_tokens,audio_input_tokens,cached_audio_input_tokens,audio_output_tokens,image_input_tokens,cached_image_input_tokens,image_output_tokens,training_tokens,storage_byte_seconds,cache_token_seconds,container_sessions,estimated_cost,charge,currency,unpriced,usage_complete,end_user_digest,session_id,payload_captured,payload_opted_out",

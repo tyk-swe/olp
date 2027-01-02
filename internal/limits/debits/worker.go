@@ -49,7 +49,7 @@ func reconciliationOutcome(log *slog.Logger, err error) worker.Outcome {
 
 func (s *Store) reconcilePass(ctx context.Context, syncer *Syncer, tools DispatchRecovery, orphanAge time.Duration) error {
 	if syncer == nil {
-		if _, err := s.RecoverPrepared(ctx, 256); err != nil {
+		if err := s.RecoverPrepared(ctx, 256); err != nil {
 			return err
 		}
 	} else if err := syncer.ReconcileDebits(ctx); err != nil {

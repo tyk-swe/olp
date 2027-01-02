@@ -19,32 +19,24 @@ import (
 const exportMaxRows = 10000
 
 func (a *API) exportCSV(w http.ResponseWriter, r *http.Request, _ authz.Principal) error {
-	filters, err := parseAuditFilters(r)
-	if err != nil {
-		return err
-	}
-	data, err := a.readExport(r.Context(), filters, encodeAuditCSV)
-	if err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="olp-audit.csv"`)
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Vary", "Accept-Encoding")
-	return httpwire.Compress(data, httpwire.ResponseCoding(r)).Write(w, r, http.StatusOK)
+	return a.export(w, r, encodeAuditCSV, "text/csv; charset=utf-8", "olp-audit.csv")
 }
 
 func (a *API) exportJSONL(w http.ResponseWriter, r *http.Request, _ authz.Principal) error {
+	return a.export(w, r, encodeAuditJSONL, "application/x-ndjson; charset=utf-8", "olp-audit.jsonl")
+}
+
+func (a *API) export(w http.ResponseWriter, r *http.Request, encode auditEncoder, contentType, filename string) error {
 	filters, err := parseAuditFilters(r)
 	if err != nil {
 		return err
 	}
-	data, err := a.readExport(r.Context(), filters, encodeAuditJSONL)
+	data, err := a.readExport(r.Context(), filters, encode)
 	if err != nil {
 		return err
 	}
-	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="olp-audit.jsonl"`)
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Vary", "Accept-Encoding")
 	return httpwire.Compress(data, httpwire.ResponseCoding(r)).Write(w, r, http.StatusOK)

@@ -80,10 +80,6 @@ func (e *boundExchange) client(ctx context.Context) (*http.Client, error) {
 	return e.target.Client(ctx)
 }
 
-func (e *boundExchange) dispatchClient(ctx context.Context) (*http.Client, error) {
-	return e.target.Client(ctx)
-}
-
 func (e *boundExchange) do(client *http.Client, request *http.Request) (*http.Response, error) {
 	response, err := client.Do(e.trace(request))
 	if e.state != nil && response != nil {

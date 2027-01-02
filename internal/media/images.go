@@ -233,11 +233,11 @@ type vertexImageRequest struct {
 	Parameters vertexImageParameters `json:"parameters"`
 }
 
-func encodeVertexImage(r *Request, p ImageGeneration, model string) (*UpstreamCall, *Error) {
+func encodeVertexImage(_ *Request, p ImageGeneration, model string) (*UpstreamCall, *Error) {
 	if !strings.HasPrefix(model, "imagen-") {
 		return nil, invalidMedia("The configured model is not a qualified Vertex Imagen model.")
 	}
-	if err := rejectNativeImageFields(r, p, false); err != nil {
+	if err := rejectNativeImageFields(p); err != nil {
 		return nil, err
 	}
 	var aspect string
@@ -292,7 +292,7 @@ func encodeBedrockImage(r *Request, p ImageGeneration, model string) (*UpstreamC
 	if !strings.Contains(model, "amazon.titan-image-generator-") && !strings.Contains(model, "amazon.nova-canvas-") {
 		return nil, invalidMedia("The configured model is not a qualified Bedrock Titan, Nova Canvas, or Stability image model.")
 	}
-	if err := rejectNativeImageFields(r, p, false); err != nil {
+	if err := rejectNativeImageFields(p); err != nil {
 		return nil, err
 	}
 	size, ok := titanSizes[ptr.Or(p.Size, "1024x1024")]
@@ -315,8 +315,8 @@ func encodeBedrockImage(r *Request, p ImageGeneration, model string) (*UpstreamC
 		Body: NativeJSON(body), Response: ImageReply{Decode: bedrockImages(imageCount(p.Count))}, Ambiguous: true}, nil
 }
 
-func encodeBedrockStabilityImage(r *Request, p ImageGeneration, model string) (*UpstreamCall, *Error) {
-	if err := rejectNativeImageFields(r, p, true); err != nil {
+func encodeBedrockStabilityImage(_ *Request, p ImageGeneration, model string) (*UpstreamCall, *Error) {
+	if err := rejectNativeImageFields(p); err != nil {
 		return nil, err
 	}
 	if p.Count != nil && *p.Count != 1 {
@@ -349,7 +349,7 @@ func encodeBedrockStabilityImage(r *Request, p ImageGeneration, model string) (*
 		Body: NativeJSON(body), Response: ImageReply{Decode: bedrockImages(imageCount(p.Count))}, Ambiguous: true}, nil
 }
 
-func rejectNativeImageFields(_ *Request, p ImageGeneration, _ bool) *Error {
+func rejectNativeImageFields(p ImageGeneration) *Error {
 	switch {
 	case p.Format != nil && *p.Format != "b64_json":
 		return invalidMedia("Native image targets only support b64_json responses.")

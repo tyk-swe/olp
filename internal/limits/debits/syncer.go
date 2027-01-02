@@ -689,7 +689,7 @@ func (y *Syncer) Admit(ctx context.Context, id, claim string, boundaries []limit
 func (y *Syncer) ReconcileDebits(ctx context.Context) error {
 	y.reconcileMu.Lock()
 	defer y.reconcileMu.Unlock()
-	if _, err := y.store.RecoverPrepared(ctx, 256); err != nil {
+	if err := y.store.RecoverPrepared(ctx, 256); err != nil {
 		return err
 	}
 	rows, err := y.store.pool.Query(ctx, `SELECT owner_id::text FROM olp.execution_debit_versions WHERE owner_id>$1::uuid ORDER BY owner_id LIMIT $2`, y.reconcileAfter, reconcileBatch)

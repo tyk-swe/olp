@@ -161,7 +161,7 @@ func collectRouteTargetCapabilities(snapshot selectionSource, route Route) ([]ma
 		if len(certified) == 0 {
 			continue
 		}
-		metadata, _ := provider.lookupMetadata(target.ProviderModel)
+		metadata := provider.lookupMetadata(target.ProviderModel)
 		considered = append(considered, metadata)
 	}
 	return enabled, considered

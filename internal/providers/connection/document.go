@@ -145,7 +145,7 @@ func (c Configuration) Fingerprint() string {
 
 const fingerprintLength = 32
 
-func (c Configuration) Serving() (routing.Configuration, error) {
+func (c Configuration) Serving() routing.Configuration {
 	served := routing.Configuration{
 		Identity: c.Identity.StringIdentity(),
 		Options: routing.ConfigurationOptions{
@@ -157,7 +157,7 @@ func (c Configuration) Serving() (routing.Configuration, error) {
 			SharedTokenQuotas: c.Options.SharedTokenQuotas,
 		},
 	}
-	return served.Clone(), nil
+	return served.Clone()
 }
 
 func FromProvider(p routing.Provider) Configuration {

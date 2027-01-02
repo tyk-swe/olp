@@ -12,27 +12,20 @@ var (
 )
 
 func buildCostDeltaSQL(s storage, totalMetaCTE string) string {
-	withTotal := totalMetaCTE != ""
-	metaClause := ""
-	totalDeltaClause := ""
-	insertSelect := `SELECT $1::uuid,window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts FROM deltas`
-	totalProjection := ""
-	if withTotal {
-		metaClause = "\n " + totalMetaCTE + ","
-		totalDeltaClause = "\n  UNION ALL\n  SELECT 'total'::text,total_id,CASE WHEN $6 >= total_start THEN $2::text::numeric ELSE 0 END,0::bigint,CASE WHEN $6 >= total_start THEN $4::text::numeric ELSE 0 END,0::bigint FROM total_meta WHERE has_total"
-		insertSelect = `-- Late delivery still returns balances so the request's reservation can be released.
+	metaClause := "\n " + totalMetaCTE + ","
+	totalDeltaClause := "\n  UNION ALL\n  SELECT 'total'::text,total_id,CASE WHEN $6 >= total_start THEN $2::text::numeric ELSE 0 END,0::bigint,CASE WHEN $6 >= total_start THEN $4::text::numeric ELSE 0 END,0::bigint FROM total_meta WHERE has_total"
+	insertSelect := `-- Late delivery still returns balances so the request's reservation can be released.
  SELECT $1::uuid,window_kind,window_id,
   CASE WHEN before_reset THEN 0 ELSE accrued END,
   CASE WHEN before_reset THEN 0 ELSE unpriced_attempts END,
   CASE WHEN before_reset THEN 0 ELSE charged END,
   CASE WHEN before_reset THEN 0 ELSE uncharged_attempts END
  FROM deltas CROSS JOIN total_meta`
-		totalProjection = `,
+	totalProjection := `,
  MAX(window_id) FILTER(WHERE window_kind='total')::bigint,
  MAX(accrued) FILTER(WHERE window_kind='total')::text,
  MAX(charged) FILTER(WHERE window_kind='total')::text,
  (SELECT total_start FROM total_meta),(SELECT total_end FROM total_meta),NULL::timestamptz`
-	}
 	return fmt.Sprintf(`WITH budget_calendar AS MATERIALIZED (SELECT * FROM olp.budget_windows($6::timestamptz)),%s
  deltas (window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts) AS (
   SELECT 'day'::text,(SELECT daily_id FROM budget_calendar),$2::text::numeric,0::bigint,$4::text::numeric,0::bigint
@@ -170,12 +163,8 @@ func (s storage) pruneScope(scoped bool) string {
 	return "($2::uuid IS NULL OR " + s.column + "=$2::uuid) AND "
 }
 
-func windowLowerBoundSQL(startCol string, clampReset bool) string {
-	startExpr := "(SELECT " + startCol + " FROM budget_calendar)"
-	if !clampReset {
-		return startExpr
-	}
-	return "GREATEST(" + startExpr + ", COALESCE(a.spend_reset_at, '-infinity'::timestamptz))"
+func windowLowerBoundSQL(startCol string) string {
+	return "GREATEST((SELECT " + startCol + " FROM budget_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz))"
 }
 
 func prevCalendarCTE() string {
@@ -190,36 +179,25 @@ func prevCalendarCTE() string {
 )`
 }
 
-func prevWindowLowerBoundSQL(startCol string, clampReset bool) string {
-	startExpr := "(SELECT " + startCol + " FROM prev_calendar)"
-	if !clampReset {
-		return startExpr
-	}
-	return "GREATEST(" + startExpr + ", COALESCE(a.spend_reset_at, '-infinity'::timestamptz))"
+func prevWindowLowerBoundSQL(startCol string) string {
+	return "GREATEST((SELECT " + startCol + " FROM prev_calendar), COALESCE(a.spend_reset_at, '-infinity'::timestamptz))"
 }
 
-func reconcileTotalsCTE(withTotal bool) string {
-	dailyStart := windowLowerBoundSQL("daily_start", withTotal)
-	monthlyStart := windowLowerBoundSQL("monthly_start", withTotal)
-	weeklyStart := windowLowerBoundSQL("weekly_start", withTotal)
-	prevDailyStart := prevWindowLowerBoundSQL("prev_daily_start", withTotal)
-	prevMonthlyStart := prevWindowLowerBoundSQL("prev_monthly_start", withTotal)
-	prevWeeklyStart := prevWindowLowerBoundSQL("prev_weekly_start", withTotal)
+func reconcileTotalsCTE() string {
+	dailyStart := windowLowerBoundSQL("daily_start")
+	monthlyStart := windowLowerBoundSQL("monthly_start")
+	weeklyStart := windowLowerBoundSQL("weekly_start")
+	prevDailyStart := prevWindowLowerBoundSQL("prev_daily_start")
+	prevMonthlyStart := prevWindowLowerBoundSQL("prev_monthly_start")
+	prevWeeklyStart := prevWindowLowerBoundSQL("prev_weekly_start")
 
 	basisExpr := "CASE WHEN COALESCE(a.rollover_cfg->>'cost_basis','cost')='charge' THEN u.charge ELSE u.cost END"
 
-	extraSelect := ", a.created_at, a.rollover_cfg, a.rollover_enabled"
-	totalAccrued := ""
-	totalCharged := ""
-	prevTotalSpend := ""
-	extraGroupBy := ", a.created_at, a.rollover_cfg, a.rollover_enabled"
-	if withTotal {
-		extraSelect += ", a.spend_reset_at, a.has_total, a.total_id, a.total_start, a.total_end, a.has_prev_total, a.prev_total_id, a.prev_total_start, a.prev_total_end"
-		totalAccrued = "\n  COALESCE(SUM(u.cost) FILTER (WHERE a.has_total AND u.observed_at >= a.total_start AND u.observed_at < a.total_end),0) AS total_accrued,"
-		totalCharged = "\n  COALESCE(SUM(u.charge) FILTER (WHERE a.has_total AND u.observed_at >= a.total_start AND u.observed_at < a.total_end),0) AS total_charged,"
-		prevTotalSpend = ",\n  COALESCE(SUM(" + basisExpr + ") FILTER (WHERE a.rollover_enabled AND a.has_prev_total AND u.observed_at >= a.prev_total_start AND u.observed_at < a.prev_total_end),0) AS prev_total_spend"
-		extraGroupBy += ", a.spend_reset_at, a.has_total, a.total_id, a.total_start, a.total_end, a.has_prev_total, a.prev_total_id, a.prev_total_start, a.prev_total_end"
-	}
+	extraSelect := ", a.created_at, a.rollover_cfg, a.rollover_enabled, a.spend_reset_at, a.has_total, a.total_id, a.total_start, a.total_end, a.has_prev_total, a.prev_total_id, a.prev_total_start, a.prev_total_end"
+	totalAccrued := "\n  COALESCE(SUM(u.cost) FILTER (WHERE a.has_total AND u.observed_at >= a.total_start AND u.observed_at < a.total_end),0) AS total_accrued,"
+	totalCharged := "\n  COALESCE(SUM(u.charge) FILTER (WHERE a.has_total AND u.observed_at >= a.total_start AND u.observed_at < a.total_end),0) AS total_charged,"
+	prevTotalSpend := ",\n  COALESCE(SUM(" + basisExpr + ") FILTER (WHERE a.rollover_enabled AND a.has_prev_total AND u.observed_at >= a.prev_total_start AND u.observed_at < a.prev_total_end),0) AS prev_total_spend"
+	extraGroupBy := ", a.created_at, a.rollover_cfg, a.rollover_enabled, a.spend_reset_at, a.has_total, a.total_id, a.total_start, a.total_end, a.has_prev_total, a.prev_total_id, a.prev_total_start, a.prev_total_end"
 
 	return fmt.Sprintf(`totals AS (
  SELECT a.id%[1]s,
@@ -238,20 +216,12 @@ func reconcileTotalsCTE(withTotal bool) string {
 )`, extraSelect, dailyStart, monthlyStart, weeklyStart, totalAccrued, totalCharged, extraGroupBy, basisExpr, prevDailyStart, prevMonthlyStart, prevWeeklyStart, prevTotalSpend)
 }
 
-func reconcileRolloverCTEs(withTotal bool) string {
+func reconcileRolloverCTEs() string {
 	resetCond := func(startCol string) string {
-		if !withTotal {
-			return "t.created_at < (SELECT " + startCol + " FROM budget_calendar)"
-		}
 		return "t.created_at < (SELECT " + startCol + " FROM budget_calendar) AND COALESCE(t.spend_reset_at, '-infinity'::timestamptz) < (SELECT " + startCol + " FROM budget_calendar)"
 	}
 
-	totalJoin := ""
-	totalCols := ""
-	totalSaveUnion := ""
-	totalPruneFilter := ""
-	if withTotal {
-		totalJoin = `
+	totalJoin := `
  LEFT JOIN olp.budget_window_rollovers pt ON pt.owner_id=t.id AND pt.window_kind='total' AND pt.window_id=t.prev_total_id
  LEFT JOIN LATERAL olp.compute_window_rollover(
    CASE WHEN t.has_prev_total THEN (t.rollover_cfg->>'total_cost_limit')::numeric ELSE NULL END,
@@ -259,14 +229,13 @@ func reconcileRolloverCTEs(withTotal bool) string {
    COALESCE((t.rollover_cfg->>'rollover_overspend')::boolean, false),
    (t.rollover_cfg->>'rollover_unused_cap')::numeric
  ) rt ON true`
-		totalCols = `,
+	totalCols := `,
   COALESCE(rt.rollover_debt, 0) AS total_debt,
   COALESCE(rt.rollover_credit, 0) AS total_credit`
-		totalSaveUnion = `
+	totalSaveUnion := `
  UNION ALL
  SELECT rc.id, 'total'::text, t.total_id, rc.total_debt, rc.total_credit FROM rollover_calc rc JOIN totals t ON t.id=rc.id WHERE t.has_total`
-		totalPruneFilter = ` OR (r.window_kind='total' AND (NOT a.has_total OR (a.has_prev_total AND r.window_id < a.prev_total_id) OR (NOT a.has_prev_total AND r.window_id < a.total_id)))`
-	}
+	totalPruneFilter := ` OR (r.window_kind='total' AND (NOT a.has_total OR (a.has_prev_total AND r.window_id < a.prev_total_id) OR (NOT a.has_prev_total AND r.window_id < a.total_id)))`
 
 	return fmt.Sprintf(`rollover_calc AS (
  SELECT t.id,
@@ -324,18 +293,15 @@ func reconcileRolloverCTEs(withTotal bool) string {
 )`, totalCols, resetCond("daily_start"), resetCond("weekly_start"), resetCond("monthly_start"), totalJoin, totalSaveUnion, totalPruneFilter)
 }
 
-func reconcilePrunedFilterSQL(s storage, withTotal bool) string {
+func reconcilePrunedFilterSQL(s storage) string {
 	filter := `(window_kind='day' AND window_id<(SELECT daily_id FROM budget_calendar))` +
 		` OR (window_kind='month' AND window_id<(SELECT monthly_id FROM budget_calendar))` +
 		` OR (window_kind='week' AND window_id<(SELECT weekly_id FROM budget_calendar))`
-	if !withTotal {
-		return filter
-	}
 	return fmt.Sprintf(`%s OR (window_kind='total' AND EXISTS(SELECT 1 FROM accounts a WHERE a.id=%[2]s.%[3]s AND (NOT a.has_total OR %[2]s.window_id < a.total_id)))`, filter, s.table, s.column)
 }
 
-func reconcileDesiredRowsSQL(withTotal bool) string {
-	rows := ` SELECT t.id,'day'::text AS window_kind,(SELECT daily_id FROM budget_calendar) AS window_id,
+func reconcileDesiredRowsSQL() string {
+	return ` SELECT t.id,'day'::text AS window_kind,(SELECT daily_id FROM budget_calendar) AS window_id,
   t.daily_accrued + CASE WHEN COALESCE(t.rollover_cfg->>'cost_basis','cost')<>'charge' THEN COALESCE(rc.daily_debt,0) ELSE 0 END AS accrued,
   0::bigint AS unpriced_attempts,
   t.daily_charged + CASE WHEN COALESCE(t.rollover_cfg->>'cost_basis','cost')='charge' THEN COALESCE(rc.daily_debt,0) ELSE 0 END AS charged,
@@ -354,11 +320,7 @@ func reconcileDesiredRowsSQL(withTotal bool) string {
   0,
   t.weekly_charged + CASE WHEN COALESCE(t.rollover_cfg->>'cost_basis','cost')='charge' THEN COALESCE(rc.weekly_debt,0) ELSE 0 END,
   0
- FROM totals t LEFT JOIN rollover_calc rc ON rc.id=t.id`
-	if !withTotal {
-		return rows
-	}
-	return rows + `
+ FROM totals t LEFT JOIN rollover_calc rc ON rc.id=t.id
  UNION ALL
  SELECT t.id,'total',t.total_id,
   t.total_accrued + CASE WHEN COALESCE(t.rollover_cfg->>'cost_basis','cost')<>'charge' THEN COALESCE(rc.total_debt,0) ELSE 0 END,
@@ -379,21 +341,15 @@ func reconcileUpsertSQL(s storage) string {
  RETURNING %[2]s,window_kind,window_id,accrued,unpriced_attempts,charged,uncharged_attempts`, s.table, s.column)
 }
 
-func reconcileSelectSQL(s storage, withTotal bool) string {
+func reconcileSelectSQL(s storage) string {
 	totalCols := `,
- COALESCE(rc.daily_credit,0)::text,COALESCE(rc.monthly_credit,0)::text,COALESCE(rc.weekly_credit,0)::text,
- COALESCE(a.rollover_cfg->>'cost_basis','cost')`
-	fromClause := fmt.Sprintf("FROM reconciled r JOIN accounts a ON a.id=r.%[1]s LEFT JOIN rollover_calc rc ON rc.id=r.%[1]s GROUP BY r.%[1]s, a.rollover_cfg, rc.daily_credit, rc.monthly_credit, rc.weekly_credit ORDER BY r.%[1]s", s.column)
-	if withTotal {
-		totalCols = `,
  MAX(r.window_id) FILTER (WHERE r.window_kind='total')::bigint,
  MAX(r.accrued) FILTER (WHERE r.window_kind='total')::text,
  MAX(r.charged) FILTER (WHERE r.window_kind='total')::text,
  a.total_start, a.total_end, statement_timestamp(),
  COALESCE(rc.daily_credit,0)::text,COALESCE(rc.monthly_credit,0)::text,COALESCE(rc.weekly_credit,0)::text,COALESCE(rc.total_credit,0)::text,
  COALESCE(a.rollover_cfg->>'cost_basis','cost')`
-		fromClause = fmt.Sprintf("FROM reconciled r JOIN accounts a ON a.id=r.%[1]s LEFT JOIN rollover_calc rc ON rc.id=r.%[1]s GROUP BY r.%[1]s, a.total_start, a.total_end, a.rollover_cfg, rc.daily_credit, rc.monthly_credit, rc.weekly_credit, rc.total_credit ORDER BY r.%[1]s", s.column)
-	}
+	fromClause := fmt.Sprintf("FROM reconciled r JOIN accounts a ON a.id=r.%[1]s LEFT JOIN rollover_calc rc ON rc.id=r.%[1]s GROUP BY r.%[1]s, a.total_start, a.total_end, a.rollover_cfg, rc.daily_credit, rc.monthly_credit, rc.weekly_credit, rc.total_credit ORDER BY r.%[1]s", s.column)
 	return fmt.Sprintf(`SELECT r.%[1]s::text,(SELECT daily_id FROM budget_calendar),
  MAX(r.accrued) FILTER (WHERE r.window_kind='day')::text,MAX(r.charged) FILTER (WHERE r.window_kind='day')::text,(SELECT monthly_id FROM budget_calendar),
  MAX(r.accrued) FILTER (WHERE r.window_kind='month')::text,MAX(r.charged) FILTER (WHERE r.window_kind='month')::text,
@@ -406,7 +362,7 @@ func reconcileSelectSQL(s storage, withTotal bool) string {
 %[3]s`, s.column, totalCols, fromClause)
 }
 
-func reconcileCostWindowsSQL(s storage, scoped, withTotal bool, head string) string {
+func reconcileCostWindowsSQL(s storage, scoped bool, head string) string {
 	return fmt.Sprintf(`WITH budget_calendar AS MATERIALIZED (SELECT * FROM olp.budget_windows($1::timestamptz)),
 %[1]s,
 %[2]s, %[3]s, %[4]s, pruned AS (
@@ -416,14 +372,11 @@ func reconcileCostWindowsSQL(s storage, scoped, withTotal bool, head string) str
 %[8]s
 ), reconciled AS (
 %[9]s
-) %[10]s`, prevCalendarCTE(), head, reconcileTotalsCTE(withTotal), reconcileRolloverCTEs(withTotal), s.table, s.pruneScope(scoped), reconcilePrunedFilterSQL(s, withTotal), reconcileDesiredRowsSQL(withTotal), reconcileUpsertSQL(s), reconcileSelectSQL(s, withTotal))
+) %[10]s`, prevCalendarCTE(), head, reconcileTotalsCTE(), reconcileRolloverCTEs(), s.table, s.pruneScope(scoped), reconcilePrunedFilterSQL(s), reconcileDesiredRowsSQL(), reconcileUpsertSQL(s), reconcileSelectSQL(s))
 }
 
-func reconcileUsageLowerBoundSQL(withTotal bool) string {
-	if withTotal {
-		return `CASE WHEN a.rollover_enabled THEN LEAST((SELECT prev_daily_start FROM prev_calendar),(SELECT prev_monthly_start FROM prev_calendar),(SELECT prev_weekly_start FROM prev_calendar),COALESCE(a.total_start,'infinity'::timestamptz),COALESCE(a.prev_total_start,'infinity'::timestamptz)) ELSE LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar),COALESCE(a.total_start,'infinity'::timestamptz)) END`
-	}
-	return `CASE WHEN a.rollover_enabled THEN LEAST((SELECT prev_daily_start FROM prev_calendar),(SELECT prev_monthly_start FROM prev_calendar),(SELECT prev_weekly_start FROM prev_calendar)) ELSE LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar)) END`
+func reconcileUsageLowerBoundSQL() string {
+	return `CASE WHEN a.rollover_enabled THEN LEAST((SELECT prev_daily_start FROM prev_calendar),(SELECT prev_monthly_start FROM prev_calendar),(SELECT prev_weekly_start FROM prev_calendar),COALESCE(a.total_start,'infinity'::timestamptz),COALESCE(a.prev_total_start,'infinity'::timestamptz)) ELSE LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar),COALESCE(a.total_start,'infinity'::timestamptz)) END`
 }
 
 func keyReconciliationHead(scoped bool) string {
@@ -431,7 +384,7 @@ func keyReconciliationHead(scoped bool) string {
 	if scoped {
 		scopeClause = " AND ($2::uuid IS NULL OR k.id=$2::uuid)"
 	}
-	lowerBound := reconcileUsageLowerBoundSQL(true)
+	lowerBound := reconcileUsageLowerBoundSQL()
 	return `accounts AS (
   SELECT k.id, k.created_at, k.effective_limits AS rollover_cfg,
          (COALESCE((k.effective_limits->>'rollover_overspend')::boolean, false) OR (k.effective_limits->>'rollover_unused_cap' IS NOT NULL)) AS rollover_enabled,
@@ -477,8 +430,8 @@ func keyReconciliationHead(scoped bool) string {
 )`
 }
 
-var reconciliationSnapshotsSQL = reconcileCostWindowsSQL(keyWindows, false, true, keyReconciliationHead(false))
-var reconciliationKeySnapshotSQL = reconcileCostWindowsSQL(keyWindows, true, true, keyReconciliationHead(true))
+var reconciliationSnapshotsSQL = reconcileCostWindowsSQL(keyWindows, false, keyReconciliationHead(false))
+var reconciliationKeySnapshotSQL = reconcileCostWindowsSQL(keyWindows, true, keyReconciliationHead(true))
 
 func groupReconciliationHead(scoped bool) string {
 	// Background reconciliation visits only cost-limited groups. A scoped read
@@ -509,24 +462,24 @@ func groupReconciliationHead(scoped bool) string {
    CASE WHEN fact.charge_status<>'not_billable' AND fact.unpriced THEN 1 ELSE 0 END::bigint AS unpriced_attempts,
    CASE WHEN fact.charge_status<>'not_billable' AND fact.charge IS NULL THEN 1 ELSE 0 END::bigint AS uncharged_attempts
  FROM (SELECT * FROM olp.attempt_usage_facts WHERE NOT budget_exempt) fact JOIN accounts a ON a.id = fact.budget_group_id
- WHERE fact.observed_at >= ` + reconcileUsageLowerBoundSQL(true) + `
+ WHERE fact.observed_at >= ` + reconcileUsageLowerBoundSQL() + `
    AND fact.observed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
  UNION ALL
  SELECT hourly.budget_group_id AS id,hourly.budget_bucket,(COALESCE(hourly.estimated_cost,0)+hourly.cache_budget_cost)::numeric,(COALESCE(hourly.charge,0)+hourly.cache_budget_charge)::numeric,hourly.unpriced_attempt_count,hourly.uncharged_attempt_count
  FROM (SELECT * FROM olp.attempt_usage_hourly WHERE NOT budget_exempt) hourly JOIN accounts a ON a.id = hourly.budget_group_id
- WHERE hourly.budget_bucket >= ` + reconcileUsageLowerBoundSQL(true) + `
+ WHERE hourly.budget_bucket >= ` + reconcileUsageLowerBoundSQL() + `
    AND hourly.budget_bucket < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
  UNION ALL
  SELECT a.id,d.closed_at,d.observed_cost,d.observed_charge,0::bigint,0::bigint
  FROM olp.execution_debits d JOIN accounts a ON EXISTS(SELECT 1 FROM olp.execution_debit_owners o WHERE o.dispatch_id=d.id AND o.owner_kind='group' AND o.owner_id=a.id)
  WHERE d.kind IN ('tool','agent') AND d.state='settled'
-   AND d.closed_at >= ` + reconcileUsageLowerBoundSQL(true) + `
+   AND d.closed_at >= ` + reconcileUsageLowerBoundSQL() + `
    AND d.closed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
 )`
 }
 
-var reconciliationGroupSnapshotsSQL = reconcileCostWindowsSQL(groupWindows, false, true, groupReconciliationHead(false))
-var reconciliationGroupSnapshotSQL = reconcileCostWindowsSQL(groupWindows, true, true, groupReconciliationHead(true))
+var reconciliationGroupSnapshotsSQL = reconcileCostWindowsSQL(groupWindows, false, groupReconciliationHead(false))
+var reconciliationGroupSnapshotSQL = reconcileCostWindowsSQL(groupWindows, true, groupReconciliationHead(true))
 
 func aggregateOwnershipSQL(account, project, key, route, model, labels string) string {
 	return fmt.Sprintf(`(%[1]s.installation_id IS NOT NULL OR
@@ -559,7 +512,7 @@ var aggregateEventDeltasSQL = `WITH event_facts AS MATERIALIZED (
 
 const aggregateAttemptsLowerBoundSQL = `CASE WHEN EXISTS (SELECT 1 FROM accounts WHERE rollover_enabled) THEN LEAST((SELECT prev_daily_start FROM prev_calendar),(SELECT prev_monthly_start FROM prev_calendar),(SELECT prev_weekly_start FROM prev_calendar),COALESCE((SELECT MIN(total_start) FROM accounts WHERE has_total),'infinity'::timestamptz),COALESCE((SELECT MIN(prev_total_start) FROM accounts WHERE has_prev_total),'infinity'::timestamptz)) ELSE LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar),COALESCE((SELECT MIN(total_start) FROM accounts WHERE has_total),'infinity'::timestamptz)) END`
 
-var aggregateSnapshotsSQL = reconcileCostWindowsSQL(aggregateWindows, true, true, `accounts AS (
+var aggregateSnapshotsSQL = reconcileCostWindowsSQL(aggregateWindows, true, `accounts AS (
  SELECT a.id, a.created_at, cfg.lim AS rollover_cfg,
         (COALESCE((cfg.lim->>'rollover_overspend')::boolean, false) OR (cfg.lim->>'rollover_unused_cap' IS NOT NULL)) AS rollover_enabled,
         a.installation_id, a.organization_id, a.project_id, a.attribution_key, a.attribution_value,
@@ -630,11 +583,11 @@ var aggregateSnapshotsSQL = reconcileCostWindowsSQL(aggregateWindows, true, true
  SELECT a.id,d.closed_at,d.observed_cost,d.observed_charge,0::bigint,0::bigint
  FROM olp.execution_debits d JOIN accounts a ON EXISTS(SELECT 1 FROM olp.execution_debit_owners o WHERE o.dispatch_id=d.id AND o.owner_kind='aggregate' AND o.owner_id=a.id)
  WHERE d.kind IN ('tool','agent') AND d.state='settled'
-   AND d.closed_at >= `+reconcileUsageLowerBoundSQL(true)+`
+   AND d.closed_at >= `+reconcileUsageLowerBoundSQL()+`
    AND d.closed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
 )`)
 
-var endUserSnapshotsSQL = reconcileCostWindowsSQL(endUserWindows, true, true, `accounts AS (
+var endUserSnapshotsSQL = reconcileCostWindowsSQL(endUserWindows, true, `accounts AS (
  SELECT a.id, a.api_key_id, a.project_id, a.end_user_digest, a.spend_reset_at,
         (cfg.lim->>'total_cost_limit' IS NOT NULL) AS has_total,
         cw.window_id AS total_id, cw.start_at AS total_start, cw.end_at AS total_end,
@@ -657,20 +610,20 @@ var endUserSnapshotsSQL = reconcileCostWindowsSQL(endUserWindows, true, true, `a
  FROM accounts a JOIN (SELECT * FROM olp.attempt_usage_facts WHERE NOT budget_exempt) f ON f.end_user_digest=a.end_user_digest
  JOIN olp.api_keys k ON k.id=f.api_key_id
  WHERE (a.api_key_id=k.id OR a.project_id=k.project_id)
-   AND f.observed_at >= `+reconcileUsageLowerBoundSQL(true)+`
+   AND f.observed_at >= `+reconcileUsageLowerBoundSQL()+`
    AND f.observed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
  UNION ALL
  SELECT a.id,h.budget_bucket,(COALESCE(h.estimated_cost,0)+h.cache_budget_cost)::numeric,(COALESCE(h.charge,0)+h.cache_budget_charge)::numeric,h.unpriced_attempt_count,h.uncharged_attempt_count
  FROM accounts a JOIN (SELECT * FROM olp.attempt_usage_hourly WHERE NOT budget_exempt) h ON h.end_user_digest=a.end_user_digest
  JOIN olp.api_keys k ON k.id=h.api_key_id
  WHERE (a.api_key_id=k.id OR a.project_id=k.project_id)
-   AND h.budget_bucket >= `+reconcileUsageLowerBoundSQL(true)+`
+   AND h.budget_bucket >= `+reconcileUsageLowerBoundSQL()+`
    AND h.budget_bucket < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
  UNION ALL
  SELECT a.id,d.closed_at,d.observed_cost,d.observed_charge,0::bigint,0::bigint
  FROM olp.execution_debits d JOIN accounts a ON EXISTS(SELECT 1 FROM olp.execution_debit_owners o WHERE o.dispatch_id=d.id AND o.owner_kind='end_user' AND o.owner_id=a.id)
  WHERE d.kind IN ('tool','agent') AND d.state='settled'
-   AND d.closed_at >= `+reconcileUsageLowerBoundSQL(true)+`
+   AND d.closed_at >= `+reconcileUsageLowerBoundSQL()+`
    AND d.closed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar),COALESCE(a.total_end,'-infinity'::timestamptz))
 )`)
 

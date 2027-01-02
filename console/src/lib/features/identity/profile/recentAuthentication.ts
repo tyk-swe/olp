@@ -6,7 +6,7 @@ export const ENROLLMENT_VERIFIED_MESSAGE = 'Identity verified. Add your local pa
 export type PendingIdentityAction =
   { purpose: 'oidc_link'; resourceId?: never } | { purpose: 'oidc_unlink'; resourceId: string };
 
-export type RecentAuthenticationCallback = {
+type RecentAuthenticationCallback = {
   purpose: Exclude<
     RecentAuthenticationPurpose,
     'mcp_executable_permit' | 'mfa_manage' | 'saml_link' | 'saml_unlink' | 'agent_delegation'

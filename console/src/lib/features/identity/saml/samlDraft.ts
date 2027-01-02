@@ -2,7 +2,7 @@ import type { Validation } from '#lib/editing/validation.js';
 import { parseRoleMappingJson } from '../roleMappings';
 import type { getSAML, SAMLWrite } from './api';
 
-export type SamlDraft = {
+type SamlDraft = {
   enabled: boolean;
   metadata: string;
   email: string;

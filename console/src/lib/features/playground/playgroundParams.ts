@@ -1,7 +1,7 @@
 import { playgroundTemplates, type PlaygroundOperation } from '#lib/requestTemplates.js';
 import type { Composer, PlaygroundSurface } from './playgroundPlan';
 
-export const PLAYGROUND_COMPOSER_OPERATIONS: readonly PlaygroundOperation[] = [
+const PLAYGROUND_COMPOSER_OPERATIONS: readonly PlaygroundOperation[] = [
   'generation',
   'decision',
   'ocr',
@@ -26,7 +26,7 @@ export type PlaygroundInitialParams = {
   replayRequestId?: string | null;
 };
 
-export type ResolvedPlaygroundInitialParams = {
+type ResolvedPlaygroundInitialParams = {
   route: string;
   composer: Composer;
   operation: PlaygroundOperation;
@@ -58,7 +58,7 @@ export function normalizePlaygroundOperation(raw?: string | null): PlaygroundOpe
   return null;
 }
 
-export function surfaceAllowedForOperation(operation: PlaygroundOperation, surface: PlaygroundSurface): boolean {
+function surfaceAllowedForOperation(operation: PlaygroundOperation, surface: PlaygroundSurface): boolean {
   if (operation === 'generation' || operation === 'token_count') return true;
   return surface === 'openai';
 }

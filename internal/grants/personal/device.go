@@ -51,7 +51,7 @@ func (s *Store) ClaimPollTx(ctx context.Context, tx pgx.Tx, id, member string) (
 	if sessionErr != nil {
 		return ClaimedPoll{}, sessionErr
 	}
-	if _, err := liveBinding(ctx, tx, item.Binding); err != nil {
+	if err := liveBinding(ctx, tx, item.Binding); err != nil {
 		return ClaimedPoll{}, err
 	}
 	client, clientErr := newOAuthClient(s.egress, item.Binding, "", "")
@@ -130,7 +130,7 @@ func (s *Store) Poll(ctx context.Context, id, member string) (Authorization, err
 	}
 	outcome := s.PollDeviceToken(ctx, claimed)
 	if outcome.token != nil {
-		if _, err := s.completeGrant(ctx, claimed.item, claimed.attempt, outcome.token); err != nil {
+		if err := s.completeGrant(ctx, claimed.item, claimed.attempt, outcome.token); err != nil {
 			return Authorization{}, err
 		}
 		return Authorization{State: Active}, nil

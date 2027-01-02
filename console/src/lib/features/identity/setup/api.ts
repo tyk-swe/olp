@@ -5,8 +5,8 @@ import { sessionResult } from '#lib/session/api.js';
 
 type Schemas = components['schemas'];
 
-export type SetupStatus = Schemas['SetupStatus'];
-export type CreateOwnerInput = Schemas['SetupRequest'];
+type SetupStatus = Schemas['SetupStatus'];
+type CreateOwnerInput = Schemas['SetupRequest'];
 
 type SetupUser = Schemas['UserResponse'] & {
   role: 'owner';
@@ -14,7 +14,7 @@ type SetupUser = Schemas['UserResponse'] & {
   operations: readonly Schemas['ManagementOperation'][];
 };
 
-export type CreateOwnerResponse = Omit<Schemas['SessionResponse'], 'user'> & { user: SetupUser };
+type CreateOwnerResponse = Omit<Schemas['SessionResponse'], 'user'> & { user: SetupUser };
 
 export async function getSetupStatus(signal?: AbortSignal): Promise<SetupStatus> {
   const { data, error, response } = await apiClient.GET('/api/v1/setup/status', { signal });

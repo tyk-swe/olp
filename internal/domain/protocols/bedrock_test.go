@@ -16,7 +16,7 @@ func TestBedrockImageFormatsAndRefusals(t *testing.T) {
 	for _, format := range []string{"png", "jpeg", "gif", "webp"} {
 		t.Run(format, func(t *testing.T) {
 			part := Part{Kind: PartImage, MIME: "image/" + format, Data: "aW1hZ2U="}
-			body, err := encodeBedrock(&Generation{Messages: []Message{{Role: "user", Parts: []Part{part}}}}, "model", "generation")
+			body, err := encodeBedrock(&Generation{Messages: []Message{{Role: "user", Parts: []Part{part}}}}, "generation")
 			if err != nil || !bytes.Contains(raw(body), []byte(fmt.Sprintf(`"format":%q`, format))) {
 				t.Fatalf("image format lost: %s %v", raw(body), err)
 			}
@@ -34,7 +34,7 @@ func TestBedrockImageFormatsAndRefusals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			message := Message{Role: tc.role, Parts: []Part{{Kind: PartText, Text: "result"}, {Kind: PartImage, MIME: tc.mime, URL: tc.url, Data: tc.data, Detail: tc.detail}}}
 			for _, operation := range []string{"generation", "token_count"} {
-				if _, err := encodeBedrock(&Generation{Messages: []Message{message}}, "model", operation); err == nil {
+				if _, err := encodeBedrock(&Generation{Messages: []Message{message}}, operation); err == nil {
 					t.Errorf("%s accepted unsupported %s", operation, tc.name)
 				}
 			}
@@ -379,7 +379,7 @@ func TestBedrockToolNameValidation(t *testing.T) {
 				Tools:      []Tool{{Name: tc.name, Description: "test tool"}},
 				Parameters: Object{"tool_choice": namedToolChoice(tc.name)},
 			}
-			body, err := encodeBedrock(gen, "model", "generation")
+			body, err := encodeBedrock(gen, "generation")
 			if err != nil {
 				t.Fatalf("encodeBedrock rejected valid tool name %q: %v", tc.name, err)
 			}
@@ -412,7 +412,7 @@ func TestBedrockToolNameValidation(t *testing.T) {
 				Tools:    []Tool{{Name: tc.name}},
 			}
 			for _, op := range []string{"generation", "token_count"} {
-				_, err := encodeBedrock(gen, "model", op)
+				_, err := encodeBedrock(gen, op)
 				assertUnsupportedParam(t, err, "tool name")
 			}
 		})
@@ -424,7 +424,7 @@ func TestBedrockToolNameValidation(t *testing.T) {
 				Tools:      []Tool{{Name: "valid_tool"}},
 				Parameters: Object{"tool_choice": namedToolChoice(tc.name)},
 			}
-			_, err := encodeBedrock(gen, "model", "generation")
+			_, err := encodeBedrock(gen, "generation")
 			assertUnsupportedParam(t, err, "tool name")
 		})
 
@@ -436,7 +436,7 @@ func TestBedrockToolNameValidation(t *testing.T) {
 					{Role: "assistant", Calls: []wire.ToolCall{{ID: "call_1", Name: tc.name, Arguments: `{}`}}},
 				},
 			}
-			_, err := encodeBedrock(gen, "model", "generation")
+			_, err := encodeBedrock(gen, "generation")
 			assertUnsupportedParam(t, err, "tool name")
 		})
 	}
@@ -447,7 +447,7 @@ func TestBedrockToolNameValidation(t *testing.T) {
 			Messages: []Message{{Role: "user", Parts: []Part{{Kind: PartText, Text: "hi"}}}},
 			Tools:    []Tool{{Name: "lookup"}, {Name: "lookup"}},
 		}
-		_, err := encodeBedrock(gen, "model", "generation")
+		_, err := encodeBedrock(gen, "generation")
 		assertUnsupportedParam(t, err, "tool name")
 	})
 
@@ -458,7 +458,7 @@ func TestBedrockToolNameValidation(t *testing.T) {
 			Tools:      []Tool{{Name: "lookup"}},
 			Parameters: Object{"tool_choice": namedToolChoice("other_tool")},
 		}
-		_, err := encodeBedrock(gen, "model", "generation")
+		_, err := encodeBedrock(gen, "generation")
 		assertUnsupportedParam(t, err, "unknown named tool")
 	})
 }

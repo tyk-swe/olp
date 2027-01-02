@@ -43,7 +43,7 @@ func (r Readers) Cancel(ctx context.Context, adapter connectors.BatchAdapter, up
 		return nil, err
 	}
 	payload := []byte(`{}`)
-	status, body, err := r.transport.call(ctx, target, http.MethodPost, endpoint, payload, r.transport.provider(target, target.Config, payload), objectLimit)
+	status, body, err := r.transport.call(ctx, target, http.MethodPost, endpoint, payload, r.transport.provider(target, payload), objectLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (r Readers) StreamFile(ctx context.Context, adapter connectors.BatchAdapter
 	if err != nil {
 		return err
 	}
-	_, err = stream(ctx, r.transport, target, endpoint, r.transport.provider(target, target.Config, nil), batches.MaxBatchBytes,
+	_, err = stream(ctx, r.transport, target, endpoint, r.transport.provider(target, nil), batches.MaxBatchBytes,
 		func(body io.Reader, _ int64) (struct{}, int64, error) {
 			return struct{}{}, 0, consume(body)
 		})
@@ -134,7 +134,7 @@ func (r Readers) UploadRetryFile(ctx context.Context, adapter connectors.BatchAd
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "olp/batch-retry")
-	if err := r.transport.provider(target, target.Config, payload)(requestCtx, req); err != nil {
+	if err := r.transport.provider(target, payload)(requestCtx, req); err != nil {
 		return "", errors.New("provider batch credential could not be applied")
 	}
 	resp, err := target.Client.Do(req)
@@ -198,7 +198,7 @@ func (r Readers) SubmitRetryBatch(ctx context.Context, adapter connectors.BatchA
 	if err != nil {
 		return Snapshot{}, err
 	}
-	status, body, err := r.transport.call(ctx, target, http.MethodPost, fullURL, payload, r.transport.provider(target, target.Config, payload), objectLimit)
+	status, body, err := r.transport.call(ctx, target, http.MethodPost, fullURL, payload, r.transport.provider(target, payload), objectLimit)
 	if err != nil {
 		return Snapshot{}, err
 	}

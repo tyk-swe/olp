@@ -276,7 +276,7 @@ func TestRequestJSONLFormatsAndBounds(t *testing.T) {
 func encodeJSONLRows(items []RequestJSONLRow, format JSONLFormat) ([]byte, error) {
 	buffer := newJSONLBuffer()
 	for _, item := range items {
-		if err := buffer.appendRow(item, format); err != nil {
+		if err := buffer.appendRowWithFields(item, format, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -377,9 +377,9 @@ func TestReadRequestJSONLExportGatingAndPayloadReads(t *testing.T) {
 			q := &fakeJSONLQueryer{
 				rows: [][]any{makeFakeJSONLBaseRow(format, "req-1", started)},
 			}
-			res, err := ReadRequestJSONLExport(t.Context(), q, RequestFilters{Projects: AllProjects()}, format, false)
+			res, err := ReadRequestJSONLExportWithFields(t.Context(), q, RequestFilters{Projects: AllProjects()}, format, false, nil)
 			if err != nil {
-				t.Fatalf("format=%s ReadRequestJSONLExport: %v", format, err)
+				t.Fatalf("format=%s ReadRequestJSONLExportWithFields: %v", format, err)
 			}
 			if strings.Contains(q.lastSQL, "olp.request_captured_payloads") {
 				t.Fatalf("format=%s unexpectedly joined request_captured_payloads when includePayloads=false: %s", format, q.lastSQL)
@@ -413,9 +413,9 @@ func TestReadRequestJSONLExportGatingAndPayloadReads(t *testing.T) {
 			q := &fakeJSONLQueryer{
 				rows: [][]any{rowWithPayload, rowWithoutPayload},
 			}
-			res, err := ReadRequestJSONLExport(t.Context(), q, RequestFilters{Projects: AllProjects()}, format, true)
+			res, err := ReadRequestJSONLExportWithFields(t.Context(), q, RequestFilters{Projects: AllProjects()}, format, true, nil)
 			if err != nil {
-				t.Fatalf("format=%s ReadRequestJSONLExport: %v", format, err)
+				t.Fatalf("format=%s ReadRequestJSONLExportWithFields: %v", format, err)
 			}
 			if !strings.Contains(q.lastSQL, "LEFT JOIN olp.request_captured_payloads cp") {
 				t.Fatalf("format=%s expected request_captured_payloads join: %s", format, q.lastSQL)
@@ -435,8 +435,8 @@ func TestReadRequestJSONLExportQueryStructureByFormat(t *testing.T) {
 
 	t.Run("eval_record uses set-based CTEs, omits container_sessions, aggregates feedback once", func(t *testing.T) {
 		rec := &recordingQueryer{}
-		if _, err := ReadRequestJSONLExport(t.Context(), rec, RequestFilters{Projects: AllProjects()}, JSONLFormatEvalRecord, true); err != nil {
-			t.Fatalf("ReadRequestJSONLExport eval_record: %v", err)
+		if _, err := ReadRequestJSONLExportWithFields(t.Context(), rec, RequestFilters{Projects: AllProjects()}, JSONLFormatEvalRecord, true, nil); err != nil {
+			t.Fatalf("ReadRequestJSONLExportWithFields eval_record: %v", err)
 		}
 		sql := rec.queries[0]
 		for _, required := range []string{
@@ -464,8 +464,8 @@ func TestReadRequestJSONLExportQueryStructureByFormat(t *testing.T) {
 
 	t.Run("openai_messages skips feedback entry aggregation and container_sessions", func(t *testing.T) {
 		rec := &recordingQueryer{}
-		if _, err := ReadRequestJSONLExport(t.Context(), rec, RequestFilters{Projects: AllProjects()}, JSONLFormatOpenAIMessages, true); err != nil {
-			t.Fatalf("ReadRequestJSONLExport openai_messages: %v", err)
+		if _, err := ReadRequestJSONLExportWithFields(t.Context(), rec, RequestFilters{Projects: AllProjects()}, JSONLFormatOpenAIMessages, true, nil); err != nil {
+			t.Fatalf("ReadRequestJSONLExportWithFields openai_messages: %v", err)
 		}
 		sql := rec.queries[0]
 		for _, required := range []string{

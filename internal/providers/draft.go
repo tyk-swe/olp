@@ -217,7 +217,7 @@ func (s *Drafts) restoreDraft(ctx context.Context, tx pgx.Tx, current *record, v
 }
 
 func (s *Server) restoreActiveAsDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return providerMutation(s.access, r, providerPlan, "provider.restore", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
+	return providerMutation(s.access, r, providerPlan, "provider.restore", func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
 		if current.ActiveRevisionID == nil {
 			return httpkit.Reply{}, problem.Fail(409, "invalid_state", "This connection has no activated revision to restore.")
 		}
@@ -234,7 +234,7 @@ func (s *Server) restoreActiveAsDraft(r *http.Request, _ authz.Principal) (httpk
 
 func (s *Server) restoreRevisionAsDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	ref := r.PathValue("revision_id")
-	return providerMutation(s.access, r, providerPlan, "provider.restore", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
+	return providerMutation(s.access, r, providerPlan, "provider.restore", func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
 		v, err := loadRevision(ctx, tx, current.ID, ref)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpkit.Reply{}, problem.Fail(404, "not_found", "Unknown revision.")

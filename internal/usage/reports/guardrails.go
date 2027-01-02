@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -337,29 +338,13 @@ func ReadGuardrailAnalyticsBreakdown(ctx context.Context, q database.Queryer, f 
 		" FROM decision_rows GROUP BY 1 ORDER BY 4 DESC, 3 DESC, 1 LIMIT ")
 	query.push(query.bind(int64(limit)))
 
-	rows, err := q.Query(ctx, query.sql(), query.args...)
+	items, err := scanBreakdown(ctx, q, &query, "read guardrail analytics breakdown", func(rows pgx.Rows, item *GuardrailAnalyticsBreakdownItem) error {
+		return rows.Scan(append([]any{&item.Dimension}, item.GuardrailAnalyticsMetrics.scanTargets()...)...)
+	}, func(item *GuardrailAnalyticsBreakdownItem) error {
+		return item.GuardrailAnalyticsMetrics.finalize()
+	})
 	if err != nil {
-		return GuardrailAnalyticsBreakdownReport{}, fmt.Errorf("read guardrail analytics breakdown: %w", err)
+		return GuardrailAnalyticsBreakdownReport{}, err
 	}
-	defer rows.Close()
-
-	items := []GuardrailAnalyticsBreakdownItem{}
-	for rows.Next() {
-		var item GuardrailAnalyticsBreakdownItem
-		if err = rows.Scan(append([]any{&item.Dimension}, item.GuardrailAnalyticsMetrics.scanTargets()...)...); err != nil {
-			return GuardrailAnalyticsBreakdownReport{}, fmt.Errorf("read guardrail analytics breakdown: %w", err)
-		}
-		if err = item.GuardrailAnalyticsMetrics.finalize(); err != nil {
-			return GuardrailAnalyticsBreakdownReport{}, err
-		}
-		items = append(items, item)
-	}
-	if err = rows.Err(); err != nil {
-		return GuardrailAnalyticsBreakdownReport{}, fmt.Errorf("read guardrail analytics breakdown: %w", err)
-	}
-
-	return GuardrailAnalyticsBreakdownReport{
-		Items:    items,
-		Coverage: coverage,
-	}, nil
+	return GuardrailAnalyticsBreakdownReport{Items: items, Coverage: coverage}, nil
 }

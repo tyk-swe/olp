@@ -109,7 +109,7 @@ func (f *fakeStore) emit(event usage.Event) error {
 func (f *fakeStore) captureManager() *capture.Manager { return f.capture }
 func (f *fakeStore) runtimeGenerationID() string      { return f.genID }
 
-func testAuthorities() (stubAuth, string, string) {
+func testAuthorities() (stubAuth, string) {
 	projectID := uuid.NewString()
 	keyID := uuid.NewString()
 	otherKeyID := uuid.NewString()
@@ -131,17 +131,17 @@ func testAuthorities() (stubAuth, string, string) {
 			LookupID: "noproj",
 			Policy:   authority.KeyPolicy{Scopes: []string{"logs_write"}},
 		},
-	}}, projectID, keyID
+	}}, keyID
 }
 
-func newTestIngester(store *fakeStore) (*Ingester, string, string) {
-	auth, projectID, keyID := testAuthorities()
+func newTestIngester(store *fakeStore) (*Ingester, string) {
+	auth, keyID := testAuthorities()
 	fixedNow := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 	return &Ingester{
 		keys:  auth,
 		store: store,
 		now:   func() time.Time { return fixedNow },
-	}, projectID, keyID
+	}, keyID
 }
 
 func postLogs(h http.Handler, token, contentType, body string, extraHeaders map[string]string) *httptest.ResponseRecorder {
@@ -166,7 +166,7 @@ func TestSingleLogIngestionMatchedAndUnconfiguredProvider(t *testing.T) {
 	providerID := uuid.NewString()
 	revID := uuid.NewString()
 	store.providers["openai"] = resolvedProvider{ID: providerID, ActiveRevisionID: revID}
-	ingester, _, keyID := newTestIngester(store)
+	ingester, keyID := newTestIngester(store)
 
 	// 1. Matched configured provider with OpenAI usage, traceId, spanId, and custom metadata.
 	matchedBody := `{
@@ -271,7 +271,7 @@ func TestSingleLogIngestionMatchedAndUnconfiguredProvider(t *testing.T) {
 func TestBatchIngestionAndIdempotency(t *testing.T) {
 	t.Parallel()
 	store := newFakeStore()
-	ingester, _, _ := newTestIngester(store)
+	ingester, _ := newTestIngester(store)
 
 	externalReqID := uuid.NewString()
 	batchBody := `[
@@ -339,21 +339,21 @@ func TestAuthScopeRateLimitsAndValidation(t *testing.T) {
 	const validBody = `{"request":{"provider":"openai"},"response":{"status":200}}`
 
 	t.Run("missing auth returns 401", func(t *testing.T) {
-		ingester, _, _ := newTestIngester(newFakeStore())
+		ingester, _ := newTestIngester(newFakeStore())
 		if rec := postLogs(ingester, "", jsonType, validBody, nil); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("status = %d, want 401", rec.Code)
 		}
 	})
 
 	t.Run("key lacking logs_write returns 403", func(t *testing.T) {
-		ingester, _, _ := newTestIngester(newFakeStore())
+		ingester, _ := newTestIngester(newFakeStore())
 		if rec := postLogs(ingester, "inference-only", jsonType, validBody, nil); rec.Code != http.StatusForbidden {
 			t.Fatalf("status = %d, want 403", rec.Code)
 		}
 	})
 
 	t.Run("key without project returns 403", func(t *testing.T) {
-		ingester, _, _ := newTestIngester(newFakeStore())
+		ingester, _ := newTestIngester(newFakeStore())
 		if rec := postLogs(ingester, "no-project", jsonType, validBody, nil); rec.Code != http.StatusForbidden {
 			t.Fatalf("status = %d, want 403", rec.Code)
 		}
@@ -362,14 +362,14 @@ func TestAuthScopeRateLimitsAndValidation(t *testing.T) {
 	t.Run("rate limit exceeded returns 429", func(t *testing.T) {
 		store := newFakeStore()
 		store.reserveErr = &limits.ExceededError{}
-		ingester, _, _ := newTestIngester(store)
+		ingester, _ := newTestIngester(store)
 		if rec := postLogs(ingester, "logs-key", jsonType, validBody, nil); rec.Code != http.StatusTooManyRequests {
 			t.Fatalf("status = %d, want 429", rec.Code)
 		}
 	})
 
 	t.Run("store unavailable returns 503", func(t *testing.T) {
-		auth, _, _ := testAuthorities()
+		auth, _ := testAuthorities()
 		ingester := New(auth, nil, nil)
 		if rec := postLogs(ingester, "logs-key", jsonType, validBody, nil); rec.Code != http.StatusServiceUnavailable {
 			t.Fatalf("status = %d, want 503", rec.Code)
@@ -379,7 +379,7 @@ func TestAuthScopeRateLimitsAndValidation(t *testing.T) {
 	t.Run("emit error returns 503 and key can be retried", func(t *testing.T) {
 		store := newFakeStore()
 		store.emitErr = errors.New("stream down")
-		ingester, _, _ := newTestIngester(store)
+		ingester, _ := newTestIngester(store)
 		headers := map[string]string{"Idempotency-Key": "retry-after-emit-failure"}
 		if rec := postLogs(ingester, "logs-key", jsonType, validBody, headers); rec.Code != http.StatusServiceUnavailable {
 			t.Fatalf("status = %d, want 503", rec.Code)
@@ -395,7 +395,7 @@ func TestAuthScopeRateLimitsAndValidation(t *testing.T) {
 	})
 
 	t.Run("invalid payloads and bounds", func(t *testing.T) {
-		ingester, _, _ := newTestIngester(newFakeStore())
+		ingester, _ := newTestIngester(newFakeStore())
 		var gzBuf bytes.Buffer
 		gz := gzip.NewWriter(&gzBuf)
 		_, _ = gz.Write([]byte(strings.Repeat(" ", logBodyLimit) + "{}"))

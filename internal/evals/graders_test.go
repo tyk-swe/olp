@@ -23,7 +23,7 @@ func TestEvalSchemaRequiresSelfContainedDocument(t *testing.T) {
 		if err := req.ValidateAndNormalize(); err == nil || strings.Contains(err.Error(), "example") {
 			t.Errorf("expected sanitized validation error, got %v", err)
 		}
-		res, ok := EvaluateGraders(t.Context(), req.Graders, "route", "", "{}", "", nil)
+		res, ok := compileGraders(req.Graders).evaluate(t.Context(), "route", "", "{}", "", nil)
 		if ok || res[0].Passed || res[0].Reason == "" || strings.Contains(res[0].Reason, "example") {
 			t.Errorf("unsafe stored grader result: %+v", res)
 		}
@@ -46,7 +46,7 @@ func TestCompiledGraders(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	results, ok := EvaluateGraders(t.Context(), []GraderConfig{{Name: "invalid", Type: GraderRegex, Pattern: "["}}, "", "", "ok", "ok", nil)
+	results, ok := compileGraders([]GraderConfig{{Name: "invalid", Type: GraderRegex, Pattern: "["}}).evaluate(t.Context(), "", "", "ok", "ok", nil)
 	if ok || !strings.HasPrefix(results[0].Reason, "Invalid regex pattern:") {
 		t.Fatalf("bad stored regex: %+v", results)
 	}
@@ -56,7 +56,7 @@ func BenchmarkEvalGraders(b *testing.B) {
 	configs := []GraderConfig{{Name: "fixed", Type: GraderRegex, Pattern: `^\d+$`}, {Name: "schema", Type: GraderJSONSchema, Schema: json.RawMessage(`{"type":"number"}`)}}
 	b.Run("per-item", func(b *testing.B) {
 		for b.Loop() {
-			EvaluateGraders(b.Context(), configs, "", "", "42", "", nil)
+			compileGraders(configs).evaluate(b.Context(), "", "", "42", "", nil)
 		}
 	})
 	b.Run("precompiled", func(b *testing.B) {

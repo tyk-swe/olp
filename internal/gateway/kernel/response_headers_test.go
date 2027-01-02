@@ -32,7 +32,7 @@ func streamingSuccessProvider(w http.ResponseWriter, _ *http.Request) {
 	_, _ = io.WriteString(w, "data: [DONE]\n\n")
 }
 
-func configureFailoverRoutes(t *testing.T, h *harness, primarySlug, fallbackSlug string) (primaryRev, fallbackRev string) {
+func configureFailoverRoutes(t *testing.T, h *harness, primarySlug, fallbackSlug string) (fallbackRev string) {
 	t.Helper()
 	h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
 		a.VendorID = "openai"
@@ -64,26 +64,26 @@ func configureFailoverRoutes(t *testing.T, h *harness, primarySlug, fallbackSlug
 		fallback.RevisionID = uuid.NewString()
 		fallback.Slug = fallbackSlug
 		fallback.Targets = []routing.Target{base.Targets[1]}
-		primaryRev = primary.RevisionID
 		fallbackRev = fallback.RevisionID
 		snapshot.Routes[primarySlug] = primary
 		snapshot.Routes[fallbackSlug] = fallback
 		snapshot.Providers[a.ID] = a
 		snapshot.Providers[b.ID] = b
 	})
-	return primaryRev, fallbackRev
+	return fallbackRev
 }
 
-func setResponseMetadata(h *harness, secret string, enabled bool) {
+func setResponseMetadata(h *harness, enabled bool) {
 	h.rt.mu.Lock()
 	defer h.rt.mu.Unlock()
-	auth := h.rt.keys[secret]
+	auth := h.rt.keys[fullKey]
 	auth.Policy.ResponseMetadata = enabled
-	h.rt.keys[secret] = auth
+	h.rt.keys[fullKey] = auth
 }
 
-func assertNonNegativeIntHeader(t *testing.T, h http.Header, name string) int64 {
+func assertNonNegativeIntHeader(t *testing.T, h http.Header) int64 {
 	t.Helper()
+	const name = "X-Olp-Overhead-Duration-Ms"
 	raw := h.Get(name)
 	if raw == "" {
 		t.Fatalf("missing header %s", name)
@@ -146,8 +146,8 @@ func TestFailoverTelemetryHeadersOnExhaustedErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, Config{})
-			_, fallbackRev := configureFailoverRoutes(t, h, "primary-failover", "backup-failover")
-			setResponseMetadata(h, fullKey, tc.responseMetadata)
+			fallbackRev := configureFailoverRoutes(t, h, "primary-failover", "backup-failover")
+			setResponseMetadata(h, tc.responseMetadata)
 			h.mock.set("a", rateLimitedProvider)
 			h.mock.set("b", rateLimitedProvider)
 
@@ -183,7 +183,7 @@ func TestFailoverTelemetryHeadersOnExhaustedErrors(t *testing.T) {
 			if got := resp.Header.Get("X-Olp-Fallback-Reason"); !strings.Contains(got, routing.FallbackRateLimit) {
 				t.Errorf("X-Olp-Fallback-Reason = %q, want to contain %q", got, routing.FallbackRateLimit)
 			}
-			assertNonNegativeIntHeader(t, resp.Header, "X-Olp-Overhead-Duration-Ms")
+			assertNonNegativeIntHeader(t, resp.Header)
 
 			if tc.responseMetadata {
 				if got := resp.Header.Get("X-Olp-Provider"); got != "openai" {
@@ -225,8 +225,8 @@ func TestFailoverTelemetryHeadersOnRecoveredSuccess(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, Config{})
-			_, fallbackRev := configureFailoverRoutes(t, h, "primary-recover", "backup-recover")
-			setResponseMetadata(h, fullKey, tc.responseMetadata)
+			fallbackRev := configureFailoverRoutes(t, h, "primary-recover", "backup-recover")
+			setResponseMetadata(h, tc.responseMetadata)
 			h.mock.set("a", rateLimitedProvider)
 
 			body := `{"model":"primary-recover","messages":[{"role":"user","content":"hi"}]}`
@@ -253,7 +253,7 @@ func TestFailoverTelemetryHeadersOnRecoveredSuccess(t *testing.T) {
 			if got := resp.Header.Get("X-Olp-Fallback-Reason"); !strings.Contains(got, routing.FallbackRateLimit) {
 				t.Errorf("X-Olp-Fallback-Reason = %q, want to contain %q", got, routing.FallbackRateLimit)
 			}
-			assertNonNegativeIntHeader(t, resp.Header, "X-Olp-Overhead-Duration-Ms")
+			assertNonNegativeIntHeader(t, resp.Header)
 
 			if tc.responseMetadata {
 				if got := resp.Header.Get("X-Olp-Provider"); got != "openai" {
@@ -285,7 +285,7 @@ func TestFailoverTelemetryHeadersStreamingRetrySuccess(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, Config{})
 	configureFailoverRoutes(t, h, "primary-stream-retry", "backup-stream-retry")
-	setResponseMetadata(h, fullKey, true)
+	setResponseMetadata(h, true)
 
 	var calls atomic.Int32
 	h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
@@ -321,13 +321,13 @@ func TestFailoverTelemetryHeadersStreamingRetrySuccess(t *testing.T) {
 	if got := resp.Header.Get("X-Olp-Upstream-Model"); got != modelA {
 		t.Errorf("X-Olp-Upstream-Model = %q, want %q", got, modelA)
 	}
-	assertNonNegativeIntHeader(t, resp.Header, "X-Olp-Overhead-Duration-Ms")
+	assertNonNegativeIntHeader(t, resp.Header)
 }
 
 func TestPreDispatchRejectionsOmitFailoverHeaders(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, Config{})
-	setResponseMetadata(h, fullKey, true)
+	setResponseMetadata(h, true)
 
 	allTelemetry := []string{
 		"X-Olp-Attempts",
@@ -586,7 +586,7 @@ func TestAdmissionRefuseAfterBeginPinnedEmitsHeaders(t *testing.T) {
 				snapshot.Providers[a.ID] = a
 				snapshot.Providers[b.ID] = b
 			})
-			setResponseMetadata(h, fullKey, responseMetadata)
+			setResponseMetadata(h, responseMetadata)
 			h.mock.set("a", rateLimitedProvider)
 
 			snapshot := h.rt.Release().Snapshot()
@@ -641,7 +641,7 @@ func TestAdmissionRefuseAfterBeginPinnedEmitsHeaders(t *testing.T) {
 			if got := rec.Header().Get("X-Olp-Fallbacks"); got != "0" {
 				t.Errorf("X-Olp-Fallbacks = %q, want 0", got)
 			}
-			assertNonNegativeIntHeader(t, rec.Header(), "X-Olp-Overhead-Duration-Ms")
+			assertNonNegativeIntHeader(t, rec.Header())
 
 			if responseMetadata {
 				if got := rec.Header().Get("X-Olp-Provider"); got != "openai" {

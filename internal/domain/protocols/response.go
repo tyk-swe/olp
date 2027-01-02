@@ -48,10 +48,10 @@ func decodeTransformed(encodedWire, target wire.Format, doc oif.Document, body [
 	if !doc.Valid() && c.Native.Source().Valid() {
 		doc = c.Native.Source()
 	}
-	return projectDecodedCompletion(encodedWire, target, doc, body, route, c, request, show, replay)
+	return projectDecodedCompletion(encodedWire, target, doc, route, c, request, show, replay)
 }
 
-func projectDecodedCompletion(encodedWire, target wire.Format, doc oif.Document, body []byte, route string, c *wire.Completion, caller *wire.Request, show bool, replay ReasoningReplay) (*wire.Completion, error) {
+func projectDecodedCompletion(encodedWire, target wire.Format, doc oif.Document, route string, c *wire.Completion, caller *wire.Request, show bool, replay ReasoningReplay) (*wire.Completion, error) {
 	if encodedWire == wire.Chat && target == wire.Completions {
 		body, err := projectChatCompletion(c.Body, false)
 		c.SetBody(body)
@@ -414,7 +414,7 @@ func (c ResponseCodec) ProjectDecoded(body []byte, native *wire.Completion) (*wi
 			}
 		}
 		out := *native
-		return projectDecodedCompletion(c.native.Family, c.caller.Family, native.Native.Source(), body, c.route, &out, c.caller, c.showReasoning, c.replay)
+		return projectDecodedCompletion(c.native.Family, c.caller.Family, native.Native.Source(), c.route, &out, c.caller, c.showReasoning, c.replay)
 	}
 	return c.Project(body)
 }

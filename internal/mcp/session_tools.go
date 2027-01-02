@@ -107,27 +107,16 @@ func (s *Server) endSession(ctx context.Context, current sessions.Record) {
 }
 
 func (s *Server) sessionListTools(w http.ResponseWriter, r *http.Request, authority keyauthority.Authority, current sessions.Record, message messages.Message) {
-	var params struct {
-		Cursor string `json:"cursor"`
-	}
-	if len(message.Params) > 0 && string(message.Params) != "null" && json.Unmarshal(message.Params, &params) != nil {
-		writeRPCFailure(w, message.ID, rpcFailure{status: http.StatusOK, code: rpcInvalidParams, message: "Supply valid tools/list parameters.", data: rpcErrorData{Code: "invalid_params"}})
+	if invalid := parseListCursorParams(message.Params, "tools/list"); invalid != nil {
+		writeRPCFailure(w, message.ID, *invalid)
 		return
 	}
-	if params.Cursor != "" {
-		writeRPCFailure(w, message.ID, rpcFailure{status: http.StatusOK, code: rpcInvalidParams, message: "The cursor was not issued by this endpoint.", data: rpcErrorData{Code: "invalid_cursor"}})
-		return
-	}
-	resolvedToolsets, _, _, failure := s.pinnedToolsets(current)
+	resolvedToolsets, failure := s.pinnedToolsets(current)
 	if failure != nil {
 		s.writeSessionFailure(w, r, current, message.ID, failure)
 		return
 	}
-	summaries := make([]resolvedToolsetSummary, 0, len(resolvedToolsets))
-	for _, ts := range resolvedToolsets {
-		summaries = append(summaries, ts.summary())
-	}
-	if failure = s.reauthorizeSessionToolsets(authority, summaries); failure != nil {
+	if failure = s.reauthorizeSessionToolsets(authority, toolsetSummaries(resolvedToolsets)); failure != nil {
 		s.writeSessionFailure(w, r, current, message.ID, failure)
 		return
 	}
@@ -153,7 +142,7 @@ func (s *Server) sessionListTools(w http.ResponseWriter, r *http.Request, author
 			tools = append(tools, wireTool{Name: name, Description: tool.Description, InputSchema: tool.InputSchema})
 		}
 	}
-	writeRPCResult(w, http.StatusOK, message.ID, listToolsResult{Tools: tools})
+	writeRPCResult(w, message.ID, listToolsResult{Tools: tools})
 }
 
 type sessionCallRequest struct {

@@ -27,12 +27,12 @@ export type Observation = {
   opaque_state?: boolean;
 };
 export type Assistant = { role: 'assistant'; content: string; tool_calls?: ToolCall[] };
-export type ContinuationChunk = {
+type ContinuationChunk = {
   readonly olp: NativeObject;
   readonly choices: NativeValue | undefined;
   readonly nativeUsageRaw: string | undefined;
 };
-export type ContinuationAssembly = {
+type ContinuationAssembly = {
   assistant: Assistant;
   observations: Observation[];
   handle: string;

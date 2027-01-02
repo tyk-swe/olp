@@ -104,7 +104,7 @@ func (r bedrockReader) Reconcile(ctx context.Context, settlement batches.Settlem
 	if err != nil {
 		return nil, err
 	}
-	status, body, err := r.transport.call(ctx, target, http.MethodPost, endpoint, submission.CreateBody, r.transport.provider(target, target.Config, submission.CreateBody), listingLimit)
+	status, body, err := r.transport.call(ctx, target, http.MethodPost, endpoint, submission.CreateBody, r.transport.provider(target, submission.CreateBody), listingLimit)
 	if err != nil {
 		return nil, tooLarge(err)
 	}

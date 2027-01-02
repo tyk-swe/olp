@@ -114,7 +114,7 @@ func (r *Request) ParameterNames() []string {
 	switch source := r.origin.(type) {
 	case JSONSource:
 		for name, raw := range source.Document.Fields() {
-			if !isJSON(raw, "null") {
+			if !isJSONNull(raw) {
 				add(name)
 			}
 		}

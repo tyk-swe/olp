@@ -99,7 +99,7 @@ func (s *Store) PrepareAuthorizeTx(ctx context.Context, tx pgx.Tx, id, member st
 	if item.Flow != "" || item.Outcome != "" {
 		return PreparedAuthorization{}, problem.Fail(409, "grant_enrollment_used", "This enrollment already started authorization.")
 	}
-	if _, bindingErr := liveBinding(ctx, tx, item.Binding); bindingErr != nil {
+	if bindingErr := liveBinding(ctx, tx, item.Binding); bindingErr != nil {
 		return PreparedAuthorization{}, bindingErr
 	}
 	client, clientErr := s.oauthClient(ctx, item.Binding, redirect, "")
@@ -182,7 +182,9 @@ func (s *Store) Authorize(ctx context.Context, id, member string, flow Flow, red
 	if err != nil {
 		return Authorization{}, errors.Join(err, s.endFlow(ctx, id, EnrollmentFailed))
 	}
-	if saveErr := s.saveDevice(ctx, prepared, device); saveErr != nil {
+	if saveErr := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return s.SaveDeviceTx(ctx, tx, prepared, device)
+	}); saveErr != nil {
 		return Authorization{}, saveErr
 	}
 	return Authorization{State: Pending, Device: &device.challenge}, nil
@@ -195,15 +197,9 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 
-func (s *Store) saveDevice(ctx context.Context, prepared PreparedAuthorization, device DeviceAuthorization) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		return s.SaveDeviceTx(ctx, tx, prepared, device)
-	})
-}
-
 func (s *Store) SaveDeviceTx(ctx context.Context, tx pgx.Tx, prepared PreparedAuthorization, device DeviceAuthorization) error {
 	item, deviceCode, expires, interval := prepared.item, device.deviceCode, device.challenge.ExpiresAt, device.interval
-	if _, err := liveBinding(ctx, tx, item.Binding); err != nil {
+	if err := liveBinding(ctx, tx, item.Binding); err != nil {
 		return err
 	}
 	session, encodeErr := json.Marshal(flowSession{DeviceCode: deviceCode})
@@ -302,26 +298,23 @@ func EndFlowTx(ctx context.Context, tx pgx.Tx, id string, outcome EnrollmentOutc
 	return err
 }
 
-func (s *Store) completeGrant(ctx context.Context, item flowRecord, attempt string, token *oauth2.Token) (string, error) {
+func (s *Store) completeGrant(ctx context.Context, item flowRecord, attempt string, token *oauth2.Token) error {
 	if err := validToken(token); err != nil {
-		return "", errors.Join(err, s.endFlow(ctx, item.ID, EnrollmentFailed))
+		return errors.Join(err, s.endFlow(ctx, item.ID, EnrollmentFailed))
 	}
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	var grantID string
-	err := pgx.BeginFunc(record, s.pool, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(record, s.pool, func(tx pgx.Tx) error {
 		if err := database.Acquire(record, tx, database.Authority(database.Shared), database.Root("mcp_grant_enrollments", item.ID, database.Exclusive)); err != nil {
 			return err
 		}
-		var txErr error
-		grantID, txErr = s.completeGrantTx(record, tx, item, attempt, token)
+		_, txErr := s.completeGrantTx(record, tx, item, attempt, token)
 		return txErr
 	})
-	return grantID, err
 }
 
 func (s *Store) completeGrantTx(ctx context.Context, tx pgx.Tx, item flowRecord, attempt string, token *oauth2.Token) (string, error) {
-	if _, err := liveBinding(ctx, tx, item.Binding); err != nil {
+	if err := liveBinding(ctx, tx, item.Binding); err != nil {
 		return "", err
 	}
 	tag, finishErr := tx.Exec(ctx, `UPDATE olp.mcp_grant_enrollments SET outcome=$3 WHERE id=$1 AND exchange_attempt_id=$2 AND outcome IS NULL AND expires_at>now()`, item.ID, attempt, enrollmentCompleted)

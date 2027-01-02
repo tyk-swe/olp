@@ -87,7 +87,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	s.pinned.RunState(r.Context(), resourcehttp.StateExec{
 		Run: x, Writer: w, Authority: authority, Route: route, Pin: p,
 	}, func(ctx context.Context) *fault.Error {
-		resource, exchange, e := s.submitBatch(ctx, x, authority, p, request, plan)
+		resource, exchange, e := s.submitBatch(ctx, x, p, request, plan)
 		if e != nil {
 			return e
 		}
@@ -329,7 +329,7 @@ func openAIBatchBody(source oif.Document, upstreamFile string, p *kernel.Pin, wi
 	return effective.Bytes(), nil
 }
 
-func (s surface) submitBatch(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, p *kernel.Pin, request batchCreateRequest, plan batchPlan) (*resources.Resource, *kernel.PinnedExchange, *fault.Error) {
+func (s surface) submitBatch(ctx context.Context, x *kernel.Run, p *kernel.Pin, request batchCreateRequest, plan batchPlan) (*resources.Resource, *kernel.PinnedExchange, *fault.Error) {
 	submission, e := s.pinned.BeginBatch(ctx, s.kernel.Retained.BatchAccount(x, p), pinned.BatchIntent{
 		ResourceID: plan.id, Kind: plan.kind, Adapter: plan.adapter, Surface: batches.SurfaceOpenAI,
 		Operation: request.operation, Window: plan.window.Length, Expected: plan.expected, Submission: plan.submission,

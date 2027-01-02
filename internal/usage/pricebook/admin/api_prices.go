@@ -67,14 +67,15 @@ func (s *API) createPricingDiscount(r *http.Request, _ authz.Principal) (httpkit
 	})
 }
 
-func parseIncludePrices(r *http.Request) (bool, error) {
-	raw := r.URL.Query().Get("include_prices")
+// parseBoolQuery parses an optional boolean query parameter, defaulting false.
+func parseBoolQuery(r *http.Request, name string) (bool, error) {
+	raw := r.URL.Query().Get(name)
 	if raw == "" {
 		return false, nil
 	}
 	parsed, err := strconv.ParseBool(raw)
 	if err != nil {
-		return false, problem.Fail(http.StatusBadRequest, "invalid_query", "include_prices must be true or false.")
+		return false, problem.Fail(http.StatusBadRequest, "invalid_query", name+" must be true or false.")
 	}
 	return parsed, nil
 }
@@ -95,7 +96,7 @@ func parseRevisionListQuery(r *http.Request) (revisionListQuery, error) {
 	if err != nil {
 		return revisionListQuery{}, err
 	}
-	includePrices, err := parseIncludePrices(r)
+	includePrices, err := parseBoolQuery(r, "include_prices")
 	if err != nil {
 		return revisionListQuery{}, err
 	}

@@ -19,10 +19,6 @@ func csvOptional[T string | bool | int32 | int64](value *T) string {
 	return fmt.Sprint(*value)
 }
 
-func RequestCSV(items []RequestExportRow) ([]byte, error) {
-	return RequestCSVWithFields(items, nil)
-}
-
 // RequestCSVWithFields encodes up to 10,000 request rows into a bounded 32 MiB
 // CSV buffer containing only the specified columns (or DefaultCSVFields when
 // fields is empty). Every projected cell is sanitized against spreadsheet

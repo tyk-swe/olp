@@ -132,7 +132,7 @@ func decodeImageItem(raw []byte, index int, stage StageImage) (ImageArtifact, ma
 }
 
 func decodeImageUsage(raw json.RawMessage) (*ImageUsage, map[string]json.RawMessage, *Error) {
-	if len(raw) == 0 || isJSON(raw, "null") {
+	if len(raw) == 0 || isJSONNull(raw) {
 		return nil, nil, nil
 	}
 	fields, err := parseRawObject(raw)

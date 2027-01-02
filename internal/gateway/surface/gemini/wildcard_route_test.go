@@ -171,7 +171,7 @@ func TestGeminiLiveWildcardPrefixBindingAndRejection(t *testing.T) {
 			x := k.Entry.SessionCall(w, r, wire.GeminiLive, "realtime")
 			k.Entry.BindAuthority(x, auth)
 			lt := liveTurn{liveSurface: liveSurface{kernel: deps}, r: r, x: x, authority: auth, end: &liveEnd{}}
-			_, _, _, route, ce := lt.readSetup(r.Context(), conn)
+			_, _, route, ce := lt.readSetup(r.Context(), conn)
 			var fc *faultCheck
 			if ce != nil {
 				fc = &faultCheck{status: ce.Fault.Status, code: ce.Fault.Code}

@@ -634,22 +634,22 @@ func TestWildcardTemplateCacheHitsAndFailedCompilations(t *testing.T) {
 		t.Fatal("DuplexTemplate failed on miss")
 	}
 
-	if got := view.snapshot.contracts.wildcardOperations.len(); got != 1 {
+	if got := len(view.snapshot.contracts.wildcardOperations.entries); got != 1 {
 		t.Fatalf("wildcardOperations len = %d, want 1", got)
 	}
-	if got := view.snapshot.contracts.wildcardMedia.len(); got != 1 {
+	if got := len(view.snapshot.contracts.wildcardMedia.entries); got != 1 {
 		t.Fatalf("wildcardMedia len = %d, want 1", got)
 	}
-	if got := view.snapshot.contracts.wildcardDurable.len(); got != 1 {
+	if got := len(view.snapshot.contracts.wildcardDurable.entries); got != 1 {
 		t.Fatalf("wildcardDurable len = %d, want 1", got)
 	}
-	if got := view.snapshot.contracts.wildcardRealtime.len(); got != 1 {
+	if got := len(view.snapshot.contracts.wildcardRealtime.entries); got != 1 {
 		t.Fatalf("wildcardRealtime len = %d, want 1", got)
 	}
-	if got := view.snapshot.contracts.wildcardWebRTC.len(); got != 1 {
+	if got := len(view.snapshot.contracts.wildcardWebRTC.entries); got != 1 {
 		t.Fatalf("wildcardWebRTC len = %d, want 1", got)
 	}
-	if got := view.snapshot.contracts.wildcardDuplex.len(); got != 1 {
+	if got := len(view.snapshot.contracts.wildcardDuplex.entries); got != 1 {
 		t.Fatalf("wildcardDuplex len = %d, want 1", got)
 	}
 
@@ -664,10 +664,10 @@ func TestWildcardTemplateCacheHitsAndFailedCompilations(t *testing.T) {
 	if tmpl, ok := view.RealtimeTemplate(&uncatalogedOpenAI, openaiTargetID); ok || tmpl != nil {
 		t.Fatalf("RealtimeTemplate(uncataloged) = (%v, %v), want (nil, false)", tmpl, ok)
 	}
-	if got := view.snapshot.contracts.wildcardDurable.len(); got != 1 {
+	if got := len(view.snapshot.contracts.wildcardDurable.entries); got != 1 {
 		t.Fatalf("wildcardDurable cached failed compilation: len = %d, want 1", got)
 	}
-	if got := view.snapshot.contracts.wildcardRealtime.len(); got != 1 {
+	if got := len(view.snapshot.contracts.wildcardRealtime.entries); got != 1 {
 		t.Fatalf("wildcardRealtime cached failed compilation: len = %d, want 1", got)
 	}
 
@@ -800,31 +800,32 @@ func TestWildcardTemplateCacheConcurrentReadOnlyViews(t *testing.T) {
 func TestWildcardTemplateCacheBoundedEviction(t *testing.T) {
 	t.Parallel()
 	var nilCache *wildcardTemplateCache[int]
-	if v, ok := nilCache.get(wildcardTemplateKey{}); ok || v != nil || nilCache.len() != 0 {
+	if v, ok := nilCache.get(wildcardTemplateKey{}); ok || v != nil {
 		t.Fatal("nil cache did not return empty defaults")
 	}
 	nilCache.put(wildcardTemplateKey{slug: "a/*"}, new(1))
 
-	cache := newWildcardTemplateCache[int](3)
+	cache := newWildcardTemplateCache[int]()
+	cache.limit = 3
 	key := func(i int) wildcardTemplateKey {
 		return wildcardTemplateKey{slug: "openai/*", target: "t1", operation: "embeddings", providerModel: fmt.Sprintf("m-%d", i)}
 	}
 	cache.put(key(0), nil)
-	if cache.len() != 0 {
-		t.Fatalf("nil template was cached: len=%d", cache.len())
+	if len(cache.entries) != 0 {
+		t.Fatalf("nil template was cached: len=%d", len(cache.entries))
 	}
 
 	for i := range 5 {
 		v := i
 		cache.put(key(i), &v)
 	}
-	if got := cache.len(); got != 3 {
+	if got := len(cache.entries); got != 3 {
 		t.Fatalf("cache len = %d, want 3", got)
 	}
 	// Duplicate put for an existing key must not evict another entry.
 	dup := 99
 	cache.put(key(3), &dup)
-	if got := cache.len(); got != 3 {
+	if got := len(cache.entries); got != 3 {
 		t.Fatalf("cache len after duplicate put = %d, want 3", got)
 	}
 	for i := range 2 {
@@ -857,7 +858,7 @@ func TestViewWithRouteResetsWildcardTemplateCaches(t *testing.T) {
 	if tmpl, ok := base.OperationTemplate(&baseRoute, targetID, "embeddings"); !ok || tmpl == nil {
 		t.Fatal("base OperationTemplate failed")
 	}
-	if got := base.snapshot.contracts.wildcardOperations.len(); got != 1 {
+	if got := len(base.snapshot.contracts.wildcardOperations.entries); got != 1 {
 		t.Fatalf("base wildcardOperations len = %d, want 1", got)
 	}
 
@@ -866,10 +867,10 @@ func TestViewWithRouteResetsWildcardTemplateCaches(t *testing.T) {
 	overlay.Operations = []string{"realtime"}
 	derived := base.WithRoute(overlay)
 
-	if got := derived.snapshot.contracts.wildcardOperations.len(); got != 0 {
+	if got := len(derived.snapshot.contracts.wildcardOperations.entries); got != 0 {
 		t.Fatalf("WithRoute retained parent wildcardOperations cache: len=%d", got)
 	}
-	if got := base.snapshot.contracts.wildcardOperations.len(); got != 1 {
+	if got := len(base.snapshot.contracts.wildcardOperations.entries); got != 1 {
 		t.Fatalf("WithRoute mutated parent wildcardOperations cache: len=%d", got)
 	}
 
@@ -881,10 +882,10 @@ func TestViewWithRouteResetsWildcardTemplateCaches(t *testing.T) {
 	if tmpl, ok := derived.RealtimeTemplate(&derivedRoute, targetID); !ok || tmpl == nil {
 		t.Fatal("derived RealtimeTemplate failed")
 	}
-	if got := derived.snapshot.contracts.wildcardRealtime.len(); got != 1 {
+	if got := len(derived.snapshot.contracts.wildcardRealtime.entries); got != 1 {
 		t.Fatalf("derived wildcardRealtime len = %d, want 1", got)
 	}
-	if got := base.snapshot.contracts.wildcardRealtime.len(); got != 0 {
+	if got := len(base.snapshot.contracts.wildcardRealtime.entries); got != 0 {
 		t.Fatalf("derived cache write leaked into base view: len=%d", got)
 	}
 }

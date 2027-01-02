@@ -83,10 +83,7 @@ func (s *API) importCredentialsAs(r *http.Request, p authz.Principal, adapter co
 	if !supported || vendor.Adapter != adapter {
 		return httpkit.Reply{}, problem.Invalid("credentials", "This connection does not use the selected subscription profile.")
 	}
-	served, err := cfg.Serving()
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
+	served := cfg.Serving()
 	if err := accounts.ValidateConnection(r.Context(), s.plugins, served, vendor); err != nil {
 		return httpkit.Reply{}, problem.Invalid("credentials", "This connection must use the unmodified subscription plugin and configuration.")
 	}

@@ -68,7 +68,7 @@ func TestScanRevisionProjectionsMatchScanRevision(t *testing.T) {
 			if err != nil {
 				t.Fatalf("scanRevision() error = %v", err)
 			}
-			modelCount, capCount, certCount := full.counts()
+			modelCount, capCount, certCount := revisionCounts(full)
 
 			listRow := stubRow{values: []any{
 				"rev-id-1", "prov-id-1", 3, "Revision 3", tc.kind,
@@ -79,7 +79,7 @@ func TestScanRevisionProjectionsMatchScanRevision(t *testing.T) {
 			if err != nil {
 				t.Fatalf("scanRevisionListItem() error = %v", err)
 			}
-			wantListItem := revisionListItem{revisionSummary: full.summary(), Kind: full.Configuration.Kind}
+			wantListItem := revisionListItem{revisionSummary: expectedRevisionSummary(full), Kind: full.Configuration.Kind}
 			gotListJSON, err := json.Marshal(gotListItem)
 			if err != nil {
 				t.Fatal(err)
@@ -101,7 +101,7 @@ func TestScanRevisionProjectionsMatchScanRevision(t *testing.T) {
 			if err != nil {
 				t.Fatalf("scanRevisionDetail() error = %v", err)
 			}
-			wantDetail := revisionDetail{revisionSummary: full.summary(), Configuration: full.Configuration, SourceETag: full.SourceETag}
+			wantDetail := revisionDetail{revisionSummary: expectedRevisionSummary(full), Configuration: full.Configuration, SourceETag: full.SourceETag}
 			gotDetailJSON, err := json.Marshal(gotDetail)
 			if err != nil {
 				t.Fatal(err)
@@ -195,6 +195,24 @@ func TestLoadRevisionHelpersNotFoundAndEmptyModels(t *testing.T) {
 	})
 }
 
+func revisionCounts(v *revisionRow) (models, capabilities, certified int64) {
+	for _, m := range v.Models {
+		models++
+		for _, c := range m.Capabilities {
+			capabilities++
+			if c.Source == "certified" {
+				certified++
+			}
+		}
+	}
+	return models, capabilities, certified
+}
+
+func expectedRevisionSummary(v *revisionRow) revisionSummary {
+	models, capabilities, certified := revisionCounts(v)
+	return revisionSummary{ID: v.ID, ProviderID: v.ProviderID, Revision: v.Revision, Name: v.Name, ConnectorReady: true, ActivatedBy: v.ActivatedBy, ActivatedAt: v.ActivatedAt, ModelCount: models, EnabledModelCount: models, CapabilityCount: capabilities, CertifiedCapabilityCount: certified, HistoricalCredentialVersion: v.CredentialVersion}
+}
+
 func buildLargeRevisionModelsJSON(modelCount int) []byte {
 	var b strings.Builder
 	b.WriteByte('[')
@@ -237,7 +255,7 @@ func BenchmarkScanRevisionProjectionsVsScanRevision(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			_ = revisionListItem{revisionSummary: v.summary(), Kind: v.Configuration.Kind}
+			_ = revisionListItem{revisionSummary: expectedRevisionSummary(v), Kind: v.Configuration.Kind}
 		}
 	})
 

@@ -11,8 +11,8 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/reports"
 )
 
-func writeCSV(w http.ResponseWriter, r *http.Request, name string, data []byte) error {
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+func writeAttachment(w http.ResponseWriter, r *http.Request, contentType, name string, data []byte) error {
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Vary", "Accept-Encoding")
@@ -50,7 +50,7 @@ func (s *API) exportRequestsCSV(w http.ResponseWriter, r *http.Request, p authz.
 	if err != nil {
 		return err
 	}
-	return writeCSV(w, r, "olp-requests.csv", data)
+	return writeAttachment(w, r, "text/csv; charset=utf-8", "olp-requests.csv", data)
 }
 
 func (s *API) exportUsageCSV(w http.ResponseWriter, r *http.Request, p authz.Principal) error {
@@ -82,5 +82,5 @@ func (s *API) exportUsageCSV(w http.ResponseWriter, r *http.Request, p authz.Pri
 	if err != nil {
 		return err
 	}
-	return writeCSV(w, r, "olp-usage.csv", data)
+	return writeAttachment(w, r, "text/csv; charset=utf-8", "olp-usage.csv", data)
 }

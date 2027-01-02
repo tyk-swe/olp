@@ -108,7 +108,7 @@ func checkKeyReferences(r *http.Request, q database.Queryer, policy, agentResour
 	if err := projects.CheckLimitTemplates(r.Context(), q, project, policy.LimitTemplate, endUserTemplate(policy.EndUserPolicy)); err != nil {
 		return err
 	}
-	if err := checkKeyRouteGroups(r, q, policy.AllowedRouteGroups, project); err != nil {
+	if err := checkRouteGroupNames(r.Context(), q, policy.AllowedRouteGroups, project); err != nil {
 		return err
 	}
 	if err := checkKeyAgentResources(r.Context(), q, agentResources, project); err != nil {

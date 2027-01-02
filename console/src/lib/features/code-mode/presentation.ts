@@ -178,7 +178,7 @@ export function mutationError(error: unknown): string {
   return fields.length ? fields.map((issue) => `${issue.field}: ${issue.message}`).join(' ') : errorMessage(error);
 }
 
-export type StatusBadgeSummary = { readonly label: string; readonly tone: StatusTone };
+type StatusBadgeSummary = { readonly label: string; readonly tone: StatusTone };
 
 export function hasActiveUnavailability(value: string | null | undefined, now = Date.now()): boolean {
   if (!value) return false;

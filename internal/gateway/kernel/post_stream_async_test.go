@@ -35,7 +35,7 @@ func (f funcPluginGuardrail) Guardrail(ctx context.Context, version string, req 
 	return f.fn(ctx, version, req)
 }
 
-func installPluginGuardrail(t testing.TB, h *harness, phase guardrail.Phase, action guardrail.Action, monitor bool, onError guardrail.OnError) {
+func installPluginGuardrail(t testing.TB, h *harness, phase guardrail.Phase, action guardrail.Action, onError guardrail.OnError) {
 	t.Helper()
 	current := h.rt.release
 	snapshot := current.Snapshot().Clone()
@@ -64,7 +64,6 @@ func installPluginGuardrail(t testing.TB, h *harness, phase guardrail.Phase, act
 					RevisionID:  "rev-plugin",
 					Phase:       phase,
 					Action:      action,
-					Monitor:     monitor,
 				}},
 			},
 		},
@@ -115,7 +114,7 @@ func TestStreamingExternalOutputBlockPassAndErrorInBand(t *testing.T) {
 					return abi.GuardrailVerdict{Action: "pass"}, nil
 				}}
 				h := newHarness(t, Config{}, Options{GuardrailPlugins: host})
-				installPluginGuardrail(t, h, phase, guardrail.Block, false, guardrail.FailClosed)
+				installPluginGuardrail(t, h, phase, guardrail.Block, guardrail.FailClosed)
 				h.mock.set("a", streamedChat("hello ", "world"))
 
 				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, h.server.URL+"/v1/chat/completions", strings.NewReader(`{"model":"`+routeSlug+`","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
@@ -179,7 +178,7 @@ func TestStreamingExternalOutputAnnotateTrailersAndTelemetry(t *testing.T) {
 	auth.Policy.ResponseMetadata = true
 	h.rt.keys[fullKey] = auth
 	h.rt.mu.Unlock()
-	installPluginGuardrail(t, h, guardrail.Output, guardrail.Annotate, false, guardrail.FailOpen)
+	installPluginGuardrail(t, h, guardrail.Output, guardrail.Annotate, guardrail.FailOpen)
 	h.mock.set("a", streamedChat("alpha ", "beta"))
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, h.server.URL+"/v1/chat/completions", strings.NewReader(`{"model":"`+routeSlug+`","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
@@ -219,7 +218,7 @@ func TestStreamingExternalOutputRedactStillReturns422(t *testing.T) {
 		return abi.GuardrailVerdict{Action: "pass"}, nil
 	}}
 	h := newHarness(t, Config{}, Options{GuardrailPlugins: host})
-	installPluginGuardrail(t, h, guardrail.OutputStream, guardrail.Redact, false, guardrail.FailClosed)
+	installPluginGuardrail(t, h, guardrail.OutputStream, guardrail.Redact, guardrail.FailClosed)
 	h.mock.set("a", streamedChat("hello"))
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, h.server.URL+"/v1/chat/completions", strings.NewReader(`{"model":"`+routeSlug+`","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
@@ -273,7 +272,7 @@ func TestOutputAsyncZeroLatencyAndCorrelatedEvidence(t *testing.T) {
 				return abi.GuardrailVerdict{Action: "annotate", Categories: []string{"audit.async"}}, nil
 			}}
 			h := newHarness(t, Config{}, Options{GuardrailPlugins: host})
-			installPluginGuardrail(t, h, guardrail.OutputAsync, guardrail.Annotate, false, guardrail.FailOpen)
+			installPluginGuardrail(t, h, guardrail.OutputAsync, guardrail.Annotate, guardrail.FailOpen)
 			if streaming {
 				h.mock.set("a", streamedChat("async ", "stream"))
 			} else {
@@ -352,10 +351,10 @@ func TestAsyncGuardrailPoolSaturationAndDrain(t *testing.T) {
 		}
 	}}
 	h, wait := harnessWithCompletion(t, Config{MaxAsyncGuardrailInFlight: 1}, Options{GuardrailPlugins: host})
-	installPluginGuardrail(t, h, guardrail.OutputAsync, guardrail.Annotate, false, guardrail.FailOpen)
+	installPluginGuardrail(t, h, guardrail.OutputAsync, guardrail.Annotate, guardrail.FailOpen)
 
 	// First request occupies the single async slot.
-	resp, _ := h.chat(fullKey, nil, `,"messages":[{"role":"user","content":"one"}]`)
+	resp, _ := h.chat(`,"messages":[{"role":"user","content":"one"}]`)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("first status = %d", resp.StatusCode)
 	}
@@ -367,7 +366,7 @@ func TestAsyncGuardrailPoolSaturationAndDrain(t *testing.T) {
 	}
 
 	// Second request should be dropped because the pool capacity (1) is saturated.
-	resp, _ = h.chat(fullKey, nil, `,"messages":[{"role":"user","content":"two"}]`)
+	resp, _ = h.chat(`,"messages":[{"role":"user","content":"two"}]`)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("second status = %d", resp.StatusCode)
 	}
@@ -388,7 +387,7 @@ func TestAsyncGuardrailPoolSaturationAndDrain(t *testing.T) {
 	}
 
 	// After drain closes intake, further requests increment dropped.
-	resp, _ = h.chat(fullKey, nil, `,"messages":[{"role":"user","content":"three"}]`)
+	resp, _ = h.chat(`,"messages":[{"role":"user","content":"three"}]`)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("third status = %d", resp.StatusCode)
 	}
@@ -402,7 +401,7 @@ func TestAsyncGuardrailPoolSaturationAndDrain(t *testing.T) {
 func TestGuardrailSurfaceGateSkipsOutputAsync(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, Config{})
-	installPluginGuardrail(t, h, guardrail.OutputAsync, guardrail.Annotate, false, guardrail.FailOpen)
+	installPluginGuardrail(t, h, guardrail.OutputAsync, guardrail.Annotate, guardrail.FailOpen)
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/files", nil)
 	rec := httptest.NewRecorder()
@@ -518,7 +517,7 @@ func TestStreamingPostStreamAnnotateFailClosedAcrossWireFormats(t *testing.T) {
 				auth.Policy.ResponseMetadata = true
 				h.rt.keys[fullKey] = auth
 				h.rt.mu.Unlock()
-				installPluginGuardrail(t, h, guardrail.Output, guardrail.Annotate, false, guardrail.FailClosed)
+				installPluginGuardrail(t, h, guardrail.Output, guardrail.Annotate, guardrail.FailClosed)
 				if mode == "timeout" {
 					current := h.rt.release
 					snap := current.Snapshot().Clone()

@@ -34,7 +34,7 @@ func TestShadowInputUsesRouteGuardrails(t *testing.T) {
 			completion(model, "result")(w, r)
 		})
 	}
-	resp, body := h.chat(fullKey, nil, `,"messages":[{"role":"user","content":"test contact `+marker+`"}]`)
+	resp, body := h.chat(`,"messages":[{"role":"user","content":"test contact ` + marker + `"}]`)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("primary response = %d %v", resp.StatusCode, body)
 	}

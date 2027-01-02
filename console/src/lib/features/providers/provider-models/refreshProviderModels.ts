@@ -6,7 +6,7 @@ import { overviewKeys } from '#lib/features/overview/api.js';
 import { errorMessage } from '#lib/management/http.js';
 import { discoverProviderModels } from '../models/models.js';
 
-export type RefreshProviderModelsOptions = {
+type RefreshProviderModelsOptions = {
   action: Pick<ReturnType<typeof useAction>, 'run'>;
   queryClient: Pick<QueryClient, 'invalidateQueries'>;
   providerId: string;

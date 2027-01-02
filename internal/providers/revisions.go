@@ -72,19 +72,6 @@ func loadRevision(ctx context.Context, q database.Queryer, providerID, ref strin
 	return scanRevision(q.QueryRow(ctx, "SELECT "+revisionColumns+" FROM olp.provider_revisions WHERE provider_id=$1 AND id=$2", providerID, id))
 }
 
-func (v *revisionRow) counts() (models, capabilities, certified int64) {
-	for _, m := range v.Models {
-		models++
-		for _, c := range m.Capabilities {
-			capabilities++
-			if c.Source == "certified" {
-				certified++
-			}
-		}
-	}
-	return models, capabilities, certified
-}
-
 type revisionSummary struct {
 	ID                          string    `json:"id"`
 	ProviderID                  string    `json:"provider_id"`
@@ -132,11 +119,6 @@ type revisionDiffReply struct {
 	ModelsChanged                []string `json:"models_changed"`
 	CapabilitiesAdded            []string `json:"capabilities_added"`
 	CapabilitiesRemoved          []string `json:"capabilities_removed"`
-}
-
-func (v *revisionRow) summary() revisionSummary {
-	models, capabilities, certified := v.counts()
-	return revisionSummary{ID: v.ID, ProviderID: v.ProviderID, Revision: v.Revision, Name: v.Name, ConnectorReady: true, ActivatedBy: v.ActivatedBy, ActivatedAt: v.ActivatedAt, ModelCount: models, EnabledModelCount: models, CapabilityCount: capabilities, CertifiedCapabilityCount: certified, HistoricalCredentialVersion: v.CredentialVersion}
 }
 
 const revisionCountsLateral = " LEFT JOIN LATERAL (" +

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/usage/retention/periods"
 )
@@ -181,28 +182,7 @@ func (f Filters) telemetryDimensions(q *filterQuery) {
 }
 
 func (f Filters) telemetryAttemptDimensions(q *filterQuery) {
-	if !f.Projects.all {
-		q.push(" AND r.api_key_id IN (SELECT id FROM olp.api_keys WHERE project_id = ANY(" + q.bind(f.Projects.ids) + "::uuid[]))")
-	}
-	if f.Route != nil {
-		q.pushBind(" AND r.route_slug = ", *f.Route)
-	}
-	if f.ProviderID != nil {
-		q.pushBind(" AND a.provider_id = ", *f.ProviderID)
-	}
-	if len(f.providerIDs) > 0 {
-		q.push(" AND a.provider_id = ANY(" + q.bind(f.providerIDs) + "::uuid[])")
-	}
-	if f.Model != nil {
-		q.pushBind(" AND a.upstream_model = ", *f.Model)
-	}
-	if f.APIKey != nil {
-		q.pushBind(" AND r.api_key_id = ", *f.APIKey)
-	}
-	if f.Operation != nil {
-		q.pushBind(" AND r.operation = ", *f.Operation)
-	}
-	f.attributionFilter(q, "r.attribution")
+	f.dimensionFilters(q, "r.", "a.")
 }
 
 func isAttemptTelemetryDimension(dimension Dimension) bool {
@@ -350,29 +330,13 @@ func ReadTelemetryBreakdown(ctx context.Context, q database.Queryer, f Filters, 
 		" GROUP BY dimension ORDER BY 2 DESC, dimension LIMIT ")
 	query.push(query.bind(int64(limit)))
 
-	rows, err := q.Query(ctx, query.sql(), query.args...)
+	items, err := scanBreakdown(ctx, q, &query, "read usage telemetry breakdown", func(rows pgx.Rows, item *TelemetryBreakdownItem) error {
+		return rows.Scan(append([]any{&item.Dimension}, item.TelemetryMetrics.scanTargets()...)...)
+	}, func(item *TelemetryBreakdownItem) error {
+		return item.TelemetryMetrics.finalize()
+	})
 	if err != nil {
-		return TelemetryBreakdownReport{}, fmt.Errorf("read usage telemetry breakdown: %w", err)
+		return TelemetryBreakdownReport{}, err
 	}
-	defer rows.Close()
-
-	items := []TelemetryBreakdownItem{}
-	for rows.Next() {
-		var item TelemetryBreakdownItem
-		if err = rows.Scan(append([]any{&item.Dimension}, item.TelemetryMetrics.scanTargets()...)...); err != nil {
-			return TelemetryBreakdownReport{}, fmt.Errorf("read usage telemetry breakdown: %w", err)
-		}
-		if err = item.TelemetryMetrics.finalize(); err != nil {
-			return TelemetryBreakdownReport{}, err
-		}
-		items = append(items, item)
-	}
-	if err = rows.Err(); err != nil {
-		return TelemetryBreakdownReport{}, fmt.Errorf("read usage telemetry breakdown: %w", err)
-	}
-
-	return TelemetryBreakdownReport{
-		Items:    items,
-		Coverage: coverage,
-	}, nil
+	return TelemetryBreakdownReport{Items: items, Coverage: coverage}, nil
 }

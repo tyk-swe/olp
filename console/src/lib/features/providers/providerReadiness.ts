@@ -1,7 +1,7 @@
 import type { ProviderProbe } from './providers';
 import { stateLabel, stateTitle } from '#lib/format.js';
 
-export type ProviderReadiness = {
+type ProviderReadiness = {
   state: string;
   pending_activation?: boolean;
   connector_ready: boolean;
@@ -11,14 +11,14 @@ export type ProviderReadiness = {
   updated_at: string;
 };
 
-export type ProviderStatusValue = Pick<ProviderReadiness, 'state'> & {
+type ProviderStatusValue = Pick<ProviderReadiness, 'state'> & {
   active_revision?: number | null;
   pending_activation: boolean;
 };
 
-export type ProviderStatusTone = 'success' | 'warning' | 'danger';
+type ProviderStatusTone = 'success' | 'warning' | 'danger';
 
-export type ProbeSummary = Pick<ProviderProbe, 'probe_type' | 'detail' | 'discovered_models'>;
+type ProbeSummary = Pick<ProviderProbe, 'probe_type' | 'detail' | 'discovered_models'>;
 
 export function probeSummary(probe: ProbeSummary): string {
   const parts = [probe.detail, `${stateLabel(probe.probe_type)} probe`];

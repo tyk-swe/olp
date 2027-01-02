@@ -1,11 +1,11 @@
 import type { components } from '#lib/management/schema.js';
 
-export type ModelLifecycle = components['schemas']['ModelLifecycle'];
+type ModelLifecycle = components['schemas']['ModelLifecycle'];
 
 /** Retirements this close count as imminent. */
 const RETIREMENT_WARNING_DAYS = 90;
 
-export type LifecycleNotice = { tone: 'warning' | 'danger'; text: string };
+type LifecycleNotice = { tone: 'warning' | 'danger'; text: string };
 
 const DAY = 24 * 60 * 60 * 1000;
 

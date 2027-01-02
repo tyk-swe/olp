@@ -3,7 +3,7 @@
   import { formatDate, formatInteger, formatTime, stateTitle } from '#lib/format.js';
   import { inputBreakdownRows, orderedRows, type ExplanationRow } from './routingExplanation.js';
   import InteractionInspector from './InteractionInspector.svelte';
-  let { rows, showEmpty = true }: { rows: ExplanationRow[]; showEmpty?: boolean } = $props();
+  let { rows }: { rows: ExplanationRow[] } = $props();
   const preview = $derived(rows[0]?.preview);
   const ordered = $derived(orderedRows(rows));
   const attempted = $derived(rows.some((row) => row.attempt !== null));
@@ -22,7 +22,7 @@
       Live gateway eligibility may differ.
     </p>
   {/if}
-  {#if showEmpty && !attempted}<p role="status">No eligible attempt matches these constraints.</p>{/if}
+  {#if !attempted}<p role="status">No eligible attempt matches these constraints.</p>{/if}
   {#each ordered as row (row.key)}
     <article class:excluded={!row.eligible || row.attempt === null}>
       <div class="decision-heading">

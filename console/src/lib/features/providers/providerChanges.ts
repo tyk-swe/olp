@@ -3,9 +3,9 @@ import { overviewKeys } from '#lib/features/overview/api.js';
 import { errorMessage } from '#lib/management/http.js';
 import { providerKeys } from '#lib/domain/providers/api.js';
 
-export type ProviderChange = { kind: 'connection' | 'details' } | { kind: 'activation'; id: string };
+type ProviderChange = { kind: 'connection' | 'details' } | { kind: 'activation'; id: string };
 
-export type ProviderRefresh = { kind: 'refreshed' } | { kind: 'refresh-failed'; message: string };
+type ProviderRefresh = { kind: 'refreshed' } | { kind: 'refresh-failed'; message: string };
 
 export type ProviderChangeReceipt = {
   readonly change: ProviderChange;

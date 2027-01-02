@@ -2,7 +2,7 @@ import { isJsonObject, parseJson } from '#lib/editing/json.js';
 import { errorMessage } from '#lib/management/http.js';
 import { isFixedRole, type FixedRole } from '#lib/session/authorization.js';
 
-export type RoleMappingEntry = { claim_value: string; role: FixedRole; [key: string]: unknown };
+type RoleMappingEntry = { claim_value: string; role: FixedRole; [key: string]: unknown };
 
 export type RoleMappingRow = { id: number; claimValue: string; role: FixedRole; extra: Record<string, unknown> };
 

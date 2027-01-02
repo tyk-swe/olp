@@ -54,12 +54,12 @@ func BindSemantic(binding SemanticBinding) (connectors.Config, []oif.Disposition
 		}
 		joined := strings.Join(values, ",")
 		if len(joined) > 2048 || !httpguts.ValidHeaderFieldValue(joined) {
-			return connectors.Config{}, nil, semanticError("target_capability", "/headers", "semantic_configuration", "Caller semantic settings are malformed or outside the profile revision.")
+			return connectors.Config{}, nil, semanticError("/headers", "semantic_configuration", "Caller semantic settings are malformed or outside the profile revision.")
 		}
 		seen[name] = true
 		if handled, err := binding.Profile.BindIngressSemanticHeader(name, joined); handled {
 			if err != nil {
-				return connectors.Config{}, nil, semanticError("target_capability", "/headers/Anthropic-Version", "hosting_api_revision", "The caller API revision has no qualified binding to the selected hosting profile.")
+				return connectors.Config{}, nil, semanticError("/headers/Anthropic-Version", "hosting_api_revision", "The caller API revision has no qualified binding to the selected hosting profile.")
 			}
 			receipts = append(receipts, oif.Disposition{Field: "/headers/Anthropic-Version", Disposition: "mapped", Rule: "hosting_api_revision", Evidence: binding.Evidence})
 			continue
@@ -68,7 +68,7 @@ func BindSemantic(binding SemanticBinding) (connectors.Config, []oif.Disposition
 			continue
 		}
 		if name == "Anthropic-Version" && joined != binding.Profile.DialectRevision {
-			return connectors.Config{}, nil, semanticError("target_capability", "/headers", "semantic_header", "A caller semantic header has no unambiguous mapping in the selected profile.")
+			return connectors.Config{}, nil, semanticError("/headers", "semantic_header", "A caller semantic header has no unambiguous mapping in the selected profile.")
 		}
 		merged := joined
 		for configured, value := range config.SemanticHeaders {
@@ -76,13 +76,13 @@ func BindSemantic(binding SemanticBinding) (connectors.Config, []oif.Disposition
 				if name == "Anthropic-Beta" {
 					merged = mergeBetaTokens(value, joined)
 				} else if value != joined {
-					return connectors.Config{}, nil, semanticError("target_capability", "/headers", "semantic_header_conflict", "A caller semantic header conflicts with the published profile.")
+					return connectors.Config{}, nil, semanticError("/headers", "semantic_header_conflict", "A caller semantic header conflicts with the published profile.")
 				}
 				delete(config.SemanticHeaders, configured)
 			}
 		}
 		if len(merged) > 2048 {
-			return connectors.Config{}, nil, semanticError("target_capability", "/headers", "semantic_configuration", "Caller semantic settings exceed the header size limit.")
+			return connectors.Config{}, nil, semanticError("/headers", "semantic_configuration", "Caller semantic settings exceed the header size limit.")
 		}
 		config.SemanticHeaders[name] = merged
 		disposition := "preserved"
@@ -101,10 +101,10 @@ func BindSemantic(binding SemanticBinding) (connectors.Config, []oif.Disposition
 			continue
 		}
 		if len(values) != 1 || len(values[0]) > 2048 || !httpguts.ValidHeaderFieldValue(values[0]) || name == "$xgafv" && values[0] != "1" && values[0] != "2" || name == "api-version" && values[0] != config.APIVersion {
-			return connectors.Config{}, nil, semanticError("target_capability", "/query", "semantic_configuration", "Caller semantic settings are malformed or outside the profile revision.")
+			return connectors.Config{}, nil, semanticError("/query", "semantic_configuration", "Caller semantic settings are malformed or outside the profile revision.")
 		}
 		if value, present := config.QuerySettings[name]; present && value != values[0] {
-			return connectors.Config{}, nil, semanticError("target_capability", "/query", "semantic_query_conflict", "A caller query setting conflicts with the published profile.")
+			return connectors.Config{}, nil, semanticError("/query", "semantic_query_conflict", "A caller query setting conflicts with the published profile.")
 		}
 		config.QuerySettings[name] = values[0]
 		receipts = append(receipts, oif.Disposition{Field: "/query/" + name, Disposition: "preserved", Rule: "caller_semantic_query", Evidence: binding.Evidence})
@@ -141,6 +141,6 @@ func mergeBetaTokens(lists ...string) string {
 	return strings.Join(out, ",")
 }
 
-func semanticError(code, field, requirement, message string) error {
-	return &oif.Incompatibility{Code: code, Field: field, Requirement: requirement, Message: message}
+func semanticError(field, requirement, message string) error {
+	return &oif.Incompatibility{Code: "target_capability", Field: field, Requirement: requirement, Message: message}
 }

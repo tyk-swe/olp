@@ -36,10 +36,7 @@ func applyClaudeMetadataUserID(body []byte, deviceID, accountUUID, sessionID str
 	if rawUID, ok := meta["user_id"]; ok {
 		_ = json.Unmarshal(rawUID, &existing)
 	}
-	userIDJSON, err := buildOrderedClaudeUserID(existing, deviceID, accountUUID, sessionID)
-	if err != nil {
-		return nil, err
-	}
+	userIDJSON := buildOrderedClaudeUserID(existing, deviceID, accountUUID, sessionID)
 	encodedUID, err := marshalNoEscape(string(userIDJSON))
 	if err != nil {
 		return nil, err
@@ -53,7 +50,7 @@ func applyClaudeMetadataUserID(body []byte, deviceID, accountUUID, sessionID str
 	return marshalNoEscape(root)
 }
 
-func buildOrderedClaudeUserID(existing, deviceID, accountUUID, sessionID string) ([]byte, error) {
+func buildOrderedClaudeUserID(existing, deviceID, accountUUID, sessionID string) []byte {
 	type extraField struct {
 		key string
 		val json.RawMessage
@@ -99,7 +96,7 @@ func buildOrderedClaudeUserID(existing, deviceID, accountUUID, sessionID string)
 		out.Write(ex.val)
 	}
 	out.WriteByte('}')
-	return out.Bytes(), nil
+	return out.Bytes()
 }
 
 func writeQuotedJSON(buf *bytes.Buffer, val string) {

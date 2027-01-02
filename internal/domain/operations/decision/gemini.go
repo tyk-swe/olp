@@ -166,7 +166,7 @@ func validGeminiAnswer(question, answer oif.Value) bool {
 	case "score":
 		levels := criteria.Elements()
 		legend := member(answer, "legend")
-		if !bounded(member(answer, "score"), 0, int64(len(levels)-1)) || len(legend.Members()) != len(levels) ||
+		if !bounded(member(answer, "score"), int64(len(levels)-1)) || len(legend.Members()) != len(levels) ||
 			len(probs.Members()) != len(levels) {
 			return false
 		}

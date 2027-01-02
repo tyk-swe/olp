@@ -5,27 +5,18 @@
   let {
     id,
     lookup,
-    name,
     inline = false,
-    interactive = true,
-    fallback = 'None'
-  }: {
-    id: string | null | undefined;
-    lookup?: EntityLookup;
-    name?: string;
-    inline?: boolean;
-    interactive?: boolean;
-    fallback?: string;
-  } = $props();
+    interactive = true
+  }: { id: string | null | undefined; lookup?: EntityLookup; inline?: boolean; interactive?: boolean } = $props();
 
   const resolvedName = $derived.by(() => {
-    const candidate = (name ?? (id ? lookup?.name(id) : undefined))?.trim();
+    const candidate = (id ? lookup?.name(id) : undefined)?.trim();
     return candidate ? candidate : undefined;
   });
 </script>
 
 {#if !id}
-  {fallback}
+  None
 {:else if resolvedName && resolvedName !== id}
   <span class="entity-name" class:is-inline={inline}>
     {#if inline && interactive}

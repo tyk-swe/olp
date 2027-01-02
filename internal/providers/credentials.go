@@ -164,7 +164,7 @@ type credentialChange struct {
 // Revoking makes a version unusable in drafts, published revisions and the
 // gateways that learn it through the authority refresh, and ends its grant.
 func (s *Server) revoke(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return providerMutation(s.access, r, revokePlan, "provider.credential.revoke", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
+	return providerMutation(s.access, r, revokePlan, "provider.credential.revoke", func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
 		credentialID, err := httpkit.IDParam(r, "credential_id")
 		if err != nil {
 			return httpkit.Reply{}, err

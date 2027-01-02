@@ -67,7 +67,7 @@ export type PlaygroundValidationField =
   | 'stream'
   | 'variables';
 
-export type PlaygroundViewMode = 'single' | 'compare';
+type PlaygroundViewMode = 'single' | 'compare';
 
 export function orderCompareRouteSlugs(routes: readonly string[], activeModel: string): string[] {
   const ordered: string[] = [];

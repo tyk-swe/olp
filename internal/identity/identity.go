@@ -166,19 +166,25 @@ func (s *accountService) completeSetup(r *http.Request, tx pgx.Tx, input setupIn
 }
 
 func (s *accountService) users(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	return listPage(s, r, "SELECT "+access.UserColumns+" FROM olp.users u WHERE u.id<$1 ORDER BY u.id DESC LIMIT $2", access.ScanUser, func(u authz.User) string { return u.ID })
+}
+
+// listPage runs an identifier-ordered listing query and paginates the scanned
+// records the same way for every account listing.
+func listPage[R any](s *accountService, r *http.Request, query string, scan func(pgx.Row) (R, error), id func(R) string) (httpkit.Reply, error) {
 	p, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	rows, err := s.access.Pool.Query(r.Context(), "SELECT "+access.UserColumns+" FROM olp.users u WHERE u.id<$1 ORDER BY u.id DESC LIMIT $2", p.Before, p.Limit+1)
+	rows, err := s.access.Pool.Query(r.Context(), query, p.Before, p.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (authz.User, error) { return access.ScanUser(row) })
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (R, error) { return scan(row) })
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReplyBy(items, p, func(u authz.User) string { return u.ID }), nil
+	return httpkit.ListReplyBy(items, p, id), nil
 }
 
 func (s *accountService) user(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

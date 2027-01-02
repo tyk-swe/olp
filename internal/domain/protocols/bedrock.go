@@ -22,7 +22,7 @@ func validateBedrockToolName(name string) error {
 	return nil
 }
 
-func encodeBedrock(c *Generation, model, operation string) (Object, error) {
+func encodeBedrock(c *Generation, operation string) (Object, error) {
 	if n := c.Parameters["n"]; present(n) && !wire.IsOne(string(n)) {
 		return nil, unsupported("n")
 	}

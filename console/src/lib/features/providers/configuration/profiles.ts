@@ -3,7 +3,7 @@ import { nativeObject } from '#lib/nativeJson.js';
 import type { FieldSchema, ProviderProfilePlugin } from './providerProfiles.js';
 import type { ProviderProfile } from '#lib/domain/providers/api.js';
 
-export type PluginProfileGroup = { plugin: ProviderProfilePlugin; profiles: ProviderProfile[] };
+type PluginProfileGroup = { plugin: ProviderProfilePlugin; profiles: ProviderProfile[] };
 
 export function pluginProfileGroups(profiles: readonly ProviderProfile[]): PluginProfileGroup[] {
   const groups = new Map<string, PluginProfileGroup>();
@@ -46,7 +46,7 @@ function schemaProperties(schema: unknown): Record<string, FieldSchema> {
   if (!nativeObject(schema) || !nativeObject(schema.properties)) return {};
   return schema.properties as Record<string, FieldSchema>;
 }
-export type PluginOptionField = { name: string; schema: FieldSchema; required: boolean };
+type PluginOptionField = { name: string; schema: FieldSchema; required: boolean };
 
 export function pluginOptionFields(profile: Pick<ProviderProfile, 'options_schema'> | undefined): PluginOptionField[] {
   const schema = profile?.options_schema;

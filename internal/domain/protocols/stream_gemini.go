@@ -244,7 +244,7 @@ func streamGeminiEvents(r io.Reader, limit int, route string, emit wire.Emit, em
 		if emitDoc != nil {
 			emitNow = true
 		} else {
-			encoded = emitSortedObjectSSE("", doc.Raw(), root, "modelVersion", quotedRoute, false)
+			encoded = emitSortedObjectSSE("", doc.Raw(), root, "modelVersion", quotedRoute)
 		}
 		return nil
 	})

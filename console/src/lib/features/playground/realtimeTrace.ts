@@ -1,7 +1,7 @@
 import { captureResult } from '#lib/editing/result.js';
 import { nativeAt, nativeObject, parseNativeJSON, stringifyNativeJSON, type NativeValue } from '#lib/nativeJson.js';
 
-export type RealtimeEventRow = { position: number; phase: string; role: string; timing: string[] };
+type RealtimeEventRow = { position: number; phase: string; role: string; timing: string[] };
 
 export type RealtimeTraceResult = { ok: true; value: RealtimeEventRow[] } | { ok: false; error: string };
 

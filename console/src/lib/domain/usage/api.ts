@@ -12,16 +12,11 @@ export type UsageTelemetry = components['schemas']['UsageTelemetryResponse'];
 export type UsageTelemetryPoint = components['schemas']['TelemetryPointResponse'];
 export type UsageTelemetryBreakdown = components['schemas']['UsageTelemetryBreakdownResponse'];
 export type UsageFeedback = components['schemas']['UsageFeedbackResponse'];
-export type UsageFeedbackMetrics = components['schemas']['FeedbackMetrics'];
-export type UsageFeedbackDistribution = components['schemas']['FeedbackDistribution'];
 export type UsageFeedbackPoint = components['schemas']['FeedbackPointResponse'];
 export type UsageFeedbackBreakdown = components['schemas']['UsageFeedbackBreakdownResponse'];
 export type GuardrailAnalyticsFilters = paths['/api/v1/usage/guardrails']['get']['parameters']['query'];
 export type GuardrailAnalytics = components['schemas']['GuardrailAnalyticsResponse'];
-export type GuardrailAnalyticsMetrics = components['schemas']['GuardrailAnalyticsMetrics'];
-export type GuardrailAnalyticsPoint = components['schemas']['GuardrailAnalyticsPointResponse'];
 export type GuardrailAnalyticsBreakdown = components['schemas']['GuardrailAnalyticsBreakdownResponse'];
-export type GuardrailAnalyticsBreakdownItem = components['schemas']['GuardrailAnalyticsBreakdownItemResponse'];
 export type GuardrailOutcomeCounts = components['schemas']['GuardrailOutcomeCounts'];
 export type GuardrailBreakdownDimension = NonNullable<
   paths['/api/v1/usage/guardrails/breakdown']['get']['parameters']['query']['dimension']

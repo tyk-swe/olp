@@ -4,8 +4,8 @@ import { fail, type Outcome } from './publicGateway';
 
 export const MAX_IMAGE_ATTACHMENTS_PER_MESSAGE = 5;
 export const MAX_PLAYGROUND_PAYLOAD_BYTES = 10 * 1024 * 1024;
-export const ALLOWED_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] as const;
-export type AllowedImageMimeType = (typeof ALLOWED_IMAGE_MIME_TYPES)[number];
+const ALLOWED_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] as const;
+type AllowedImageMimeType = (typeof ALLOWED_IMAGE_MIME_TYPES)[number];
 export const IMAGE_FILE_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,.jpg,.jpeg,.png,.gif,.webp';
 export const EXPORT_BASE64_PLACEHOLDER = '<BASE64_IMAGE_DATA>';
 
@@ -69,7 +69,7 @@ export function validateImageUrl(raw: string): Outcome<PlaygroundImageAttachment
   };
 }
 
-export function validateImageAttachment(attachment: PlaygroundImageAttachment): Outcome<void> {
+function validateImageAttachment(attachment: PlaygroundImageAttachment): Outcome<void> {
   const url = attachment.url.trim();
   if (!url) return fail('Image attachment URL is required.');
   if (isDataImageUrl(url)) {

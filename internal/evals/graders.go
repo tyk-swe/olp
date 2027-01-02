@@ -16,12 +16,6 @@ import (
 // JudgeFunc runs a model-based rubric evaluation against a gateway route.
 type JudgeFunc func(ctx context.Context, routeSlug, systemPrompt, userPrompt string) (string, error)
 
-// EvaluateGraders scores a model output against all configured graders.
-// It returns each grader's individual result and true iff every grader passed.
-func EvaluateGraders(ctx context.Context, graders []GraderConfig, defaultRoute, input, output, expected string, judge JudgeFunc) ([]GraderResult, bool) {
-	return compileGraders(graders).evaluate(ctx, defaultRoute, input, output, expected, judge)
-}
-
 // Compiled once per run, then shared read-only by its item workers.
 type compiledGrader struct {
 	cfg     GraderConfig

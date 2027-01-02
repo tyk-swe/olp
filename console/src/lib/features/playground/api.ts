@@ -6,7 +6,7 @@ import { apiClient } from '#lib/session/client.js';
 
 export type PlaygroundImageAttachment = components['schemas']['PlaygroundImageAttachment'];
 export type PlaygroundMessage = components['schemas']['PlaygroundMessage'];
-export type PlaygroundToolCall = components['schemas']['PlaygroundToolCall'];
+type PlaygroundToolCall = components['schemas']['PlaygroundToolCall'];
 export type PlaygroundToolChoice = components['schemas']['PlaygroundToolChoice'];
 export type PlaygroundResponseFormat = components['schemas']['PlaygroundResponseFormat'];
 export type PlaygroundRunLimits = components['schemas']['PlaygroundRunLimits'];

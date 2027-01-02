@@ -2,12 +2,12 @@ import { captureResult } from '#lib/editing/result.js';
 import { parseNativeJSON, type NativeValue } from '#lib/nativeJson.js';
 import { validRouteSlug } from '#lib/routeIdentity.js';
 
-export interface OutcomeOk<T> {
+interface OutcomeOk<T> {
   readonly ok: true;
   readonly value: T;
 }
 
-export interface OutcomeErr {
+interface OutcomeErr {
   readonly ok: false;
   readonly error: string;
 }

@@ -195,7 +195,7 @@ func (r geminiReader) ReadResults(ctx context.Context, target Target, snapshot S
 	if err != nil {
 		return false, err
 	}
-	next, err := stream(ctx, r.transport, target, endpoint, r.transport.provider(target, target.Config, nil), batches.MaxBatchBytes,
+	next, err := stream(ctx, r.transport, target, endpoint, r.transport.provider(target, nil), batches.MaxBatchBytes,
 		func(body io.Reader, remaining int64) (batches.Cursor, int64, error) {
 			next, consumed, _, err := readPages(body, cursor, snapshot.OutputFileID, batches.PhaseOutput, parse, commit, remaining)
 			return next, consumed, err

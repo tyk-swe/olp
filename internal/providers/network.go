@@ -107,7 +107,7 @@ func (s *Server) createNetworkCredential(r *http.Request, _ authz.Principal) (ht
 }
 
 func (s *Server) revokeNetworkCredential(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return providerMutation(s.access, r, revokePlan, "provider.network_credential.revoke", nil, func(ctx context.Context, tx pgx.Tx, principal authz.Principal, current *record) (httpkit.Reply, error) {
+	return providerMutation(s.access, r, revokePlan, "provider.network_credential.revoke", func(ctx context.Context, tx pgx.Tx, principal authz.Principal, current *record) (httpkit.Reply, error) {
 		id, err := httpkit.IDParam(r, "credential_id")
 		if err != nil {
 			return httpkit.Reply{}, err

@@ -10,9 +10,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/operations"
 )
 
-func probability(v oif.Value) bool { return bounded(v, 0, 1) }
+func probability(v oif.Value) bool { return bounded(v, 1) }
 
-func bounded(v oif.Value, low, high int64) bool {
+func bounded(v oif.Value, high int64) bool {
 	if v.Kind() != oif.Number || len(v.Raw()) > 128 {
 		return false
 	}
@@ -25,7 +25,7 @@ func bounded(v oif.Value, low, high int64) bool {
 		}
 	}
 	n, ok := new(big.Rat).SetString(v.Raw())
-	return ok && n.Cmp(big.NewRat(low, 1)) >= 0 && n.Cmp(big.NewRat(high, 1)) <= 0
+	return ok && n.Sign() >= 0 && n.Cmp(big.NewRat(high, 1)) <= 0
 }
 
 func parseResult(request oif.Request, source oif.Result) (oif.View, error) {
@@ -144,7 +144,7 @@ func validSystemOneChoiceOrScore(a oif.Value, q Question, kind string) bool {
 		return false
 	}
 	legend := member(a, "legend")
-	if legend.Kind() != oif.Object || len(legend.Members()) != n || !bounded(member(a, "score"), 0, int64(n-1)) {
+	if legend.Kind() != oif.Object || len(legend.Members()) != n || !bounded(member(a, "score"), int64(n-1)) {
 		return false
 	}
 	for j, label := range q.Labels {
@@ -191,7 +191,7 @@ func validOpenAIChoiceOrScore(a oif.Value, q Question, kind string) bool {
 		}
 		return false
 	}
-	return bounded(member(a, "score"), 0, int64(n-1))
+	return bounded(member(a, "score"), int64(n-1))
 }
 
 func parseDecisionUsage(usage oif.Value) (*operations.Usage, bool) {

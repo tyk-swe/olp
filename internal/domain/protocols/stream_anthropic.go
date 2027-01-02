@@ -419,7 +419,7 @@ func streamAnthropicEvents(r io.Reader, limit int, route string, emit wire.Emit,
 			switch {
 			case !st.started:
 			case emitDoc == nil:
-				encoded = emitSortedObjectSSE(kind, doc.Raw(), root, "", "", false)
+				encoded = emitSortedObjectSSE(kind, doc.Raw(), root, "", "")
 			case keepalive != nil:
 				// Another dialect has no ping to relay.
 				keepalive()
@@ -434,9 +434,9 @@ func streamAnthropicEvents(r io.Reader, limit int, route string, emit wire.Emit,
 		} else if kind == "message_start" {
 			msg := wire.Field(root, "message")
 			msgBytes := wire.SortedJSON(doc.Raw(), msg, "model", st.quotedRoute, true, "")
-			encoded = emitSortedObjectSSE(kind, doc.Raw(), root, "message", string(msgBytes), false)
+			encoded = emitSortedObjectSSE(kind, doc.Raw(), root, "message", string(msgBytes))
 		} else {
-			encoded = emitSortedObjectSSE(kind, doc.Raw(), root, "", "", false)
+			encoded = emitSortedObjectSSE(kind, doc.Raw(), root, "", "")
 		}
 		if st.done {
 			return errStreamDone

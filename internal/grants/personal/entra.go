@@ -43,7 +43,7 @@ func (s *Store) resolveEntra(ctx context.Context, bound Binding, assertion workl
 	if bound.OAuth.EntraOBO == nil || bound.Identity.Kind != EndUserIdentity || assertion.Token() == "" || !assertion.ExpiresAt().After(time.Now()) {
 		return nil, ErrRequired
 	}
-	if _, err := liveBinding(ctx, s.pool, bound); err != nil {
+	if err := liveBinding(ctx, s.pool, bound); err != nil {
 		return nil, err
 	}
 	current, currentErr := readGrant(ctx, s.pool, bound)
@@ -72,7 +72,7 @@ func (s *Store) resolveEntra(ctx context.Context, bound Binding, assertion workl
 		if exists {
 			return s.resolveGrant(ctx, bound, "")
 		}
-		if _, err := liveBinding(ctx, conn, bound); err != nil {
+		if err := liveBinding(ctx, conn, bound); err != nil {
 			return nil, err
 		}
 		client, clientErr := s.oauthClient(ctx, bound, "", "")
@@ -89,7 +89,7 @@ func (s *Store) resolveEntra(ctx context.Context, bound Binding, assertion workl
 		if issueErr != nil {
 			return nil, errors.Join(ErrRequired, s.endFlow(ctx, item.ID, "failed"))
 		}
-		if _, err := s.completeGrant(ctx, item, attempt, issued); err != nil {
+		if err := s.completeGrant(ctx, item, attempt, issued); err != nil {
 			return nil, err
 		}
 		return []byte(issued.AccessToken), nil

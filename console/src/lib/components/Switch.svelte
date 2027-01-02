@@ -6,12 +6,11 @@
     onChange?: (checked: boolean) => void;
   };
 
-  let { checked, disabled = false, class: className, onclick, onChange, ...rest }: Props = $props();
+  let { checked, disabled = false, class: className, onChange, ...rest }: Props = $props();
 
-  function handleClick(event: MouseEvent & { currentTarget: EventTarget & HTMLButtonElement }) {
+  function handleClick() {
     if (disabled) return;
     onChange?.(!checked);
-    onclick?.(event);
   }
 </script>
 

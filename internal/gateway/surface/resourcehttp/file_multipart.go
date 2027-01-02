@@ -49,7 +49,7 @@ func (s *Service) writeMultipartFile(form *multipart.Writer, file *staging.Part)
 		name = "upload"
 	}
 	header := textproto.MIMEHeader{}
-	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, stateQuote(name)))
+	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, stateQuoteReplacer(name)))
 	contentType := opened.Artifact.ContentType
 	if contentType == "" {
 		contentType = "application/octet-stream"
@@ -120,5 +120,3 @@ func (s *Service) UploadMultipart(ctx context.Context, x *kernel.Run, p *kernel.
 }
 
 var stateQuoteReplacer = strings.NewReplacer("\\", "\\\\", `"`, "\\\"", "\r", "", "\n", "", "\x00", "").Replace
-
-func stateQuote(value string) string { return stateQuoteReplacer(value) }

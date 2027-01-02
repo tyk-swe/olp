@@ -3,8 +3,10 @@ package main
 import (
 	"errors"
 	"flag"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -73,7 +75,7 @@ func TestHealthProbeSurfacesReadinessProblem(t *testing.T) {
 
 func TestDoctorSkipConsoleBehavior(t *testing.T) {
 	t.Parallel()
-	if err := run(t.Context(), []string{"doctor", "--skip-console", "--help"}); !errors.Is(err, flag.ErrHelp) {
+	if err := runWithIO(t.Context(), []string{"doctor", "--skip-console", "--help"}, os.Getenv, io.Discard, io.Discard); !errors.Is(err, flag.ErrHelp) {
 		t.Fatalf("doctor --skip-console --help: %v, want flag.ErrHelp", err)
 	}
 	cfg := Config{

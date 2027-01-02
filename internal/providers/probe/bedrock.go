@@ -32,7 +32,7 @@ func (p *Prober) certifyBedrockIngress(ctx context.Context, t Target, model stri
 				return &Failure{Reason: CapabilityUnavailable, Detail: "InvokeModelWithResponseStream ingress supports only qualified Anthropic Claude models."}
 			}
 			return p.bedrockProbe(ctx, t, base+"invoke-with-response-stream", true, body, func(data []byte) error {
-				return readBedrockProbeStream(data, bodyLimit, true)
+				return readBedrockProbeStream(data, true)
 			})
 		}
 		return p.bedrockProbe(ctx, t, base+"invoke", false, body, func(data []byte) error {
@@ -51,7 +51,7 @@ func (p *Prober) certifyBedrockIngress(ctx context.Context, t Target, model stri
 	})
 	if tuple.Mode == "streaming" {
 		return p.bedrockProbe(ctx, t, base+"converse-stream", true, body, func(data []byte) error {
-			return readBedrockProbeStream(data, bodyLimit, false)
+			return readBedrockProbeStream(data, false)
 		})
 	}
 	return p.bedrockProbe(ctx, t, base+"converse", false, body, func(data []byte) error {
@@ -102,11 +102,11 @@ func validateBedrockImageProbe(data []byte) error {
 	return nil
 }
 
-func readBedrockProbeStream(data []byte, limit int, requireMessageStop bool) error {
+func readBedrockProbeStream(data []byte, requireMessageStop bool) error {
 	reader := bytes.NewReader(data)
 	terminal := false
 	for {
-		message, err := awsframe.ReadEvent(reader, limit)
+		message, err := awsframe.ReadEvent(reader, bodyLimit)
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				if terminal {
@@ -116,7 +116,7 @@ func readBedrockProbeStream(data []byte, limit int, requireMessageStop bool) err
 			}
 			return err
 		}
-		observation, err := protocols.ObserveBedrockEvent(&message, limit)
+		observation, err := protocols.ObserveBedrockEvent(&message, bodyLimit)
 		if err != nil {
 			return err
 		}

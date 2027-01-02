@@ -320,7 +320,7 @@ func TestReadBedrockProbeStreamInvocationMetrics(t *testing.T) {
 			encodeChunk(`{"generation":"OK","stop_reason":null}`),
 			encodeChunk(`{"generation":"","stop_reason":"stop","amazon-bedrock-invocationMetrics":{"inputTokenCount":5,"outputTokenCount":2}}`),
 		}, nil)
-		if err := readBedrockProbeStream(stream, bodyLimit, false); err != nil {
+		if err := readBedrockProbeStream(stream, false); err != nil {
 			t.Fatalf("readBedrockProbeStream returned error: %v", err)
 		}
 	})
@@ -348,7 +348,7 @@ func TestReadBedrockProbeStreamInvocationMetrics(t *testing.T) {
 	t.Run("rejects stream without terminal event", func(t *testing.T) {
 		t.Parallel()
 		stream := encodeChunk(`{"generation":"OK","stop_reason":null}`)
-		if err := readBedrockProbeStream(stream, bodyLimit, false); err == nil {
+		if err := readBedrockProbeStream(stream, false); err == nil {
 			t.Fatal("expected error when probe stream lacks terminal event")
 		}
 	})

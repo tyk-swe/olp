@@ -73,7 +73,7 @@ func (p legPlan) prepare(keyReason string) (routing.PrepareCandidate, map[string
 		return nil, nil
 	}
 	if p.mediaRequest != nil {
-		return inspectionMediaAccept(p.route, p.mediaRequest, p.input.Dialect, p.semantic, p.input.ClientContract, p.demand)
+		return inspectionMediaAccept(p.mediaRequest, p.input.Dialect, p.semantic, p.input.ClientContract, p.demand)
 	}
 	if p.unary != nil {
 		return inspectionUnaryAccept(p.route, p.named.Slug, *p.unary, p.semantic, p.input.ClientContract, p.demand)

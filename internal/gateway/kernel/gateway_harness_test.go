@@ -243,8 +243,6 @@ type harness struct {
 	gateway  Assembly
 	server   *httptest.Server
 	keyID    string
-	slotA    string
-	credA    string
 	upstream *httptest.Server
 }
 
@@ -357,7 +355,7 @@ func buildHarness(t testing.TB, cfg Config, wrap func(http.Handler) http.Handler
 	RegisterGateway(gw, stores, mux)
 	server := httptest.NewServer(wrap(mux))
 	t.Cleanup(server.Close)
-	return &harness{stores: stores, t: t, rt: rt, mock: m, sink: sink, gateway: gw, server: server, keyID: keyID, slotA: slotA, credA: credA, upstream: upstream}
+	return &harness{stores: stores, t: t, rt: rt, mock: m, sink: sink, gateway: gw, server: server, keyID: keyID, upstream: upstream}
 }
 
 // admissionAuthority builds a key with the limits a case needs.
@@ -470,7 +468,7 @@ func (h *harness) do(ctx context.Context, method, path, key string, body []byte,
 // chat reads and closes the body before it returns the response.
 //
 //bodyclose:handled
-func (h *harness) chat(key string, extra map[string]string, fields ...string) (*http.Response, map[string]any) {
+func (h *harness) chat(fields ...string) (*http.Response, map[string]any) {
 	h.t.Helper()
 	body := `{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hi"}]` + strings.Join(fields, "") + `}`
 	// Callers supply fixture overrides, not duplicate JSON members. Explicit
@@ -483,7 +481,7 @@ func (h *harness) chat(key string, extra map[string]string, fields ...string) (*
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	resp := h.do(h.t.Context(), http.MethodPost, "/v1/chat/completions", key, encoded, extra)
+	resp := h.do(h.t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, encoded, nil)
 	defer func() { _ = resp.Body.Close() }()
 	var decoded map[string]any
 	data, _ := io.ReadAll(resp.Body)

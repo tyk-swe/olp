@@ -137,7 +137,7 @@ func listCursor(query url.Values, kind string) (int, string, string, *fault.Erro
 	if cursor == "" {
 		cursor = after
 	}
-	if cursor != "" && !strings.HasPrefix(cursor, pinned.RetainedListCursorPrefix) && !validCursor(kind, cursor) {
+	if cursor != "" && !strings.HasPrefix(cursor, pinned.RetainedListCursorPrefix) && !resources.ValidLocalID(kind, cursor) {
 		param := "after_id"
 		if before != "" {
 			param = "before_id"
@@ -145,8 +145,4 @@ func listCursor(query url.Values, kind string) (int, string, string, *fault.Erro
 		return 0, "", "", fault.InvalidRequest("invalid_value", param+" must be a local resource identifier.", &param)
 	}
 	return limit, before, cursor, nil
-}
-
-func validCursor(kind, value string) bool {
-	return resources.ValidLocalID(kind, value)
 }

@@ -24,22 +24,9 @@ func (p *Runner) Stream(w http.ResponseWriter, r *http.Request, caller Caller) e
 	if err := in.validate(true); err != nil {
 		return err
 	}
-	var (
-		extraTools   []tool
-		resolvedByNm map[string]ResolvedTool
-	)
-	if in.hasAttachedTools() {
-		if p.tools == nil {
-			return problem.Fail(http.StatusServiceUnavailable, "mcp_tools_unavailable", "MCP tool execution is not available in this Playground.")
-		}
-		resolved, err := p.tools.ResolveTools(r.Context(), caller, in.MCPServers, in.Toolsets, in.toolExecutionMode())
-		if err != nil {
-			return err
-		}
-		extraTools, resolvedByNm, err = mergeAndCheckTools(in.Tools, resolved)
-		if err != nil {
-			return err
-		}
+	extraTools, resolvedByNm, err := p.attachedTools(r, caller, in)
+	if err != nil {
+		return err
 	}
 	run := p.member(r, caller, in)
 	parsed, err := in.parse("generation", "streaming", run, extraTools...)

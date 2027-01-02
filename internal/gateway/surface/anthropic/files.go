@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -140,7 +139,7 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		if !valid {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed file object.")
 		}
-		metadata, state, expires := fileMetadata(body, p.Model)
+		metadata, state := fileMetadata(body, p.Model)
 		resp.Exchange.Complete(kernel.ClassSuccess)
 		commitCtx, stopCommit := refs.CommitContext(ctx)
 		defer stopCommit()
@@ -148,7 +147,7 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 			Kind: resources.KindAnthropicFile, APIKeyID: authority.ID, RouteSlug: route.Slug,
 			ProviderID: p.Provider.ID, ProviderRevisionID: p.Provider.RevisionID, RouteRevisionID: route.RevisionID,
 			TargetID: p.Target.ID, SlotID: p.Slot.ID, CredentialID: p.Slot.CredentialID,
-			UpstreamID: upstreamID, State: state, Metadata: metadata, ExpiresAt: expires,
+			UpstreamID: upstreamID, State: state, Metadata: metadata,
 		})
 		if putErr != nil {
 			return fault.ServerError(http.StatusInternalServerError, "internal_error", "The file mapping could not be stored.")
@@ -169,13 +168,18 @@ func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use pinned.Ret
 	}, use, op)
 }
 
+// fileNotFound retires a file the provider no longer holds.
+func (s surface) fileNotFound(ctx context.Context, id string) func() *fault.Error {
+	return func() *fault.Error {
+		return s.pinned.TombstoneNotFound(ctx, id, fault.NotFoundError("not_found", "No file with this identifier exists for this key."), nil)
+	}
+}
+
 func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: http.MethodGet, Path: "files/" + url.PathEscape(res.UpstreamID), Query: filesQuery(),
-			NotFound: func() *fault.Error {
-				return s.pinned.TombstoneNotFound(ctx, res.ID, fault.NotFoundError("not_found", "No file with this identifier exists for this key."), nil)
-			},
+			NotFound: s.fileNotFound(ctx, res.ID),
 		})
 		if e != nil {
 			return e
@@ -184,9 +188,9 @@ func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 		if !valid || upstreamID != res.UpstreamID {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a mismatched file identity.")
 		}
-		metadata, state, expires := fileMetadata(body, p.Model)
+		metadata, state := fileMetadata(body, p.Model)
 		exchange.Complete(kernel.ClassSuccess)
-		if err := s.store.Update(ctx, res.ID, state, metadata, expires); err != nil {
+		if err := s.store.Update(ctx, res.ID, state, metadata, nil); err != nil {
 			return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The file refresh could not be committed.")
 		}
 		res.Metadata = metadata
@@ -204,9 +208,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Run, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		exchange, e := s.pinned.DoPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: http.MethodDelete, Path: "files/" + url.PathEscape(res.UpstreamID), Query: filesQuery(),
-			NotFound: func() *fault.Error {
-				return s.pinned.TombstoneNotFound(ctx, res.ID, fault.NotFoundError("not_found", "No file with this identifier exists for this key."), nil)
-			},
+			NotFound: s.fileNotFound(ctx, res.ID),
 		})
 		if e != nil {
 			return e
@@ -237,7 +239,7 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func fileMetadata(body []byte, model string) (json.RawMessage, string, *time.Time) {
+func fileMetadata(body []byte, model string) (json.RawMessage, string) {
 	var fields map[string]json.RawMessage
 	_ = json.Unmarshal(body, &fields)
 	meta := map[string]json.RawMessage{}
@@ -248,7 +250,7 @@ func fileMetadata(body []byte, model string) (json.RawMessage, string, *time.Tim
 		}
 	}
 	encoded, _ := json.Marshal(meta)
-	return encoded, "available", nil
+	return encoded, "available"
 }
 
 func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {

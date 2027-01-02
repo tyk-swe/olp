@@ -50,7 +50,7 @@ func (s stateSurface) createBatch(w http.ResponseWriter, r *http.Request) {
 		Limits:     s.kernel.Limits,
 		Guardrails: true,
 	}, func(ctx context.Context) *fault.Error {
-		reply, exchange, err := s.submit(ctx, x, authority, p, bound, file)
+		reply, exchange, err := s.submit(ctx, x, p, bound, file)
 		if err != nil {
 			return err
 		}
@@ -93,11 +93,10 @@ func bindInputFile(input batchInput, file *resources.Resource) (batchInput, *fau
 	}
 	input.Upstream = rewritten
 	input.Expected = new(int64(metadata.Manifest.LineCount))
-	input.UpstreamFile = upstreamFile
 	return input, nil
 }
 
-func (s stateSurface) submit(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, p *kernel.Pin, input batchInput, file *resources.Resource) ([]byte, *kernel.PinnedExchange, *fault.Error) {
+func (s stateSurface) submit(ctx context.Context, x *kernel.Run, p *kernel.Pin, input batchInput, file *resources.Resource) ([]byte, *kernel.PinnedExchange, *fault.Error) {
 	localInputFile, upstreamFile := inputFiles(file)
 	endpoint, endpointErr := p.Provider.Connector().ResourceURL(p.Model, "models/"+url.PathEscape(p.Provider.Connector().Model(p.Model))+":batchGenerateContent", nil)
 	if endpointErr != nil {

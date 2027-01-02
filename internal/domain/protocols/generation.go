@@ -195,7 +195,7 @@ func encodeGenerationFields(c *Generation, family wire.Format, model, operation 
 	}
 	switch family {
 	case wire.Bedrock, wire.BedrockCount:
-		return encodeBedrock(c, model, operation)
+		return encodeBedrock(c, operation)
 	case wire.Chat:
 		return encodeOpenAIChat(c, model)
 	case wire.InputTokens:

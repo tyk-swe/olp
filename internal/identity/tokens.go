@@ -147,19 +147,7 @@ func scanManagementToken(row pgx.Row) (managementTokenRecord, error) {
 }
 
 func (s *accountService) managementTokens(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	p, err := httpkit.Page(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	rows, err := s.access.Pool.Query(r.Context(), "SELECT "+managementTokenColumns+managementTokenFrom+" WHERE t.id<$1 ORDER BY t.id DESC LIMIT $2", p.Before, p.Limit+1)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (managementTokenRecord, error) { return scanManagementToken(row) })
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.ListReplyBy(items, p, func(rec managementTokenRecord) string { return rec.ID }), nil
+	return listPage(s, r, "SELECT "+managementTokenColumns+managementTokenFrom+" WHERE t.id<$1 ORDER BY t.id DESC LIMIT $2", scanManagementToken, func(rec managementTokenRecord) string { return rec.ID })
 }
 
 func (s *accountService) managementToken(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

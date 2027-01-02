@@ -15,7 +15,6 @@ export type RequestExportJobListResponse = components['schemas']['RequestExportJ
 export type CreateRequestExportRequest = components['schemas']['CreateRequestExportRequest'];
 export type ExportFieldRestrictions = components['schemas']['ExportFieldRestrictionsResponse'];
 export type JsonlExportFormat = 'eval_record' | 'openai_messages';
-export type RequestExportFormat = 'csv' | 'jsonl';
 
 export async function getRequest(requestId: string, signal?: AbortSignal): Promise<RequestDetail> {
   return unwrap(

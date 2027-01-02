@@ -15,7 +15,7 @@ import type { PlaygroundResponseSchema, PlaygroundTool } from './validation';
 
 export type ExportLanguage = 'curl' | 'python' | 'typescript';
 
-export type AudioTranslationExportInput = {
+type AudioTranslationExportInput = {
   fileName?: string;
   prompt?: string;
   temperature?: string;
@@ -107,7 +107,7 @@ function shellSingleQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-export function compactRoutingOverrides(routing?: Record<string, unknown>): string | undefined {
+function compactRoutingOverrides(routing?: Record<string, unknown>): string | undefined {
   if (!routing || !isJsonObject(routing)) return undefined;
   const compacted: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(routing)) {

@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -14,49 +12,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/management"
 )
-
-func TestParseIncludeDocument(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name    string
-		query   string
-		want    bool
-		wantErr bool
-	}{
-		{name: "omitted defaults false", query: "", want: false},
-		{name: "empty defaults false", query: "?include_document=", want: false},
-		{name: "explicit false", query: "?include_document=false", want: false},
-		{name: "explicit true", query: "?include_document=true", want: true},
-		{name: "invalid yes", query: "?include_document=yes", wantErr: true},
-		{name: "invalid number", query: "?include_document=2", wantErr: true},
-		{name: "invalid string", query: "?include_document=nope", wantErr: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			req := httptest.NewRequest(http.MethodGet, "/api/v1/pricing/sources/01990000-0000-7000-8000-000000000001/snapshots"+tc.query, nil)
-			got, err := parseIncludeDocument(req)
-			if tc.wantErr {
-				p, ok := errors.AsType[*problem.Problem](err)
-				if !ok || p.Status != http.StatusBadRequest || p.Code != "invalid_query" {
-					t.Fatalf("parseIncludeDocument(%q) error = %v, want 400 invalid_query", tc.query, err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("parseIncludeDocument(%q) unexpected error: %v", tc.query, err)
-			}
-			if got != tc.want {
-				t.Fatalf("parseIncludeDocument(%q) = %v, want %v", tc.query, got, tc.want)
-			}
-		})
-	}
-}
 
 func TestScanSnapshotMetaOmitsDocumentWithoutUnmarshal(t *testing.T) {
 	t.Parallel()

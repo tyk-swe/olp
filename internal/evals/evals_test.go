@@ -29,7 +29,7 @@ func TestEvaluateGraders(t *testing.T) {
 		{Name: "sub", Type: GraderSubstring, Value: "world"},
 		{Name: "rx", Type: GraderRegex, Pattern: `(?i)hello, \w+!`},
 	}
-	results, passed := EvaluateGraders(ctx, graders, "route-1", "", "  hello, world!  ", "Hello, World!", nil)
+	results, passed := compileGraders(graders).evaluate(ctx, "route-1", "", "  hello, world!  ", "Hello, World!", nil)
 	if !passed {
 		t.Fatalf("expected all deterministic graders to pass, got: %+v", results)
 	}
@@ -40,11 +40,11 @@ func TestEvaluateGraders(t *testing.T) {
 	// JSON schema grader
 	schema := json.RawMessage(`{"type":"object","properties":{"answer":{"type":"string"},"confidence":{"type":"number"}},"required":["answer"]}`)
 	schemaGraders := []GraderConfig{{Name: "schema", Type: GraderJSONSchema, Schema: schema}}
-	resOK, ok := EvaluateGraders(ctx, schemaGraders, "route-1", "", "```json\n{\"answer\":\"yes\",\"confidence\":0.9}\n```", "", nil)
+	resOK, ok := compileGraders(schemaGraders).evaluate(ctx, "route-1", "", "```json\n{\"answer\":\"yes\",\"confidence\":0.9}\n```", "", nil)
 	if !ok {
 		t.Fatalf("expected valid JSON schema output to pass, got: %+v", resOK)
 	}
-	resBad, ok := EvaluateGraders(ctx, schemaGraders, "route-1", "", `{"confidence":0.9}`, "", nil)
+	resBad, ok := compileGraders(schemaGraders).evaluate(ctx, "route-1", "", `{"confidence":0.9}`, "", nil)
 	if ok || resBad[0].Passed {
 		t.Fatalf("expected missing required field to fail JSON schema grader, got: %+v", resBad)
 	}
@@ -54,7 +54,7 @@ func TestEvaluateGraders(t *testing.T) {
 	judge := func(_ context.Context, _, _, _ string) (string, error) {
 		return `{"pass": true, "score": 0.95, "reason": "Very polite tone."}`, nil
 	}
-	resRubric, ok := EvaluateGraders(ctx, rubricGraders, "route-1", "hi", "Hello, how can I help?", "", judge)
+	resRubric, ok := compileGraders(rubricGraders).evaluate(ctx, "route-1", "hi", "Hello, how can I help?", "", judge)
 	if !ok || resRubric[0].Score != 0.95 {
 		t.Fatalf("expected rubric grader to pass with score 0.95, got: %+v", resRubric)
 	}

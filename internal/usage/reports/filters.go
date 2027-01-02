@@ -219,28 +219,34 @@ func appendAttributionFilters(q *filterQuery, column string, key, value *string,
 // dimensions appends the dimension filters, which are spelled identically in
 // the fact table, the hourly rollup and the boundary probe.
 func (f Filters) dimensions(q *filterQuery) {
+	f.dimensionFilters(q, "", "")
+}
+
+// dimensionFilters appends the dimension predicates, qualifying columns with
+// the request and attempt table prefixes of the statement being built.
+func (f Filters) dimensionFilters(q *filterQuery, request, attempt string) {
 	if !f.Projects.all {
-		q.push(" AND api_key_id IN (SELECT id FROM olp.api_keys WHERE project_id = ANY(" + q.bind(f.Projects.ids) + "::uuid[]))")
+		q.push(" AND " + request + "api_key_id IN (SELECT id FROM olp.api_keys WHERE project_id = ANY(" + q.bind(f.Projects.ids) + "::uuid[]))")
 	}
 	if f.Route != nil {
-		q.pushBind(" AND route_slug = ", *f.Route)
+		q.pushBind(" AND "+request+"route_slug = ", *f.Route)
 	}
 	if f.ProviderID != nil {
-		q.pushBind(" AND provider_id = ", *f.ProviderID)
+		q.pushBind(" AND "+attempt+"provider_id = ", *f.ProviderID)
 	}
 	if len(f.providerIDs) > 0 {
-		q.push(" AND provider_id = ANY(" + q.bind(f.providerIDs) + "::uuid[])")
+		q.push(" AND " + attempt + "provider_id = ANY(" + q.bind(f.providerIDs) + "::uuid[])")
 	}
 	if f.Model != nil {
-		q.pushBind(" AND upstream_model = ", *f.Model)
+		q.pushBind(" AND "+attempt+"upstream_model = ", *f.Model)
 	}
 	if f.APIKey != nil {
-		q.pushBind(" AND api_key_id = ", *f.APIKey)
+		q.pushBind(" AND "+request+"api_key_id = ", *f.APIKey)
 	}
 	if f.Operation != nil {
-		q.pushBind(" AND operation = ", *f.Operation)
+		q.pushBind(" AND "+request+"operation = ", *f.Operation)
 	}
-	f.attributionFilter(q, "attribution")
+	f.attributionFilter(q, request+"attribution")
 }
 
 func (f Filters) attributionFilter(q *filterQuery, column string) {
