@@ -8,6 +8,7 @@ import (
 
 	codemode "github.com/tyk-swe/olp/internal/code"
 	codecloak "github.com/tyk-swe/olp/internal/code/cloak"
+	codepacing "github.com/tyk-swe/olp/internal/code/pacing"
 	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
 	"github.com/tyk-swe/olp/internal/gateway/code/research"
@@ -31,11 +32,13 @@ type Runtime interface {
 }
 
 type Services struct {
-	Runner       Runner
-	Ledger       Ledger
-	Authorizer   Authorizer
-	Research     research.Ledger
-	ResearchAuth research.Authorizer
+	Runner        Runner
+	Ledger        Ledger
+	Authorizer    Authorizer
+	Research      research.Ledger
+	ResearchAuth  research.Authorizer
+	CodexPacer    *codepacing.CodexPacer
+	TransportPool *egress.ScopedTransportPool
 }
 
 type Dependencies struct {
@@ -69,7 +72,7 @@ type Forwarder struct {
 	pool            *egress.ScopedTransportPool
 	cloak           *codecloak.Engine
 	betaMetrics     *betaGuardMetrics
-	pacer           *codexPacer
+	pacer           *codepacing.CodexPacer
 	refresh         refreshCoordinator
 	auth            *transport.Auth
 	log             *slog.Logger
@@ -89,11 +92,13 @@ func resolveServices(services Services) Services {
 		researchAuth, _ = services.Authorizer.(research.Authorizer)
 	}
 	return Services{
-		Runner:       services.Runner,
-		Ledger:       services.Ledger,
-		Authorizer:   services.Authorizer,
-		Research:     researchLedger,
-		ResearchAuth: researchAuth,
+		Runner:        services.Runner,
+		Ledger:        services.Ledger,
+		Authorizer:    services.Authorizer,
+		Research:      researchLedger,
+		ResearchAuth:  researchAuth,
+		CodexPacer:    services.CodexPacer,
+		TransportPool: services.TransportPool,
 	}
 }
 
@@ -104,9 +109,13 @@ func New(deps Dependencies) *Forwarder {
 		now = time.Now
 	}
 	cloak := codecloak.NewEngine(now)
-	var pool *egress.ScopedTransportPool
-	if deps.Egress != nil {
+	pool := services.TransportPool
+	if pool == nil && deps.Egress != nil {
 		pool = egress.NewScopedTransportPool(*deps.Egress, defaultTransportPoolCapacity)
+	}
+	pacer := services.CodexPacer
+	if pacer == nil {
+		pacer = codepacing.NewCodexPacer()
 	}
 	return &Forwarder{
 		runner:   services.Runner,
@@ -119,7 +128,7 @@ func New(deps Dependencies) *Forwarder {
 			Log: deps.Log, Now: now, MaxBodyBytes: deps.MaxBodyBytes, HeaderTimeout: deps.HeaderTimeout,
 		}),
 		runtime: deps.Runtime, sink: deps.Sink, admission: deps.Admission, gate: deps.Gate, egress: deps.Egress,
-		pool: pool, cloak: cloak, betaMetrics: newBetaGuardMetrics(), pacer: newCodexPacer(), auth: deps.Auth, log: deps.Log, now: now, retrySleep: sleepWithContext,
+		pool: pool, cloak: cloak, betaMetrics: newBetaGuardMetrics(), pacer: pacer, auth: deps.Auth, log: deps.Log, now: now, retrySleep: sleepWithContext,
 		maxBody: deps.MaxBodyBytes, headerTimeout: deps.HeaderTimeout,
 	}
 }

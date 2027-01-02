@@ -22,6 +22,7 @@ import (
 	"github.com/tyk-swe/olp/internal/code/auth/claude"
 	"github.com/tyk-swe/olp/internal/code/auth/codex"
 	"github.com/tyk-swe/olp/internal/code/client"
+	codepacing "github.com/tyk-swe/olp/internal/code/pacing"
 	"github.com/tyk-swe/olp/internal/code/sessions"
 	codewire "github.com/tyk-swe/olp/internal/code/wire"
 	providerconfig "github.com/tyk-swe/olp/internal/connectors/config"
@@ -315,7 +316,7 @@ func TestExhaustedRecoveryAndRepeatObserveDeduplicateCooldownEscalation(t *testi
 		ledger := &fakeCodeLedger{}
 		attempt := codexAttempt(t, ledger, now)
 		attempt.adapter = code.AdapterCodex
-		attempt.forwarder.pacer = newCodexPacer()
+		attempt.forwarder.pacer = codepacing.NewCodexPacer()
 		attempt.permit.InitialRecovery = true
 		attempt.end.dispatched = true
 
@@ -347,7 +348,7 @@ func TestExhaustedRecoveryAndRepeatObserveDeduplicateCooldownEscalation(t *testi
 		ledger := &fakeCodeLedger{}
 		attempt := codexAttempt(t, ledger, now)
 		attempt.adapter = code.AdapterCodex
-		attempt.forwarder.pacer = newCodexPacer()
+		attempt.forwarder.pacer = codepacing.NewCodexPacer()
 		attempt.end.dispatched = true
 
 		headers := http.Header{"Retry-After": []string{"10"}}

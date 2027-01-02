@@ -112,6 +112,8 @@ func (r *running) codeWorkers() []func(context.Context) {
 		Authorizer:        &accounts.Authorizer{Pool: pool, Credentials: core.rt, Plugins: core.pluginHost},
 		CredentialRefused: core.rt.CredentialRefused,
 		Egress:            core.policy,
+		TransportPool:     core.codePool,
+		CodexPacer:        core.codexPacer,
 		NetworkSecret: func(ctx context.Context, providerID, credentialID string) ([]byte, error) {
 			return core.rt.NetworkSecret(ctx, nil, providerID, credentialID)
 		},

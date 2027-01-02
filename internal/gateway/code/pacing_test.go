@@ -3,7 +3,6 @@ package code
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +20,7 @@ import (
 	codeadapter "github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/auth/codex"
 	"github.com/tyk-swe/olp/internal/code/cloak"
+	codepacing "github.com/tyk-swe/olp/internal/code/pacing"
 	"github.com/tyk-swe/olp/internal/code/plans"
 	"github.com/tyk-swe/olp/internal/code/sessions"
 	providerconfig "github.com/tyk-swe/olp/internal/connectors/config"
@@ -31,123 +31,10 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func TestCodexPacerSpacingEscalationAndReset(t *testing.T) {
-	t.Parallel()
-
-	p := newCodexPacer()
-	now := time.Date(2026, 12, 19, 4, 0, 0, 0, time.UTC)
-
-	if d := p.ReserveDelay("acct-1", now); d != 0 {
-		t.Fatalf("first dispatch delay = %v, want 0", d)
-	}
-	burst := p.ReserveDelay("acct-1", now)
-	if burst < codexPacerBaseGap || burst >= codexPacerBaseGap+codexPacerJitterSpan {
-		t.Fatalf("burst delay = %v, want [%v, %v)", burst, codexPacerBaseGap, codexPacerBaseGap+codexPacerJitterSpan)
-	}
-	if d := p.ReserveDelay("acct-2", now); d != 0 {
-		t.Fatalf("independent account should not wait, got %v", d)
-	}
-	if d := p.ReserveDelay("acct-1", now.Add(time.Minute)); d != 0 {
-		t.Fatalf("normal spaced turn should have 0 delay, got %v", d)
-	}
-
-	base := codeadapter.Classification{
-		Class:    codemode.CooldownRate,
-		Scope:    codeadapter.ScopeCredential,
-		RetryAt:  now.Add(10 * time.Second),
-		Envelope: "edge_cloudflare_challenge",
-	}
-	first := p.EscalateCooldown("acct-1", base, now)
-	if !first.RetryAt.Equal(base.RetryAt) {
-		t.Fatalf("first transient failure altered RetryAt: %v want %v", first.RetryAt, base.RetryAt)
-	}
-	second := p.EscalateCooldown("acct-1", base, now.Add(time.Second))
-	if got := second.RetryAt.Sub(now.Add(time.Second)); got != 20*time.Second || !second.EvictEdgePool {
-		t.Fatalf("second transient failure = %+v (delta=%v), want 20s and EvictEdgePool", second, got)
-	}
-	third := p.EscalateCooldown("acct-1", base, now.Add(2*time.Second))
-	if got := third.RetryAt.Sub(now.Add(2 * time.Second)); got != 40*time.Second {
-		t.Fatalf("third transient failure delta = %v, want 40s", got)
-	}
-
-	quota := codeadapter.Classification{
-		Class:   codemode.CooldownQuota,
-		Scope:   codeadapter.ScopeCredential,
-		RetryAt: now.Add(2 * time.Hour),
-	}
-	if got := p.EscalateCooldown("acct-1", quota, now.Add(3*time.Second)); !got.RetryAt.Equal(quota.RetryAt) {
-		t.Fatalf("quota cooldown must not escalate: %+v", got)
-	}
-
-	p.RecordSuccess("acct-1", now.Add(4*time.Second))
-	afterSuccess := p.EscalateCooldown("acct-1", base, now.Add(5*time.Second))
-	if !afterSuccess.RetryAt.Equal(base.RetryAt) {
-		t.Fatalf("cooldown after success reset = %v, want unescalated %v", afterSuccess.RetryAt, base.RetryAt)
-	}
-}
-
-func TestCodexPacerBoundedLRUEvictionAtCapacity(t *testing.T) {
-	t.Parallel()
-
-	p := newCodexPacer()
-	now := time.Date(2026, 12, 19, 4, 0, 0, 0, time.UTC)
-
-	for i := range codexPacerMaxEntries {
-		id := fmt.Sprintf("acct-%04d", i)
-		p.ReserveDelay(id, now.Add(time.Duration(i)*time.Millisecond))
-	}
-	if got := len(p.entries); got != codexPacerMaxEntries {
-		t.Fatalf("entries len = %d, want %d", got, codexPacerMaxEntries)
-	}
-
-	// Touch acct-0000 and escalate acct-0001 so acct-0002 becomes the least recently active entry.
-	activeAt := now.Add(10 * time.Second)
-	p.ReserveDelay("acct-0000", activeAt)
-	base := codeadapter.Classification{
-		Class:   codemode.CooldownRate,
-		Scope:   codeadapter.ScopeCredential,
-		RetryAt: activeAt.Add(10 * time.Second),
-	}
-	p.EscalateCooldown("acct-0001", base, activeAt)
-	p.EscalateCooldown("acct-0001", base, activeAt.Add(time.Second))
-
-	// Inserting a 4097th account must evict only acct-0002 and keep the remaining 4095 active entries.
-	overflowAt := activeAt.Add(2 * time.Second)
-	if d := p.ReserveDelay("acct-overflow", overflowAt); d != 0 {
-		t.Fatalf("overflow first dispatch delay = %v, want 0", d)
-	}
-	if got := len(p.entries); got != codexPacerMaxEntries {
-		t.Fatalf("entries len after overflow = %d, want %d (must not wipe map)", got, codexPacerMaxEntries)
-	}
-	if _, exists := p.entries["acct-0002"]; exists {
-		t.Fatal("least recently active entry acct-0002 should have been evicted")
-	}
-	if _, exists := p.entries["acct-0000"]; !exists {
-		t.Fatal("recently active entry acct-0000 was unexpectedly evicted")
-	}
-	if _, exists := p.entries["acct-0001"]; !exists {
-		t.Fatal("recently escalated entry acct-0001 was unexpectedly evicted")
-	}
-
-	// Verify acct-0001 preserved its streak (next escalation is streak=3 => 40s, not streak=1 => 10s).
-	third := p.EscalateCooldown("acct-0001", codeadapter.Classification{
-		Class:   codemode.CooldownRate,
-		Scope:   codeadapter.ScopeCredential,
-		RetryAt: overflowAt.Add(10 * time.Second),
-	}, overflowAt)
-	if got := third.RetryAt.Sub(overflowAt); got != 40*time.Second {
-		t.Fatalf("acct-0001 escalation after overflow = %v, want 40s", got)
-	}
-	// Verify acct-0000 is still paced relative to its recent dispatch.
-	if d := p.ReserveDelay("acct-0000", activeAt); d < codexPacerBaseGap {
-		t.Fatalf("acct-0000 burst delay after overflow = %v, want >= %v", d, codexPacerBaseGap)
-	}
-}
-
 func TestCodexPacerConcurrentRetryInPlaceThrottling(t *testing.T) {
 	t.Parallel()
 
-	p := newCodexPacer()
+	p := codepacing.NewCodexPacer()
 	now := time.Date(2026, 12, 19, 4, 0, 0, 0, time.UTC)
 	retryAt := now.Add(500 * time.Millisecond)
 
@@ -167,15 +54,15 @@ func TestCodexPacerConcurrentRetryInPlaceThrottling(t *testing.T) {
 	wg.Wait()
 
 	slices.Sort(delays)
-	// First caller must wait at least (retryAt - callAt) + streak-1 minimum gap (2 * codexPacerBaseGap).
-	minFirst := retryAt.Sub(callAt) + (codexPacerBaseGap << 1)
+	// First caller must wait at least (retryAt - callAt) + streak-1 minimum gap (2 * CodexBaseGap).
+	minFirst := retryAt.Sub(callAt) + (codepacing.CodexBaseGap << 1)
 	if delays[0] < minFirst {
 		t.Fatalf("smallest concurrent delay = %v, want >= %v", delays[0], minFirst)
 	}
 	// Each subsequent caller must be spaced at least streak-1 minimum gap beyond the previous caller.
 	for i := 1; i < callers; i++ {
-		if step := delays[i] - delays[i-1]; step < codexPacerBaseGap<<1 {
-			t.Fatalf("concurrent delay step[%d] = %v, want >= %v (delays=%v)", i, step, codexPacerBaseGap<<1, delays)
+		if step := delays[i] - delays[i-1]; step < codepacing.CodexBaseGap<<1 {
+			t.Fatalf("concurrent delay step[%d] = %v, want >= %v (delays=%v)", i, step, codepacing.CodexBaseGap<<1, delays)
 		}
 	}
 
@@ -183,48 +70,8 @@ func TestCodexPacerConcurrentRetryInPlaceThrottling(t *testing.T) {
 	f := &Forwarder{pacer: p}
 	nonCodex := &codeAttempt{attemptSpec: attemptSpec{adapter: codemode.AdapterClaude, permit: sessions.Permit{Account: codemode.Account{ID: "claude-acct"}}}}
 	f.recordCodexThrottle(nonCodex, now, retryAt)
-	if _, exists := p.entries["claude-acct"]; exists {
-		t.Fatal("non-Codex adapter should not record throttle in codexPacer")
-	}
-}
-
-func TestCodexPacerZeroValueInitialization(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 12, 19, 4, 0, 0, 0, time.UTC)
-
-	p := &codexPacer{}
-	p.RecordSuccess("acct-absent", now)
-	if p.entries != nil {
-		t.Fatalf("RecordSuccess on absent account allocated entries map: %#v", p.entries)
-	}
-
-	if d := p.ReserveDelay("acct-1", now); d != 0 {
-		t.Fatalf("first ReserveDelay on zero-value pacer = %v, want 0", d)
-	}
-	if p.entries == nil {
-		t.Fatal("ReserveDelay did not initialize entries map")
-	}
-	if burst := p.ReserveDelay("acct-1", now); burst < codexPacerBaseGap || burst >= codexPacerBaseGap+codexPacerJitterSpan {
-		t.Fatalf("burst delay on zero-value pacer = %v, want [%v, %v)", burst, codexPacerBaseGap, codexPacerBaseGap+codexPacerJitterSpan)
-	}
-
-	pEscalate := &codexPacer{}
-	base := codeadapter.Classification{
-		Class:   codemode.CooldownRate,
-		Scope:   codeadapter.ScopeCredential,
-		RetryAt: now.Add(10 * time.Second),
-	}
-	first := pEscalate.EscalateCooldown("acct-2", base, now)
-	if pEscalate.entries == nil {
-		t.Fatal("EscalateCooldown did not initialize entries map")
-	}
-	if !first.RetryAt.Equal(base.RetryAt) {
-		t.Fatalf("first EscalateCooldown altered RetryAt = %v, want %v", first.RetryAt, base.RetryAt)
-	}
-	second := pEscalate.EscalateCooldown("acct-2", base, now.Add(time.Second))
-	if got := second.RetryAt.Sub(now.Add(time.Second)); got != 20*time.Second || !second.EvictEdgePool {
-		t.Fatalf("second EscalateCooldown = %+v (delta=%v), want 20s and EvictEdgePool", second, got)
+	if d := p.ReserveDelay("claude-acct", now); d != 0 {
+		t.Fatalf("non-Codex adapter should not record throttle in CodexPacer, got delay %v", d)
 	}
 }
 
@@ -266,7 +113,7 @@ func TestForwarderCodexPacingGuards(t *testing.T) {
 		{
 			name: "nil attempt",
 			forwarder: &Forwarder{
-				pacer: newCodexPacer(),
+				pacer: codepacing.NewCodexPacer(),
 				now:   func() time.Time { return now },
 			},
 			attempt: nil,
@@ -274,7 +121,7 @@ func TestForwarderCodexPacingGuards(t *testing.T) {
 		{
 			name: "non-codex adapter",
 			forwarder: &Forwarder{
-				pacer: newCodexPacer(),
+				pacer: codepacing.NewCodexPacer(),
 				now:   func() time.Time { return now },
 			},
 			attempt: &codeAttempt{
@@ -289,7 +136,7 @@ func TestForwarderCodexPacingGuards(t *testing.T) {
 		{
 			name: "empty account id",
 			forwarder: &Forwarder{
-				pacer: newCodexPacer(),
+				pacer: codepacing.NewCodexPacer(),
 				now:   func() time.Time { return now },
 			},
 			attempt: validAttempt(""),
@@ -309,8 +156,10 @@ func TestForwarderCodexPacingGuards(t *testing.T) {
 			if !got.RetryAt.Equal(base.RetryAt) || got.EvictEdgePool {
 				t.Fatalf("escalateCodexCooldown modified classification: %+v", got)
 			}
-			if tc.forwarder != nil && tc.forwarder.pacer != nil && len(tc.forwarder.pacer.entries) != 0 {
-				t.Fatalf("guarded call mutated pacer entries: %#v", tc.forwarder.pacer.entries)
+			if tc.forwarder != nil && tc.forwarder.pacer != nil {
+				if d := tc.forwarder.pacer.ReserveDelay("acct-1", now); d != 0 {
+					t.Fatalf("guarded call mutated pacer state for acct-1: delay = %v", d)
+				}
 			}
 		})
 	}
@@ -321,7 +170,7 @@ func TestForwarderCodexPacingGuards(t *testing.T) {
 		var slept []time.Duration
 		sleepErr := error(nil)
 		f := &Forwarder{
-			pacer: newCodexPacer(),
+			pacer: codepacing.NewCodexPacer(),
 			now:   func() time.Time { return now },
 			retrySleep: func(_ context.Context, d time.Duration) error {
 				slept = append(slept, d)
@@ -340,8 +189,8 @@ func TestForwarderCodexPacingGuards(t *testing.T) {
 		if err := f.paceCodex(context.Background(), attempt); err != nil {
 			t.Fatalf("second paceCodex error = %v", err)
 		}
-		if len(slept) != 1 || slept[0] < codexPacerBaseGap || slept[0] >= codexPacerBaseGap+codexPacerJitterSpan {
-			t.Fatalf("second paceCodex slept %v, want 1 duration in [%v, %v)", slept, codexPacerBaseGap, codexPacerBaseGap+codexPacerJitterSpan)
+		if len(slept) != 1 || slept[0] < codepacing.CodexBaseGap || slept[0] >= codepacing.CodexBaseGap+codepacing.CodexJitterSpan {
+			t.Fatalf("second paceCodex slept %v, want 1 duration in [%v, %v)", slept, codepacing.CodexBaseGap, codepacing.CodexBaseGap+codepacing.CodexJitterSpan)
 		}
 
 		sleepErr = errors.New("canceled")
@@ -386,7 +235,7 @@ func TestDispatchCodeHTTPPacesInPlaceRetriesAndSkipsZstdStreak(t *testing.T) {
 		var sleeps []time.Duration
 		f := &Forwarder{
 			egress: policy,
-			pacer:  newCodexPacer(),
+			pacer:  codepacing.NewCodexPacer(),
 			now:    func() time.Time { return now },
 			retrySleep: func(_ context.Context, d time.Duration) error {
 				sleeps = append(sleeps, d)
@@ -437,8 +286,8 @@ func TestDispatchCodeHTTPPacesInPlaceRetriesAndSkipsZstdStreak(t *testing.T) {
 		if sleeps[0] != time.Second {
 			t.Fatalf("first sleep (in-place backoff) = %v, want 1s", sleeps[0])
 		}
-		if sleeps[1] < time.Second+(codexPacerBaseGap<<1) {
-			t.Fatalf("second sleep (paceCodex after throttle) = %v, want >= %v", sleeps[1], time.Second+(codexPacerBaseGap<<1))
+		if sleeps[1] < time.Second+(codepacing.CodexBaseGap<<1) {
+			t.Fatalf("second sleep (paceCodex after throttle) = %v, want >= %v", sleeps[1], time.Second+(codepacing.CodexBaseGap<<1))
 		}
 	})
 
@@ -446,7 +295,7 @@ func TestDispatchCodeHTTPPacesInPlaceRetriesAndSkipsZstdStreak(t *testing.T) {
 		t.Parallel()
 		f := &Forwarder{
 			egress: policy,
-			pacer:  newCodexPacer(),
+			pacer:  codepacing.NewCodexPacer(),
 			cloak:  cloak.NewEngine(func() time.Time { return now }),
 			now:    func() time.Time { return now },
 			retrySleep: func(context.Context, time.Duration) error {
@@ -491,8 +340,13 @@ func TestDispatchCodeHTTPPacesInPlaceRetriesAndSkipsZstdStreak(t *testing.T) {
 		if calls.Load() != 2 {
 			t.Fatalf("upstream calls = %d, want 2", calls.Load())
 		}
-		if entry := f.pacer.entries["acct-zstd"]; entry != nil && entry.streak != 0 {
-			t.Fatalf("zstd refusal incremented streak to %d, want 0", entry.streak)
+		base := codeadapter.Classification{
+			Class:   codemode.CooldownRate,
+			Scope:   codeadapter.ScopeCredential,
+			RetryAt: now.Add(10 * time.Second),
+		}
+		if got := f.pacer.EscalateCooldown("acct-zstd", base, now); !got.RetryAt.Equal(base.RetryAt) {
+			t.Fatalf("zstd refusal incremented failure streak: first escalation RetryAt = %v, want %v", got.RetryAt, base.RetryAt)
 		}
 	})
 }
@@ -655,8 +509,8 @@ func TestCodeWSLoopPacesTurnsAndCleansUpOnCanceledPace(t *testing.T) {
 		if !ok || genCtx == nil {
 			t.Fatalf("handleClient failed on paced Codex turn (refusals=%v)", ledger.refusals)
 		}
-		if len(pacedDelays) != 1 || pacedDelays[0] < codexPacerBaseGap {
-			t.Fatalf("paced delays = %v, want 1 delay >= %v", pacedDelays, codexPacerBaseGap)
+		if len(pacedDelays) != 1 || pacedDelays[0] < codepacing.CodexBaseGap {
+			t.Fatalf("paced delays = %v, want 1 delay >= %v", pacedDelays, codepacing.CodexBaseGap)
 		}
 		if !slices.Equal(ledger.events, []string{"pace", "dispatch"}) {
 			t.Fatalf("event order = %v, want [pace dispatch]", ledger.events)
