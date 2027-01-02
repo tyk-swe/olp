@@ -276,6 +276,7 @@ func TestPaidRunnerSettlement(t *testing.T) {
 				slot:  routing.Slot{ID: "billing", CredentialID: new("credential"), CredentialVersion: new(1)},
 				price: rates.NewRoutingPrice(rates.RoutingPrice{}),
 			}
+			a.authority.DelegationAgentID, a.authority.DelegationPairDigest = "agent", "pair"
 			r := subscriberRequest(t, t.Context(), "v1/chat/completions", tc.model, a.stream)
 			raw, err := io.ReadAll(r.Body)
 			if err != nil {
@@ -300,6 +301,9 @@ func TestPaidRunnerSettlement(t *testing.T) {
 			}
 			if len(ledger.settlements) != 1 || len(sink.event.Attempts) != 1 {
 				t.Fatalf("settlements %v, event %+v", ledger.settlements, sink.event)
+			}
+			if sink.event.AgentPrincipalID != "agent" || sink.event.DelegationPairDigest != "pair" {
+				t.Fatalf("delegated paid spend is accounted to agent %q pair %q", sink.event.AgentPrincipalID, sink.event.DelegationPairDigest)
 			}
 			fact, total := sink.event.Attempts[0], ledger.settlements[0].Total
 			if fact.SlotID != "billing" || (sink.event.Outcome == "success") != tc.success || fact.UsageComplete != tc.success || fact.BillingUncertain == tc.success || (total != nil) != tc.success || total != nil && *total != 5 {
