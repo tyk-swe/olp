@@ -404,15 +404,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: $/.github/actions/setup
         with:
-          go-version-file: go.mod
-          cache: false
+          go-cache-from: test-e2e-api
+          node-modules: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: qualification-clients-pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/qualification/clients/pnpm-lock.yaml') }}
       - uses: $/.github/actions/qualification-sandbox
       - run: PATH="$RUNNER_TEMP/qualification-clients:$PATH" make qualify-code
   ci-gate:
