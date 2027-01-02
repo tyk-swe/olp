@@ -11,6 +11,7 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import {
     batchJobKeys,
+    batchSubmissionUnresolved,
     cancelBatchJob,
     downloadBatchJobContent,
     getBatchJob,
@@ -116,13 +117,16 @@
     ) {
       return;
     }
-    const idempotencyKey = crypto.randomUUID();
-    await jobAction.run(
-      () => retryBatchJobFailedLines(targetJobId, idempotencyKey),
+    const accepted = await jobAction.run(
+      () => retryBatchJobFailedLines(targetJobId),
       async (created, current) => {
         queryClient.setQueryData(batchJobKeys.detail(created.id), created);
         await queryClient.invalidateQueries({ queryKey: batchJobKeys.all });
-        notify('Retry batch submitted.');
+        if (batchSubmissionUnresolved(created)) {
+          notify('The retry outcome is still unknown. Check this job before retrying.', 'warning');
+        } else {
+          notify('Retry batch submitted.');
+        }
         if (!current()) return;
         await goto(resolve(`batch-jobs/${created.id}${page.url.search}`));
       },
@@ -131,6 +135,8 @@
         failure: (error) => (jobId === targetJobId ? errorMessage(error, 'Failed lines could not be retried.') : '')
       }
     );
+    // A lost or ambiguous response may still have linked a retry job to the parent.
+    if (!accepted) await queryClient.invalidateQueries({ queryKey: batchJobKeys.detail(targetJobId) });
   }
 
   async function downloadStream(stream: BatchStreamKind) {

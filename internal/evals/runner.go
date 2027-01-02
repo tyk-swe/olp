@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/prompts"
@@ -195,19 +196,21 @@ func estimateTrailCost(trail kernel.MemberTrail, c *wire.Completion) float64 {
 // RunStore persists evaluation run progress and per-item results.
 type RunStore interface {
 	InsertResult(ctx context.Context, res EvalRunResult) error
-	UpdateProgress(ctx context.Context, run EvalRun) error
+	// UpdateProgress returns the stored status, which is "cancelled" once any
+	// replica has cancelled the run.
+	UpdateProgress(ctx context.Context, run EvalRun) (string, error)
 }
 
 type pgRunStore struct {
-	q pgxExecer
+	pool *pgxpool.Pool
 }
 
 func (s pgRunStore) InsertResult(ctx context.Context, res EvalRunResult) error {
-	return InsertEvalRunResult(ctx, s.q, res)
+	return InsertEvalRunResult(ctx, s.pool, res)
 }
 
-func (s pgRunStore) UpdateProgress(ctx context.Context, run EvalRun) error {
-	return UpdateEvalRunProgress(ctx, s.q, run)
+func (s pgRunStore) UpdateProgress(ctx context.Context, run EvalRun) (string, error) {
+	return UpdateEvalRunProgress(ctx, s.pool, run)
 }
 
 // Runner executes evaluation runs in bounded background goroutines.
@@ -254,7 +257,7 @@ func (r *Runner) Start(run EvalRun, userID string, revision agent.Revision, item
 			now := time.Now().UTC()
 			run.Status = "cancelled"
 			run.CompletedAt = &now
-			_ = r.store.UpdateProgress(context.Background(), run)
+			_, _ = r.store.UpdateProgress(context.Background(), run)
 			return
 		}
 		r.ExecuteRun(ctx, run, userID, revision, items)
@@ -272,8 +275,18 @@ func (r *Runner) Cancel(runID string) bool {
 }
 
 // ExecuteRun executes all items for a single evaluation run synchronously,
-// enforcing max_items, max_cost_usd, and context cancellation.
+// enforcing max_items, max_cost_usd, and cancellation, whether it arrives
+// through the context or is found in the store between items.
 func (r *Runner) ExecuteRun(ctx context.Context, run EvalRun, userID string, revision agent.Revision, items []DatasetItem) EvalRun {
+	ctx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+	save := func(snapshot EvalRun) (string, error) {
+		status, err := r.store.UpdateProgress(context.Background(), snapshot)
+		if status == "cancelled" {
+			cancelRun()
+		}
+		return status, err
+	}
 	if len(items) > run.MaxItems {
 		items = items[:run.MaxItems]
 	}
@@ -281,7 +294,7 @@ func (r *Runner) ExecuteRun(ctx context.Context, run EvalRun, userID string, rev
 	run.Status = "running"
 	run.TotalItems = len(items)
 	run.StartedAt = &started
-	if err := r.store.UpdateProgress(context.Background(), run); err != nil {
+	if _, err := save(run); err != nil {
 		r.log.Warn("Failed to mark eval run running", "run_id", run.ID, "error", err)
 	}
 
@@ -377,6 +390,14 @@ func (r *Runner) ExecuteRun(ctx context.Context, run EvalRun, userID string, rev
 						stopped = true
 						return "", errors.New("per-run cost bound reached")
 					}
+					// Another replica's cancel reaches this run only through the store.
+					mu.Lock()
+					progress := run
+					mu.Unlock()
+					_, _ = save(progress)
+					if err := jCtx.Err(); err != nil {
+						return "", err
+					}
 					verdict, err := r.executor.ExecuteText(jCtx, run.ProjectID, userID, routeSlug, systemPrompt, userPrompt)
 					cost += verdict.EstimatedCostUSD
 					return verdict.Text, err
@@ -423,7 +444,7 @@ func (r *Runner) ExecuteRun(ctx context.Context, run EvalRun, userID string, rev
 			snapshot := run
 			mu.Unlock()
 
-			_ = r.store.UpdateProgress(context.Background(), snapshot)
+			_, _ = save(snapshot)
 		}(item)
 	}
 
@@ -439,8 +460,10 @@ func (r *Runner) ExecuteRun(ctx context.Context, run EvalRun, userID string, rev
 			run.ErrorMessage = "Run stopped early after reaching max_cost_usd bound."
 		}
 	}
-	if err := r.store.UpdateProgress(context.Background(), run); err != nil {
+	if status, err := save(run); err != nil {
 		r.log.Warn("Failed to finalize eval run", "run_id", run.ID, "error", err)
+	} else {
+		run.Status = status
 	}
 	return run
 }

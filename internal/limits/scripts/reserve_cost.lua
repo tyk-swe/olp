@@ -64,7 +64,9 @@ end
 --       increases, optional total_limit and calendar (duration ms or until:end_ms).
 --       An empty limit disables that window. An amount of 0 is a request nothing could price, which is judged on accrued spend
 --       alone and leaves nothing pending. "check" reads availability including
---       pending spend without modifying any key.
+--       pending spend without modifying any key. "verify" is "check" for a debit
+--       whose own bound the durable exposure already holds, so it may reach a
+--       limit exactly. A debit with a zero bound holds nothing and is sent as 0.
 if not ((#KEYS == 6 and #ARGV == 7) or (#KEYS == 7 and #ARGV == 9)) then
   return failure("invalid_arguments")
 end

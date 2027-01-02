@@ -32,7 +32,6 @@ const (
 )
 
 type Deps struct {
-	Client           *http.Client
 	Auth             *connectortransport.Auth
 	Egress           *egress.Policy
 	Spool            *staging.Spool
@@ -54,7 +53,6 @@ func New(deps Deps) *Transport {
 		now = time.Now
 	}
 	normalized := Deps{
-		Client:           deps.Client,
 		Auth:             cmp.Or(deps.Auth, connectortransport.NewAuth(policy, func(string) string { return "" })),
 		Egress:           policy,
 		Spool:            deps.Spool,

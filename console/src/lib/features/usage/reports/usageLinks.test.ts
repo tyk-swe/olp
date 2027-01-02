@@ -16,7 +16,7 @@ describe('usageRowRequestsHref multi-tag drill-down', () => {
       }
     };
 
-    const routeHref = usageRowRequestsHref('route', 'chat-prod', applied);
+    const routeHref = usageRowRequestsHref('route', 'chat-prod', applied)!;
     const routeParams = new URLSearchParams(routeHref.split('?')[1]);
     expect(routeParams.get('route')).toBe('chat-prod');
     expect(routeParams.get('session_id')).toBe('sess-1');
@@ -30,7 +30,7 @@ describe('usageRowRequestsHref multi-tag drill-down', () => {
     expect(bucketParams.getAll('attribution')).toEqual(['team=core', 'env=prod']);
     expect(bucketParams.get('attribution_match')).toBe('any');
 
-    const sessionHref = usageRowRequestsHref('session', 'sess-2', applied);
+    const sessionHref = usageRowRequestsHref('session', 'sess-2', applied)!;
     const sessionParams = new URLSearchParams(sessionHref.split('?')[1]);
     expect(sessionParams.get('session_id')).toBe('sess-2');
     expect(sessionParams.getAll('attribution')).toEqual(['team=core', 'env=prod']);
@@ -50,10 +50,18 @@ describe('usageRowRequestsHref multi-tag drill-down', () => {
       }
     };
 
-    const href = usageRowRequestsHref('attribution', 'finops', applied);
+    const href = usageRowRequestsHref('attribution', 'finops', applied)!;
     const params = new URLSearchParams(href.split('?')[1]);
     expect(params.get('session_id')).toBe('sess-9');
     expect(params.getAll('attribution')).toEqual(['env=prod', 'team=finops']);
+  });
+
+  it('offers no drill-down for rows the request list cannot filter to', () => {
+    expect(usageRowRequestsHref('end_user', 'digest-1', base)).toBeNull();
+    expect(usageRowRequestsHref('model_family', 'claude', base)).toBeNull();
+    expect(usageRowRequestsHref('estimate_provenance', 'vendor', base)).toBeNull();
+    expect(usageRowRequestsHref('provider', 'unconfigured', base)).toBeNull();
+    expect(usageRowRequestsHref('provider', 'prov-1', base)).toContain('provider_id=prov-1');
   });
 
   it('adds has_feedback=true for feedback summary, breakdown row, and bucket drill-downs', () => {
@@ -65,7 +73,7 @@ describe('usageRowRequestsHref multi-tag drill-down', () => {
     expect(summaryParams.get('route')).toBe('chat-prod');
     expect(summaryParams.get('model')).toBe('gpt-4o');
 
-    const rowHref = usageRowRequestsHref('model', 'claude-sonnet-4', applied, { ratedOnly: true });
+    const rowHref = usageRowRequestsHref('model', 'claude-sonnet-4', applied, { ratedOnly: true })!;
     const rowParams = new URLSearchParams(rowHref.split('?')[1]);
     expect(rowParams.get('has_feedback')).toBe('true');
     expect(rowParams.get('model')).toBe('claude-sonnet-4');

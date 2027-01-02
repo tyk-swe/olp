@@ -193,12 +193,13 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 }
 
 type updateRequest struct {
-	Name        *string         `json:"name"`
-	Destination *string         `json:"destination"`
-	Filter      json.RawMessage `json:"filter"`
-	Settings    json.RawMessage `json:"settings"`
-	Credential  json.RawMessage `json:"credential"`
-	Enabled     *bool           `json:"enabled"`
+	Name            *string         `json:"name"`
+	Destination     *string         `json:"destination"`
+	Filter          json.RawMessage `json:"filter"`
+	Settings        json.RawMessage `json:"settings"`
+	Credential      json.RawMessage `json:"credential"`
+	CredentialPatch json.RawMessage `json:"credential_patch"`
+	Enabled         *bool           `json:"enabled"`
 }
 
 func (a *API) lockForWrite(r *http.Request, tx pgx.Tx, p authz.Principal, id string) (stored, error) {
@@ -252,6 +253,19 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		}
 		if target != current.Destination && current.CredentialID != nil && input.Credential == nil {
 			return httpkit.Reply{}, access.Event{}, problem.Invalid("credential", "changing the destination requires a replacement credential or null")
+		}
+		if present(input.CredentialPatch) {
+			if input.Credential != nil {
+				return httpkit.Reply{}, access.Event{}, problem.Invalid("credential_patch", "send credential or credential_patch, not both")
+			}
+			kept, err := destination.ReadCredential(ctx, tx, a.secrets.Keys, a.secrets.Installation, current.CredentialID)
+			if err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
+			defer clear(kept)
+			if input.Credential, err = destination.MergeCredential(spec, kept, input.CredentialPatch); err != nil {
+				return httpkit.Reply{}, access.Event{}, problem.Invalid("credential_patch", err.Error())
+			}
 		}
 		configured := present(input.Credential) || input.Credential == nil && current.CredentialID != nil
 		if err := checkCredential(spec, input.Credential, enabled, configured); err != nil {

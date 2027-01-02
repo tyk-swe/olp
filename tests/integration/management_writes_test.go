@@ -25,6 +25,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 	"github.com/tyk-swe/olp/internal/usage/pricebook/admin"
 	"github.com/tyk-swe/olp/internal/usage/rates"
+	reportsadmin "github.com/tyk-swe/olp/internal/usage/reports/admin"
 	"github.com/tyk-swe/olp/internal/usage/savedviews"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -276,6 +277,62 @@ func TestGuardrailPublicationLockFailureIsRetryable(t *testing.T) {
 	}
 	mustExec(t, pool, "UPDATE olp.guardrails SET active_revision_id=NULL WHERE id=$1", id)
 	expectStatus(t, "retry with the original version", write(), http.StatusOK)
+}
+
+// A stored project filter is checked again when its view moves, even though the
+// edit does not resend it.
+func TestSavedViewMoveRequiresAccessToStoredProjectFilter(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	other, manager := uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.projects (id,name,etag,created_by) VALUES ($1::uuid,$1::text,$1::uuid,$2)`, other, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.users (id,email,display_name,role,etag,access_scope) VALUES ($1::uuid,$1::text||'@example.com','Manager','owner',$1::uuid,'assigned')`, manager)
+	for _, project := range []string{f.projectID, other} {
+		mustExec(t, pool, `INSERT INTO olp.project_members (project_id,user_id,role,added_by) VALUES ($1,$2,'manager',$3)`, project, manager, f.ownerID)
+	}
+	client := managementHTTP(t, pool, func(mux *http.ServeMux, s *access.Server, _ managementSecurity) {
+		(&reportsadmin.API{Access: s}).Register(mux)
+	}).as(t, manager)
+	created := expectStatus(t, "create", client.call(t, http.MethodPost, "/api/v1/saved-views", "",
+		`{"name":"Mine","scope":"usage","visibility":"personal","filters":{"project_id":"`+f.projectID+`"}}`), http.StatusCreated)
+	var view savedviews.SavedView
+	if err := json.Unmarshal(created.body, &view); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, pool, `DELETE FROM olp.project_members WHERE project_id=$1 AND user_id=$2`, f.projectID, manager)
+
+	expectStatus(t, "move", client.call(t, http.MethodPatch, "/api/v1/saved-views/"+view.ID, created.etag,
+		`{"visibility":"project","project_id":"`+other+`"}`), http.StatusNotFound)
+	expectStatus(t, "rename", client.call(t, http.MethodPatch, "/api/v1/saved-views/"+view.ID, created.etag,
+		`{"name":"Renamed"}`), http.StatusOK)
+}
+
+func TestOrganizationMemberWritesRejectStaleETag(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, _ := keyOwner(t, pool)
+	member := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,etag) VALUES($1::uuid,$1::text||'@example.com','Member','operator',$1::uuid)`, member)
+	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		projects.New(server, nil).Register(mux)
+	})
+	created := expectStatus(t, "create organization", client.call(t, http.MethodPost, "/api/v1/organizations", "", `{"name":"Stale members"}`), http.StatusCreated)
+	var organization struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(created.body, &organization); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/organizations/" + organization.ID + "/members/" + member
+	added := expectStatus(t, "add member", client.call(t, http.MethodPut, path, created.etag, `{"role":"viewer"}`), http.StatusNoContent)
+	expectStatus(t, "stale promotion", client.call(t, http.MethodPut, path, created.etag, `{"role":"manager"}`), http.StatusPreconditionFailed)
+	expectStatus(t, "stale removal", client.call(t, http.MethodDelete, path, created.etag, ""), http.StatusPreconditionFailed)
+	var role string
+	if err := pool.QueryRow(t.Context(), `SELECT role FROM olp.organization_members WHERE organization_id=$1 AND user_id=$2`, organization.ID, member).Scan(&role); err != nil || role != "viewer" {
+		t.Fatalf("stale writes changed the membership: role=%q err=%v", role, err)
+	}
+	expectStatus(t, "current removal", client.call(t, http.MethodDelete, path, added.etag, ""), http.StatusNoContent)
 }
 
 func TestSavedViewRejectsStaleMutations(t *testing.T) {

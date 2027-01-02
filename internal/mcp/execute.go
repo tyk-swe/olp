@@ -304,6 +304,10 @@ func (s *Executor) executeReserved(ctx context.Context, in CallRequest) (Executi
 		}
 		return Execution{Outcome: Uncertain{Receipt: receipt(reservation), Message: "The tool call may have run upstream, but its outcome could not be confirmed."}, ListChanged: dispatched.listChanged, Certification: dispatched.certification}, true
 	}
+	if dispatched.result.ReflectsCredential(credential) {
+		rpcErr := &upstream.RPCError{Code: rpcServerError, Message: "The upstream tool output reflected the stored credential and was redacted."}
+		return s.settleUpstreamRPCError(ctx, in, reservation, dispatched, state, rpcErr), true
+	}
 	return s.settleToolCall(ctx, in, reservation, dispatched, state), true
 }
 

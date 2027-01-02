@@ -344,5 +344,13 @@ func uploadedFileMetadata(metadata json.RawMessage, body []byte, adapter connect
 		return encoded, nil
 	}
 	fields["guardrail_summary"] = kernel.MustJSON(guardrailSummary)
+	encoded, err = json.Marshal(fields)
+	if err != nil || resources.MetadataFits(encoded) {
+		return encoded, err
+	}
+	// Sample triggers carry caller-chosen custom IDs; the counts must still fit.
+	counts := *guardrailSummary
+	counts.SampleTriggers = nil
+	fields["guardrail_summary"] = kernel.MustJSON(counts)
 	return json.Marshal(fields)
 }

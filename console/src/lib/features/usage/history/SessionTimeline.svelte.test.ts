@@ -153,7 +153,7 @@ describe('SessionTimeline', () => {
     expect(onClear).toHaveBeenCalledTimes(1);
   });
 
-  it('forwards trace_id, search, and has_payload to the session summary endpoint', async () => {
+  it('forwards the list filters to the session summary endpoint', async () => {
     const requestedUrls: URL[] = [];
     serve(
       routes({
@@ -189,7 +189,14 @@ describe('SessionTimeline', () => {
         props: {
           items: pageItems,
           sessionId: 'sess-42',
-          applied: { session_id: 'sess-42', trace_id: TRACE_ID, search: 'invoice', has_payload: true }
+          applied: {
+            session_id: 'sess-42',
+            trace_id: TRACE_ID,
+            search: 'invoice',
+            has_payload: true,
+            guardrail_id: 'pii',
+            guardrail_outcome: 'blocked'
+          }
         },
         context: getAllContexts()
       })
@@ -205,6 +212,8 @@ describe('SessionTimeline', () => {
     expect(params.get('trace_id')).toBe(TRACE_ID);
     expect(params.get('search')).toBe('invoice');
     expect(params.get('has_payload')).toBe('true');
+    expect(params.get('guardrail_id')).toBe('pii');
+    expect(params.get('guardrail_outcome')).toBe('blocked');
     expect(params.has('route')).toBe(false);
     expect(target.textContent).not.toContain('Showing ');
   });

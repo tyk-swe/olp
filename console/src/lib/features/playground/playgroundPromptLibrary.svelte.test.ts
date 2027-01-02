@@ -6,6 +6,7 @@ import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountState, mountWithState, setFieldValue } from '#test/mount.js';
 import PlaygroundComposer from './PlaygroundComposer.svelte';
+import PlaygroundPromptBar from './PlaygroundPromptBar.svelte';
 import PlaygroundSavePromptDialog from './PlaygroundSavePromptDialog.svelte';
 import { PlaygroundState } from './playgroundState.svelte';
 import { playgroundResponse } from './test/fixtures';
@@ -302,6 +303,31 @@ describe('Playground prompt library integration', () => {
       name: 'Support Triage',
       revisionId: 'rev-new-9999',
       labels: ['production']
+    });
+  });
+
+  it('returns the picker to the loaded prompt when loading another one fails', async () => {
+    serve((request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/routes') return json({ items: [], next_cursor: null });
+      if (path === '/api/v1/prompts') {
+        return json({ items: [samplePrompt, { ...samplePrompt, id: 'prompt-2', name: 'Gone' }], next_cursor: null });
+      }
+      if (path === '/api/v1/prompts/prompt-1') return json(samplePrompt);
+      return json({ title: 'Not found', status: 404 }, 404);
+    });
+    establishUser('owner');
+    const playground = mountState(() => new PlaygroundState()).value;
+    const { target } = mountWithState(PlaygroundPromptBar, { promptLibrary: playground.promptLibrary });
+    const picker = target.querySelector('select')!;
+    await eventually(() => expect(picker.options).toHaveLength(3));
+
+    setFieldValue(picker, 'prompt-1', 'change');
+    await eventually(() => expect(playground.promptLibrary.loadedPublication?.id).toBe('prompt-1'));
+    setFieldValue(picker, 'prompt-2', 'change');
+    await eventually(() => {
+      expect(playground.promptLibrary.loadError).not.toBe('');
+      expect(picker.value).toBe('prompt-1');
     });
   });
 

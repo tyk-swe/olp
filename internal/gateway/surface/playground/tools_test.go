@@ -359,6 +359,112 @@ func TestPlaygroundToolLoopLiveReadOnlyAndApprovalGuardrail(t *testing.T) {
 	})
 }
 
+func TestPlaygroundStreamDoneReportsInlineToolCalls(t *testing.T) {
+	t.Parallel()
+	frames := map[string][]string{
+		"openai": {
+			"data: {\"id\":\"cmpl-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Oslo\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n",
+			"data: [DONE]\n\n",
+		},
+		"anthropic": {
+			"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"support-chat\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n",
+			"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call_1\",\"name\":\"get_weather\",\"input\":{}}}\n\n",
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"city\\\":\\\"Oslo\\\"}\"}}\n\n",
+			"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+			"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":2}}\n\n",
+			"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+		},
+		"gemini": {
+			"data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"call_1\",\"name\":\"get_weather\",\"args\":{\"city\":\"Oslo\"}}}]},\"finishReason\":\"STOP\",\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":1,\"candidatesTokenCount\":2,\"totalTokenCount\":3}}\n\n",
+		},
+	}
+	for surface, stream := range frames {
+		t.Run(surface, func(t *testing.T) {
+			t.Parallel()
+			in := request{
+				Model:   "support-chat",
+				Input:   "Weather in Oslo",
+				Surface: &surface,
+				Tools:   []tool{{Name: "get_weather", InputSchema: json.RawMessage(`{"type":"object"}`)}},
+			}
+			parsed, err := in.parse("generation", "streaming", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			sw := &streamWriter{w: rec, maxTotal: 1 << 20}
+			err = New(nil, 1<<20).streamSingleTurn(context.Background(), in, parsed, sw, func(_ context.Context, _ kernel.ParsedRequest, emit func([]byte) error) (*kernel.Outcome, kernel.MemberTrail) {
+				for _, frame := range stream {
+					if err := emit([]byte(frame)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return &kernel.Outcome{Completion: &wire.Completion{FinishReason: "tool_calls"}}, kernel.MemberTrail{ID: "req-s", Route: "support-chat"}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, done, found := strings.Cut(rec.Body.String(), "event: done\ndata: ")
+			if !found {
+				t.Fatalf("no done event:\n%s", rec.Body.String())
+			}
+			var meta struct {
+				ToolCalls []struct{ ID, Name, Arguments string } `json:"tool_calls"`
+			}
+			if err := json.Unmarshal([]byte(strings.TrimSpace(done)), &meta); err != nil {
+				t.Fatal(err)
+			}
+			if len(meta.ToolCalls) != 1 || meta.ToolCalls[0].ID != "call_1" || meta.ToolCalls[0].Name != "get_weather" || meta.ToolCalls[0].Arguments != `{"city":"Oslo"}` {
+				t.Fatalf("done tool_calls = %+v", meta.ToolCalls)
+			}
+		})
+	}
+}
+
+func TestPlaygroundStreamFinishesWhenAToolCallIsCutShort(t *testing.T) {
+	t.Parallel()
+	surface := "anthropic"
+	in := request{
+		Model:   "support-chat",
+		Input:   "Weather in Oslo",
+		Surface: &surface,
+		Tools:   []tool{{Name: "get_weather", InputSchema: json.RawMessage(`{"type":"object"}`)}},
+	}
+	parsed, err := in.parse("generation", "streaming", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := []string{
+		"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"support-chat\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n",
+		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call_1\",\"name\":\"get_weather\",\"input\":{}}}\n\n",
+		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"city\\\":\\\"Os\"}}\n\n",
+		"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"},\"usage\":{\"output_tokens\":2}}\n\n",
+		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+	}
+	rec := httptest.NewRecorder()
+	sw := &streamWriter{w: rec, maxTotal: 1 << 20}
+	err = New(nil, 1<<20).streamSingleTurn(context.Background(), in, parsed, sw, func(_ context.Context, _ kernel.ParsedRequest, emit func([]byte) error) (*kernel.Outcome, kernel.MemberTrail) {
+		for _, frame := range stream {
+			if err := emit([]byte(frame)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return &kernel.Outcome{Completion: &wire.Completion{FinishReason: "length"}}, kernel.MemberTrail{ID: "req-s", Route: "support-chat"}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sse := rec.Body.String()
+	_, done, found := strings.Cut(sse, "event: done\ndata: ")
+	if !found || strings.Contains(sse, "event: error") {
+		t.Fatalf("want a done event and no error event:\n%s", sse)
+	}
+	if !strings.Contains(done, `"finish_reason":"length"`) || strings.Contains(done, `"tool_calls"`) {
+		t.Fatalf("done = %s", done)
+	}
+}
+
 func TestPlaygroundStreamEmitsToolEventsAndDoneTrace(t *testing.T) {
 	t.Parallel()
 	schema := json.RawMessage(`{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}`)

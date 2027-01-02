@@ -70,6 +70,9 @@ func (m *API) cancel(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, err
 	}
 	remote, remoteErr := m.operations.Cancel(r.Context(), task)
+	if errors.Is(remoteErr, agents.ErrTaskNotCancelable) {
+		return httpkit.Reply{}, problem.Fail(http.StatusConflict, "a2a_task_not_cancelable", "The remote agent can no longer cancel this task.")
+	}
 	if remoteErr != nil {
 		return httpkit.Reply{}, problem.Fail(http.StatusBadGateway, "agent_unavailable", "The remote agent is unavailable.")
 	}

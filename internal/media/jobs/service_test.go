@@ -454,7 +454,6 @@ func newTestEnv(t *testing.T, handler http.HandlerFunc) *testEnv {
 		PlainHTTPHosts:  []string{"127.0.0.1", "localhost"},
 	}
 	mt := transport.New(transport.Deps{
-		Client:           srv.Client(),
 		Auth:             connectortransport.NewAuth(policy, func(string) string { return "" }),
 		Egress:           policy,
 		Spool:            spool,

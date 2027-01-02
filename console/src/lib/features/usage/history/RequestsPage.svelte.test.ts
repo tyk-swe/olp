@@ -158,7 +158,7 @@ it('renders Open in Playground with resolved route slug and opens multi-language
   expect(snippetEl()?.getAttribute('aria-label')).toBe('Exported code snippet');
   expect(snippetEl()?.getAttribute('tabindex')).toBe('0');
   expect(snippetEl()?.style.maxHeight).toBe('26rem');
-  expect(snippet()).toContain('/v1/messages');
+  expect(snippet()).toContain('/anthropic/v1/messages');
   expect(snippet()).toContain('"model": "support-chat"');
   expect(snippet()).toContain('$OLP_API_KEY');
   expect(snippet()).toContain('Replace with your test prompt.');

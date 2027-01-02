@@ -34,6 +34,19 @@ export function parseDataImageUrl(url: string): { mimeType: string; data: string
   return { mimeType, data };
 }
 
+// The gateway's URL parser refuses a `%` that does not start an escape, except
+// in the query.
+const MALFORMED_ESCAPE = /%(?![\da-f]{2})/i;
+
+// An escape need not be UTF-8 (`caf%E9`). Such a name stays as written.
+function decodePathSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 export function validateImageUrl(raw: string): Outcome<PlaygroundImageAttachment> {
   const trimmed = raw.trim();
   if (!trimmed) return fail('Enter an image URL.');
@@ -46,10 +59,13 @@ export function validateImageUrl(raw: string): Outcome<PlaygroundImageAttachment
   if (parsed.protocol !== 'https:' || !parsed.hostname) {
     return fail('Image URLs must use https://.');
   }
+  if ([parsed.username, parsed.password, parsed.pathname, parsed.hash].some((part) => MALFORMED_ESCAPE.test(part))) {
+    return fail('Enter a valid https:// image URL.');
+  }
   const pathSegment = parsed.pathname.split('/').filter(Boolean).at(-1);
   return {
     ok: true,
-    value: { url: parsed.toString(), ...(pathSegment ? { filename: decodeURIComponent(pathSegment) } : {}) }
+    value: { url: parsed.toString(), ...(pathSegment ? { filename: decodePathSegment(pathSegment) } : {}) }
   };
 }
 

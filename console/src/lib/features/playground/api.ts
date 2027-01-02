@@ -32,6 +32,7 @@ export type PlaygroundStreamDone = {
   currency?: string | null;
   routing?: PlaygroundResponse['routing'];
   usage?: PlaygroundResponse['usage'];
+  tool_calls?: PlaygroundToolCall[];
   tool_executions?: PlaygroundToolExecution[];
 };
 

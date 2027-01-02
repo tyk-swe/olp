@@ -6,6 +6,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 )
 
@@ -59,12 +60,15 @@ func (s *Store) Prepare(ctx context.Context, in SendIntent) (Dispatch, error) {
 	capability, admissionErr := s.admitTask(ctx, res, in.Authority, in.TaskID, in.Revision)
 	if admissionErr != nil {
 		s.release(ctx, res)
-		return nil, ErrTaskLimit
+		return nil, admissionErr
 	}
 	leases, rateErr := s.admitRate(ctx, in.Authority)
 	if rateErr != nil {
 		s.release(ctx, res)
-		return nil, ErrRateLimit
+		if _, exceeded := errors.AsType[*limits.ExceededError](rateErr); exceeded {
+			return nil, ErrRateLimit
+		}
+		return nil, rateErr
 	}
 	return &dispatch{store: s, reservation: res, intent: in, capability: capability, leases: leases}, nil
 }

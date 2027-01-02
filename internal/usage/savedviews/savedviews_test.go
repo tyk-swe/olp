@@ -1,7 +1,9 @@
 package savedviews
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -92,6 +94,36 @@ func TestFiltersNormalizeAndValidate(t *testing.T) {
 	}).NormalizeAndValidate(ScopeHistory)
 	if p := requireProblem(t, err); p.Status != 422 {
 		t.Fatalf("conflicting session gave %d, want 422", p.Status)
+	}
+}
+
+func TestHistoryViewKeepsPayloadAndGuardrailFilters(t *testing.T) {
+	const body = `{"route":"chat","search":"invoice","has_payload":true,"guardrail_id":"pii","guardrail_outcome":"blocked"}`
+	var filters Filters
+	if err := json.Unmarshal([]byte(body), &filters); err != nil {
+		t.Fatal(err)
+	}
+	got, err := filters.NormalizeAndValidate(ScopeHistory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := json.Marshal(got)
+	if err != nil || string(stored) != body {
+		t.Fatalf("stored filters = %s, %v; want %s", stored, err, body)
+	}
+	if _, err := filters.NormalizeAndValidate(ScopeUsage); err == nil {
+		t.Error("usage view accepted request history filters")
+	}
+	for _, invalid := range []Filters{
+		{Search: new("invoice"), HasPayload: new(false)},
+		{Search: new("invoice"), GuardrailOutcome: new("blocked")},
+		{Search: new(strings.Repeat("a", 201))},
+		{GuardrailID: new("not a check")},
+		{GuardrailOutcome: new("unknown")},
+	} {
+		if _, err := invalid.NormalizeAndValidate(ScopeHistory); err == nil {
+			t.Errorf("accepted %+v", invalid)
+		}
 	}
 }
 

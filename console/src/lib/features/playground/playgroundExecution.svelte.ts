@@ -28,8 +28,7 @@ export type PlaygroundRunResult = {
   ok: boolean;
   canceled?: boolean;
   assistantText: string;
-  response?: PlaygroundResponse;
-  streamDone?: PlaygroundStreamDone | null;
+  response?: Pick<PlaygroundStreamDone, 'tool_calls' | 'tool_executions'>;
 };
 
 export type PublicMode = 'native' | 'audio' | 'strict';
@@ -418,6 +417,11 @@ export class PlaygroundExecution {
       this.streamProblem = 'The stream ended before completion.';
     }
     this.streaming = false;
-    return { ok: !failed && !canceled, canceled, assistantText: this.streamAssistantText, streamDone: this.streamDone };
+    return {
+      ok: !failed && !canceled,
+      canceled,
+      assistantText: this.streamAssistantText,
+      response: this.streamDone ?? undefined
+    };
   }
 }

@@ -508,28 +508,28 @@ func truncateString(s string, maxBytes int) string {
 	return s[:maxBytes-len(suffix)] + suffix
 }
 
+// decodeStreamCompletion reassembles the completion from relayed stream frames.
+func decodeStreamCompletion(family wire.Format, frames []byte, maxEvent int, route string) (*wire.Completion, error) {
+	if family == wire.Chat {
+		return openai.Stream(wire.Chat, bytes.NewReader(frames), maxEvent, route)
+	}
+	source := family
+	if family.Surface() == "gemini" {
+		source = wire.Gemini
+	}
+	var translated bytes.Buffer
+	if _, err := protocols.StreamWithEvents(source, wire.Chat, bytes.NewReader(frames), maxEvent, route, true, func(frame []byte) error {
+		_, werr := translated.Write(frame)
+		return werr
+	}, nil, 1); err != nil {
+		return nil, err
+	}
+	return openai.Stream(wire.Chat, &translated, maxEvent, route)
+}
+
 func hydrateStreamCompletion(family wire.Format, turn *wire.Completion, frames []byte, maxResponseBytes int64, route string) error {
 	maxEvent := int(min(maxResponseBytes, 1<<20))
-	var (
-		completion *wire.Completion
-		err        error
-	)
-	if family == wire.Chat {
-		completion, err = openai.Stream(wire.Chat, bytes.NewReader(frames), maxEvent, route)
-	} else {
-		source := family
-		if family.Surface() == "gemini" {
-			source = wire.Gemini
-		}
-		var translated bytes.Buffer
-		_, err = protocols.StreamWithEvents(source, wire.Chat, bytes.NewReader(frames), maxEvent, route, true, func(frame []byte) error {
-			_, werr := translated.Write(frame)
-			return werr
-		}, nil, 1)
-		if err == nil {
-			completion, err = openai.Stream(wire.Chat, &translated, maxEvent, route)
-		}
-	}
+	completion, err := decodeStreamCompletion(family, frames, maxEvent, route)
 	if err != nil {
 		return err
 	}

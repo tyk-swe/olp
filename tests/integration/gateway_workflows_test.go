@@ -30,7 +30,10 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
+	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -251,9 +254,114 @@ func (f taskCallbackFixture) seed(t *testing.T, pool *pgxpool.Pool, auth *secret
 	}
 }
 
+func TestA2ACancellationDistinguishesRefusalFromOutage(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	fixture := newUsageFixture(t, pool)
+	actor, finishedTask, unreachedTask := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	const finishedUpstream, unreachedUpstream = "peer-task-finished", "peer-task-unreached"
+	seedA2ACancellation(t, fixture, actor, finishedTask, finishedUpstream, unreachedTask, unreachedUpstream)
+	peer := cancellationPeer{
+		cancel: func(_ context.Context, request *protocol.CancelTaskRequest) (*protocol.Task, error) {
+			if string(request.ID) == finishedUpstream {
+				return nil, protocol.ErrTaskNotCancelable
+			}
+			return nil, errors.New("connection refused")
+		},
+		get: func(_ context.Context, request *protocol.GetTaskRequest) (*protocol.Task, error) {
+			return &protocol.Task{ID: request.ID, ContextID: "peer-context", Status: protocol.TaskStatus{State: protocol.TaskStateCompleted}}, nil
+		},
+	}
+	store := tasks.New(pool, tasks.Limits{}, nil, slog.New(slog.DiscardHandler))
+	call := managementHTTPAs(t, pool, actor, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		a2aadmin.NewAPI(server, store, agents.NewTaskOperations(store, peer, nil)).Register(mux)
+	})
+	for _, want := range []struct {
+		task, code string
+		status     int
+	}{
+		{finishedTask, "a2a_task_not_cancelable", http.StatusConflict},
+		{unreachedTask, "agent_unavailable", http.StatusBadGateway},
+	} {
+		result := call.call(t, "POST", "/api/v1/a2a-tasks/"+want.task+"/cancel", "", "")
+		if result.status != want.status || !strings.Contains(string(result.body), want.code) {
+			t.Errorf("cancellation = %d %s, want %d %s", result.status, result.body, want.status, want.code)
+		}
+	}
+	var state tasks.State
+	if err := pool.QueryRow(t.Context(), `SELECT state FROM olp.a2a_tasks WHERE id=$1`, finishedTask).Scan(&state); err != nil || state != tasks.Completed {
+		t.Fatalf("stored state of the refused task = %q, want %q (%v)", state, tasks.Completed, err)
+	}
+}
+
+type unreachableValkey struct{}
+
+func (unreachableValkey) Do(context.Context, ...string) (any, error) {
+	return nil, errors.New("valkey connection refused")
+}
+
+func (unreachableValkey) Pipeline(context.Context, ...[]string) ([]any, error) {
+	return nil, errors.New("valkey connection refused")
+}
+
+func TestTaskSendFailuresAreNotReportedAsLimits(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	installation, err := database.Installation(t.Context(), pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := secrets.NewAuthKey(make([]byte, 32), installation)
+	fixture := newUsageFixture(t, pool)
+	publication, revision := uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.agent_publications(id,project_id,kind,name,draft,etag,created_by) VALUES($1::uuid,$2,'agent','Send agent','{}',$1::uuid,$3)`, publication, fixture.projectID, fixture.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.agent_publication_revisions(id,publication_id,project_id,kind,definition,digest,created_by) VALUES($1,$2,$3,'agent','{}',repeat('0',64),$4)`, revision, publication, fixture.projectID, fixture.ownerID)
+	runner := func(commander scripts.Commander) scripts.Runner {
+		built, err := scripts.NewRunner(commander, "olp:"+uuid.NewString()+":")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return built
+	}
+	valkey := runner(harness.Valkey(t))
+	store := func(limiter scripts.Runner) *tasks.Store {
+		ledger := debits.NewStore(pool)
+		return tasks.New(pool, tasks.Limits{Debits: ledger, Syncer: debits.NewSyncer(ledger, valkey), Limiter: admission.NewDurable(limiter, nil)}, auth, slog.New(slog.DiscardHandler))
+	}
+	send := tasks.SendIntent{
+		ReleaseID: uuid.NewString(),
+		Authority: authority.Authority{ID: fixture.keyID, LookupID: "send_" + strings.ReplaceAll(fixture.keyID, "-", ""), ProjectID: &fixture.projectID,
+			Policy: authority.KeyPolicy{RequestsPerMinute: new(int64(1)), Scopes: []string{"agents"}, AllowedAgents: []string{publication}}},
+		Revision: agent.Revision{ID: revision, PublicationID: publication, ProjectID: fixture.projectID, Kind: "agent",
+			Definition: agent.Draft{Agent: &agent.Definition{MessagePrice: "0.01"}}},
+	}
+	if _, err := store(runner(unreachableValkey{})).Prepare(t.Context(), send); err == nil || errors.Is(err, tasks.ErrRateLimit) || errors.Is(err, tasks.ErrTaskLimit) {
+		t.Fatalf("send during a Valkey outage = %v, want a non-limit failure", err)
+	}
+	healthy := store(valkey)
+	first, err := healthy.Prepare(t.Context(), send)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Finish(t.Context())
+	if _, err := healthy.Prepare(t.Context(), send); !errors.Is(err, tasks.ErrRateLimit) {
+		t.Fatalf("send past the rate limit = %v, want %v", err, tasks.ErrRateLimit)
+	}
+	mustExec(t, pool, `CREATE FUNCTION olp.refuse_admission() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''disk full''; END'`)
+	mustExec(t, pool, `CREATE TRIGGER refuse_admission BEFORE INSERT ON olp.a2a_task_admissions FOR EACH ROW EXECUTE FUNCTION olp.refuse_admission()`)
+	if _, err := healthy.Prepare(t.Context(), send); err == nil || errors.Is(err, tasks.ErrRateLimit) || errors.Is(err, tasks.ErrTaskLimit) {
+		t.Fatalf("send during a database write failure = %v, want a non-limit failure", err)
+	}
+}
+
 type cancellationPeer struct {
 	agents.Peer
 	cancel func(context.Context, *protocol.CancelTaskRequest) (*protocol.Task, error)
+	get    func(context.Context, *protocol.GetTaskRequest) (*protocol.Task, error)
+}
+
+func (p cancellationPeer) Get(ctx context.Context, request *protocol.GetTaskRequest) (*protocol.Task, error) {
+	return p.get(ctx, request)
 }
 
 func (p cancellationPeer) Open(context.Context, agent.Definition, []byte, bool) (agents.Peer, error) {
@@ -784,6 +892,33 @@ func (p *contractProvider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, anthropicEvents("message_start", opening,
 			"content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_cut","name":"lookup","input":{}}}`))
+	case strings.Contains(text, "busy?"):
+		// Two quiet spells, each longer than the target timeout: pings, then a
+		// tool call whose pieces project nothing until the turn is complete.
+		w.Header().Set("Content-Type", "text/event-stream")
+		send := func(events ...string) {
+			_, _ = io.WriteString(w, anthropicEvents(events...))
+			w.(http.Flusher).Flush()
+		}
+		dribble := func(event, data string) {
+			for range 8 {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(100 * time.Millisecond):
+				}
+				send(event, data)
+			}
+		}
+		send("message_start", opening)
+		dribble("ping", `{"type":"ping"}`)
+		send("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_busy","name":"lookup","input":{}}}`,
+			"content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"q\":\""}}`)
+		dribble("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"x"}}`)
+		send("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\"}"}}`,
+			"content_block_stop", `{"type":"content_block_stop","index":0}`,
+			"message_delta", `{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":3}}`,
+			"message_stop", `{"type":"message_stop"}`)
 	case strings.Contains(text, `"stream":true`):
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, anthropicEvents("message_start", opening,
@@ -819,6 +954,27 @@ func TestToolContinuationReplayAndValidation(t *testing.T) {
 	t.Parallel()
 	t.Run("exact", func(t *testing.T) { testToolContinuation(t, "tool-contract", "", "tool-contract") })
 	t.Run("wildcard", func(t *testing.T) { testToolContinuation(t, "team/*", "claude-*", "team/model") })
+}
+
+// The target timeout bounds silence from the provider, not the time until the
+// continuation path has something to show the caller.
+func TestToolContinuationOutlastsAQuietProjection(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+		slug: "busy", model: "claude-model", kind: "anthropic", surface: "openai", profile: "anthropic-messages", fidelity: routing.FidelityStrict, streams: true,
+		defaults:   map[string]connectors.DefaultSet{"generation": {Dialect: "anthropic-messages", Values: map[string]json.RawMessage{"max_tokens": json.RawMessage("64")}}},
+		operations: []string{"generation"}, upstream: &contractProvider{},
+	})
+	g.republish(t, func(route *routing.Route) { route.Targets[0].Timeout = 500 })
+	g.key(t, "owner")
+	headers := map[string]string{"Authorization": "Bearer owner", "Content-Type": "application/json",
+		"X-OLP-Continuation": "chat-anthropic-tools-v1", "X-OLP-Submission-ID": resources.SubmissionID(time.Now(), uuid.New())}
+	_, raw := g.send(t, http.MethodPost, "/v1/chat/completions", headers,
+		`{"stream":true,"model":"busy","messages":[{"role":"user","content":"busy?"}],"tools":[{"type":"function","function":{"name":"lookup","description":"Looks up.","parameters":{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}}}]}`, http.StatusOK)
+	if !strings.Contains(string(raw), `"id":"toolu_busy"`) || !strings.HasSuffix(string(raw), "data: [DONE]\n\n") {
+		t.Fatalf("the tool turn did not complete: %s", raw)
+	}
 }
 
 func testToolContinuation(t *testing.T, slug, pattern, model string) {

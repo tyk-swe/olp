@@ -319,6 +319,10 @@ func (u batchFileUpload) send(ctx context.Context, sending providerUpload) (prov
 func (u batchFileUpload) keep(ctx context.Context, manifest batch.Manifest, contract strictBatchContract, sent providerFile) (*resources.Resource, *fault.Error) {
 	p := u.pin
 	provided, state, expires := retainedFileMetadata(sent.body, p.Model)
+	if u.x.Plan.Strict() {
+		// A strict file keeps its provider object in the sealed contract only.
+		provided = pinned.DurableMetadata(p.Model)
+	}
 	metadata, err := uploadedFileMetadata(provided, sent.body, u.adapter, manifest, u.guardrailSummary)
 	if err != nil {
 		return nil, malformedFileObject()
@@ -338,11 +342,7 @@ func (u batchFileUpload) keep(ctx context.Context, manifest batch.Manifest, cont
 	if err != nil {
 		return nil, pinned.DurableError(err)
 	}
-	strictMeta, err := metadataWithRole(pinned.DurableMetadata(p.Model), "input")
-	if err != nil {
-		return nil, pinned.DurableError(err)
-	}
-	strict := u.resource(resources.KindStrictFile, sent.upstreamID, state, strictMeta, u.pinned.DurableExpiry(expires), &version)
+	strict := u.resource(resources.KindStrictFile, sent.upstreamID, state, metadata, u.pinned.DurableExpiry(expires), &version)
 	kept, err := u.contracts.PutDurableContract(commitCtx, strict, payload)
 	if err != nil {
 		return nil, unstoredFileMapping()

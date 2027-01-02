@@ -638,6 +638,23 @@ func newMixedToolsetRelease(t testing.TB, pins []agent.Tool) *release.Release {
 	return newTestMCPRelease(t, servers, revisions)
 }
 
+func TestGrantEnrollmentBoundsRequestBody(t *testing.T) {
+	individual := testMCPAuthority()
+	issuer := "https://issuer.example.test"
+	individual.WorkloadIssuerID, individual.EndUserDigest = &issuer, "end-user-digest"
+	individual.Policy = authority.KeyPolicy{Scopes: []string{"tools"}}
+	mux := http.NewServeMux()
+	New(ServerOptions{Runtime: &stubStreamableRuntime{auth: &individual, rel: newTestMCPRelease(t, nil, nil)}}).Register(mux)
+	body := `{"toolset_id":"` + testMCPToolsetID + `","pad":"` + strings.Repeat("a", maxCallBodyBytes) + `"}`
+	request := httptest.NewRequest(http.MethodPost, "/v1/mcp/servers/"+testMCPLiveServerID+"/grant-enrollments", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer test-secret")
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), `"invalid_request"`) {
+		t.Fatalf("oversized enrollment = %d %s, want 400 invalid_request", response.Code, response.Body.String())
+	}
+}
+
 func TestPrepareCallLookupAndDriftParity(t *testing.T) {
 	digest := strings.Repeat("a", 64)
 	auth := testMCPAuthority()

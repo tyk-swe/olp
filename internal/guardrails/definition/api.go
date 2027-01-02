@@ -54,7 +54,10 @@ func (a *API) list(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	if len(search) > 200 {
 		return httpkit.Reply{}, problem.Invalid("search", "Use at most 200 bytes.")
 	}
-	rows, err := a.server.Pool.Query(r.Context(), selected+" WHERE g.retired_at IS NULL AND g.id<$1 AND ($2 OR g.project_id=ANY($3::uuid[])) AND ($5='' OR g.name ILIKE '%'||$5||'%') ORDER BY g.id DESC LIMIT $4", page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1, search)
+	if search != "" {
+		search = httpkit.EscapeLikePattern(search)
+	}
+	rows, err := a.server.Pool.Query(r.Context(), selected+" WHERE g.retired_at IS NULL AND g.id<$1 AND ($2 OR g.project_id=ANY($3::uuid[])) AND ($5='' OR g.name ILIKE $5) ORDER BY g.id DESC LIMIT $4", page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1, search)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

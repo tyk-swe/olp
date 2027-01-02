@@ -115,6 +115,11 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
+	// A replacement must state whether the sink delivers. Defaulting would
+	// re-enable a disabled sink.
+	if in.Enabled == nil {
+		return httpkit.Reply{}, problem.Invalid("enabled", "Send enabled as true or false.")
+	}
 	normalized, invalid := normalize(in, a.egress)
 	return access.Mutate(a.server, r, access.ProjectRow("managed_export_sinks", id), normalized, func(tx pgx.Tx, p authz.Principal) (*Definition, error) {
 		current, err := a.lock(r, tx, p, id)

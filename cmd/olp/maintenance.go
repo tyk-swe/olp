@@ -70,6 +70,9 @@ func readPasswordFile(path string) (string, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return "", errors.New("password file must be a regular file")
 	}
+	if info.Mode().Perm()&0077 != 0 {
+		return "", errors.New("password file must not grant group or other permissions")
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return "", errors.New("password file is unreadable")

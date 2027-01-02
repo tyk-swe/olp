@@ -50,7 +50,6 @@ func newPollHarness(t *testing.T, rt roundTripFunc, endpoint string, targetFn fu
 	policy := loopbackPolicy()
 	client := &http.Client{Transport: rt}
 	tr := New(Deps{
-		Client:           client,
 		Auth:             connectortransport.NewAuth(policy, func(string) string { return "" }),
 		Egress:           policy,
 		MaxResponseBytes: 4096,

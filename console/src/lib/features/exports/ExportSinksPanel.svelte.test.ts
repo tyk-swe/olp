@@ -10,6 +10,7 @@ import {
   setFieldValue,
   submitForm
 } from '#test/mount.js';
+import type { ExportSink } from './api';
 import ExportSinksPanel from './ExportSinksPanel.svelte';
 import { exportSink, focusDataset } from './test/fixtures';
 import type { ProjectMembership } from '#lib/domain/projects/api.js';
@@ -248,6 +249,49 @@ it('preserves a custom destination URL when changing Region in edit mode while s
   await eventually(() => expect(findControl(target, 'Region', HTMLSelectElement)).toBeDefined());
   setFieldValue(findControl(target, 'Region', HTMLSelectElement), 'us');
   expect(findControl(target, 'Destination').value).toBe('https://us.cloud.langfuse.com/api/public/otel/v1/logs');
+});
+
+async function saveEditedSink(current: ExportSink, edit: (target: HTMLElement) => void) {
+  const saved = vi.fn<(body: unknown) => void>();
+  serve(
+    routes({
+      'GET /api/v1/observability/sinks': { items: [current] },
+      'PATCH /api/v1/observability/sinks/*': async (request) => {
+        saved(await request.json());
+        return current;
+      }
+    }),
+    ['read', 'settings']
+  );
+  const target = renderPanel();
+
+  await eventually(() => expect(button(target, 'Edit')).toBeDefined());
+  clickButton(target, 'Edit');
+  await eventually(() => expect(button(target, 'Save sink')).toBeDefined());
+  edit(target);
+  clickButton(target, 'Save sink');
+  await eventually(() => expect(saved).toHaveBeenCalledOnce());
+  return saved.mock.calls[0][0];
+}
+
+it('rotates one part of a webhook credential without replacing the rest', async () => {
+  const body = await saveEditedSink(exportSink({ credential_configured: true }), (target) => {
+    setFieldValue(findControl(target, 'Vendor preset', HTMLSelectElement), 'https_webhook');
+    setFieldValue(findControl(target, 'Signing secret'), 'rotated-secret-00002');
+  });
+
+  expect(body).toMatchObject({ credential_patch: { signing_secret: 'rotated-secret-00002' } });
+  expect(body).not.toHaveProperty('credential');
+});
+
+it('resets the CloudEvents source when the field is emptied', async () => {
+  const current = exportSink({ format: 'cloudevents', streams: ['metering'], settings: { source: '/my/source' } });
+  const body = await saveEditedSink(current, (target) => {
+    setFieldValue(findControl(target, 'CloudEvents source'), '');
+  });
+
+  // Omitting `settings` would keep the stored source.
+  expect(body).toHaveProperty('settings', null);
 });
 
 it('gives repeated per-row sink action buttons unique accessible names starting with their visible labels', async () => {

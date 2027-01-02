@@ -583,12 +583,13 @@ func (y *Syncer) Admit(ctx context.Context, id, claim string, boundaries []limit
 	var budgetedIDs []string
 	var projections map[string]ownerProjection
 	var missingIDs []string
+	var costBounded, chargeBounded bool
 	ownerKinds := make(map[string]limits.OwnerKind, len(boundaries))
 
 	// Phase 1: Lock-free REPEATABLE READ snapshot to validate debit & boundaries and batch-read projections.
 	if err := y.runAdmitReadTx(ctx, func(tx pgx.Tx) error {
 		var state State
-		if err := tx.QueryRow(ctx, `SELECT state FROM olp.execution_debits WHERE id=$1 AND claim_id=$2 AND prepared_until>clock_timestamp()`, id, claim).Scan(&state); err != nil || state != Prepared {
+		if err := tx.QueryRow(ctx, `SELECT state,cost_bound>0,charge_bound>0 FROM olp.execution_debits WHERE id=$1 AND claim_id=$2 AND prepared_until>clock_timestamp()`, id, claim).Scan(&state, &costBounded, &chargeBounded); err != nil || state != Prepared {
 			return ErrState
 		}
 		owners, err := ownersTx(ctx, tx, id)
@@ -669,7 +670,11 @@ func (y *Syncer) Admit(ctx context.Context, id, claim string, boundaries []limit
 	}
 	verifyCalls := make([]scripts.Call, len(budgets))
 	for i, budget := range budgets {
-		verifyCalls[i] = y.scripts.VerifyCostCall(scripts.BudgetCaps(budget))
+		bounded := costBounded
+		if budget.Owner.Basis.Normalized() == limits.BasisCharge {
+			bounded = chargeBounded
+		}
+		verifyCalls[i] = y.scripts.VerifyCostCall(scripts.BudgetCaps(budget), bounded)
 	}
 	for _, err := range y.scripts.RunCalls(ctx, verifyCalls) {
 		if err != nil {

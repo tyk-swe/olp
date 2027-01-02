@@ -346,6 +346,7 @@ type ResponseCodec struct {
 	candidates    int64
 	showReasoning bool
 	replay        ReasoningReplay
+	keepalive     func()
 }
 
 func PrepareResponse(native, caller *wire.Request, route, encoding string) ResponseCodec {
@@ -433,8 +434,15 @@ func (c ResponseCodec) decode(body []byte, target wire.Format) (*wire.Completion
 	return decode(c.native.Family, target, body, c.route, c.encoding, request, c.showReasoning, c.replay)
 }
 
+// WithKeepalive reports provider keepalives that have no frame in the caller's
+// dialect, so a translated stream still shows that the provider is alive.
+func (c ResponseCodec) WithKeepalive(keepalive func()) ResponseCodec {
+	c.keepalive = keepalive
+	return c
+}
+
 func (c ResponseCodec) Stream(reader io.Reader, maxEvent int, emit wire.Emit, observe func(oif.Event) error) (*wire.Completion, error) {
-	return streamWithEventsReasoning(c.native.Family, c.caller.Family, reader, maxEvent, c.route, c.caller.IncludeUsage, emit, observe, streamProjection{caller: c.caller, visible: c.showReasoning, replay: c.replay}, c.candidates)
+	return streamWithEventsReasoning(c.native.Family, c.caller.Family, reader, maxEvent, c.route, c.caller.IncludeUsage, emit, observe, streamProjection{caller: c.caller, visible: c.showReasoning, replay: c.replay, keepalive: c.keepalive}, c.candidates)
 }
 
 func (c ResponseCodec) StreamNative(reader io.Reader, maxEvent int, emit wire.Emit, observe func(oif.Event) error) (*wire.Completion, error) {

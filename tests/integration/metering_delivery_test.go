@@ -5,6 +5,9 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -272,6 +275,53 @@ func TestMeteringDeliveryLookup(t *testing.T) {
 	}
 	if got := lookup(sinkScoped, attempt3, owner); got.Outcome != destinationadmin.MeteringPending {
 		t.Fatalf("owner lookup after consumer move = %+v, want pending", got)
+	}
+}
+
+func TestSinkCredentialPatchKeepsStoredParts(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	ownerID, _ := keyOwner(t, pool)
+	deliveries := make(chan http.Header, 1)
+	bodies := make(chan []byte, 1)
+	receiver := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		deliveries <- r.Header.Clone()
+		bodies <- body
+	}))
+	t.Cleanup(receiver.Close)
+	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
+	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		destinationadmin.NewAPI(server, policy, security.store).Register(mux)
+	})
+
+	created := expectStatus(t, "create sink", client.call(t, http.MethodPost, "/api/v1/observability/sinks", "",
+		`{"name":"patched","type":"https","format":"json","streams":["requests"],"destination":"`+receiver.URL+`",`+
+			`"credential":{"signing_secret":"original-secret-0001","headers":{"Authorization":"Bearer kept","X-Tenant":"acme"}}}`),
+		http.StatusCreated)
+	var sink struct {
+		ID string `json:"export_sink_id"`
+	}
+	if err := json.Unmarshal(created.body, &sink); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/observability/sinks/" + sink.ID
+
+	expectStatus(t, "rotate signing secret", client.call(t, http.MethodPatch, path, "",
+		`{"credential_patch":{"signing_secret":"rotated-secret-00002"}}`), http.StatusOK)
+	expectStatus(t, "stored parts must not follow a new destination", client.call(t, http.MethodPatch, path, "",
+		`{"destination":"`+receiver.URL+`/other","credential_patch":{"signing_secret":"rotated-secret-00003"}}`),
+		http.StatusUnprocessableEntity)
+	expectStatus(t, "test delivery", client.call(t, http.MethodPost, path+"/test", "", ""), http.StatusOK)
+
+	header, body := <-deliveries, <-bodies
+	if header.Get("Authorization") != "Bearer kept" || header.Get("X-Tenant") != "acme" {
+		t.Fatalf("stored headers were dropped: %v", header)
+	}
+	mac := hmac.New(sha256.New, []byte("rotated-secret-00002"))
+	mac.Write(body)
+	if got := header.Get("X-OLP-Signature"); got != "sha256="+hex.EncodeToString(mac.Sum(nil)) {
+		t.Fatalf("delivery is not signed with the rotated secret: %q", got)
 	}
 }
 

@@ -73,6 +73,9 @@
           "404": {
             "$ref": "./shared.json#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
           "502": {
             "$ref": "./shared.json#/components/responses/BadGateway"
           }

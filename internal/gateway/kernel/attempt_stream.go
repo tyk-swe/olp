@@ -111,7 +111,8 @@ func (stream *attemptStream) relay() (*wire.Completion, attemptStreamed, error) 
 	}
 	seen := attemptStreamed{fact: stream.sent.fact}
 	body := plan.reader.Stream(stream.sent.response.Body)
-	completion, err := plan.codec.Stream(body, int(stream.server.Config.MaxEventBytes), func(frame []byte) error {
+	codec := plan.codec.WithKeepalive(func() { stream.heard(seen.committed) })
+	completion, err := codec.Stream(body, int(stream.server.Config.MaxEventBytes), func(frame []byte) error {
 		return stream.emit(frame, &seen)
 	}, stream.observer(func(event oif.Event) error {
 		return stream.observe(event, &seen)
@@ -275,8 +276,11 @@ func (stream *attemptStream) continuation() (*wire.Completion, attemptStreamed, 
 		if err != nil {
 			return err
 		}
-		if seen.committed {
-			stream.clock.idle.Reset(stream.target.Timeout)
+		// The projection can hold every frame of a long turn back, so the
+		// provider's own events show it is alive. Pings before message_start
+		// start no chunk and do not count.
+		if seen.fact.FirstChunk != nil {
+			stream.heard(seen.committed)
 		}
 		for _, frame := range frames {
 			if err := stream.emit(interaction.ContinuationFrame(frame), &seen); err != nil {

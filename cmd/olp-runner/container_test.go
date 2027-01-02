@@ -119,6 +119,52 @@ func TestContainerStageFailure(t *testing.T) {
 	}
 }
 
+func TestContainerStageReportsPackageReason(t *testing.T) {
+	bin, pkg := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "bun"), []byte("#!/bin/sh\necho "+bunVersion+"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"name":`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("HTTP_PROXY", "")
+	t.Setenv("HTTPS_PROXY", "")
+	upload, _, err := bundles.Pack(t.Context(), pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan completion, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(upload)
+			return
+		}
+		var result completion
+		if err := json.NewDecoder(r.Body).Decode(&result); err != nil {
+			t.Error(err)
+		}
+		results <- result
+	}))
+	defer server.Close()
+	t.Setenv("OLP_STAGE_URL", server.URL)
+	t.Setenv("OLP_STAGE_JOB_ID", "job")
+	t.Setenv("OLP_STAGE_TOKEN", "secret")
+	t.Setenv("OLP_STAGE_UPLOAD_URL", server.URL+"/upload")
+	t.Setenv("OLP_STAGE_PI", "false")
+	if err := (containerRunner{work: t.TempDir()}).stage(t.Context()); err == nil {
+		t.Fatal("malformed package accepted")
+	}
+	select {
+	case result := <-results:
+		if !strings.Contains(result.ErrorDetail, "invalid package.json") || !strings.Contains(result.Logs, "invalid package.json") {
+			t.Fatalf("stage failure = %q, logs %q", result.ErrorDetail, result.Logs)
+		}
+	default:
+		t.Fatal("no failure callback")
+	}
+}
+
 func TestContainerStageAndServe(t *testing.T) {
 	c, result := stagedRunner(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

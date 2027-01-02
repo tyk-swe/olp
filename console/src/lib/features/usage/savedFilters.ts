@@ -52,7 +52,10 @@ const HISTORY_SCALAR_FIELDS = [
   'started_after',
   'started_before',
   'trace_id',
-  'request_id'
+  'request_id',
+  'search',
+  'guardrail_id',
+  'guardrail_outcome'
 ] as const;
 
 export function searchToSavedViewFilters(scope: FilterScope, search: string): SavedViewFilters {
@@ -89,8 +92,10 @@ export function searchToSavedViewFilters(scope: FilterScope, search: string): Sa
       const val = source.get(field)?.trim();
       if (val) filters[field] = val;
     }
-    const feedback = source.get('has_feedback');
-    if (feedback === 'true' || feedback === 'false') filters.has_feedback = feedback === 'true';
+    for (const field of ['has_feedback', 'has_payload'] as const) {
+      const raw = source.get(field);
+      if (raw === 'true' || raw === 'false') filters[field] = raw === 'true';
+    }
     for (const field of ['feedback_min', 'feedback_max'] as const) {
       const raw = source.get(field)?.trim();
       if (raw && Number.isFinite(Number(raw))) filters[field] = Number(raw);
@@ -124,7 +129,7 @@ export function savedViewFiltersToSearch(scope: FilterScope, filters: SavedViewF
   }
 
   if (scope === 'history') {
-    for (const field of ['status_code', 'has_feedback', 'feedback_min', 'feedback_max'] as const) {
+    for (const field of ['status_code', 'has_feedback', 'has_payload', 'feedback_min', 'feedback_max'] as const) {
       const value = filters[field];
       if (value !== undefined) target.set(field, String(value));
     }

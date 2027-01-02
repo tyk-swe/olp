@@ -93,18 +93,23 @@ export function validateExportSink(
   if (credential.kind === 'invalid')
     return { ok: false, fieldErrors: { ...fieldErrors, credential: credential.message } };
   return validated<ExportSinkRequests, ExportSinkField>(fieldErrors, () => {
+    const { change } = credential;
     const credentialFields =
-      credential.change.kind === 'keep'
-        ? {}
-        : { credential: credential.change.kind === 'clear' ? null : credential.change.value };
+      change.kind === 'keep' ? {} : { credential: change.kind === 'clear' ? null : change.value };
+    // The server will not carry stored parts to a new destination, so there the typed parts are the whole credential.
+    const updatedCredential =
+      change.kind === 'patch' && destination === current?.destination
+        ? { credential_patch: change.value }
+        : credentialFields;
     const filter = filterValue(draft);
     return {
       update: {
         name,
         destination,
         filter,
-        ...(settings.settings ? { settings: settings.settings } : {}),
-        ...credentialFields
+        // An omitted `settings` keeps the stored one, so an emptied field is sent as null.
+        settings: settings.settings,
+        ...updatedCredential
       },
       create: {
         name,

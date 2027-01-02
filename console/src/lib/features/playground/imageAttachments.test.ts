@@ -37,6 +37,19 @@ describe('imageAttachments helpers', () => {
     expect(validateImageUrl('not-a-url')).toEqual({ ok: false, error: 'Enter a valid https:// image URL.' });
   });
 
+  it('rejects a malformed percent escape and keeps a non-UTF-8 file name as written', () => {
+    for (const name of ['a%zz.png', '50%.png']) {
+      expect(validateImageUrl(`https://example.com/assets/${name}`)).toEqual({
+        ok: false,
+        error: 'Enter a valid https:// image URL.'
+      });
+    }
+    expect(validateImageUrl('https://example.com/assets/caf%E9.png?size=50%')).toEqual({
+      ok: true,
+      value: { url: 'https://example.com/assets/caf%E9.png?size=50%', filename: 'caf%E9.png' }
+    });
+  });
+
   it('reads allowed image files to base64 data URLs and rejects unsupported MIME types or oversized files', async () => {
     const png = new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' });
     const ok = await readImageFile(png);

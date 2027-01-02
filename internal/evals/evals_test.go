@@ -63,6 +63,7 @@ func TestEvaluateGraders(t *testing.T) {
 type fakeExecutor struct {
 	costPerCall float64
 	replyFunc   func(in ExecutionInput) (ExecutionOutput, error)
+	judged      func()
 }
 
 func (f fakeExecutor) ExecutePrompt(_ context.Context, in ExecutionInput) (ExecutionOutput, error) {
@@ -73,13 +74,17 @@ func (f fakeExecutor) ExecutePrompt(_ context.Context, in ExecutionInput) (Execu
 }
 
 func (f fakeExecutor) ExecuteText(_ context.Context, _, _, _, _, _ string) (ExecutionOutput, error) {
+	if f.judged != nil {
+		f.judged()
+	}
 	return ExecutionOutput{Text: `{"pass":true,"score":1,"reason":"good"}`, LatencyMS: 10, EstimatedCostUSD: 0.001}, nil
 }
 
 type memoryStore struct {
-	mu      sync.Mutex
-	results []EvalRunResult
-	lastRun EvalRun
+	mu        sync.Mutex
+	results   []EvalRunResult
+	lastRun   EvalRun
+	cancelled bool // another replica cancelled the run
 }
 
 func (m *memoryStore) InsertResult(_ context.Context, res EvalRunResult) error {
@@ -89,11 +94,34 @@ func (m *memoryStore) InsertResult(_ context.Context, res EvalRunResult) error {
 	return nil
 }
 
-func (m *memoryStore) UpdateProgress(_ context.Context, run EvalRun) error {
+func (m *memoryStore) UpdateProgress(_ context.Context, run EvalRun) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.cancelled {
+		run.Status = "cancelled"
+	}
 	m.lastRun = run
-	return nil
+	return run.Status, nil
+}
+
+func TestRunnerStopsWhenTheStoreReportsCancellation(t *testing.T) {
+	t.Parallel()
+	store := &memoryStore{}
+	judged := 0
+	runner := NewRunner(fakeExecutor{replyFunc: func(ExecutionInput) (ExecutionOutput, error) {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		store.cancelled = true
+		return ExecutionOutput{}, nil
+	}, judged: func() { judged++ }}, store, nil)
+	limit := 1.0 // a capped run executes one item at a time
+	items := []DatasetItem{{ID: ids.New()}, {ID: ids.New()}, {ID: ids.New()}}
+	run := EvalRun{ID: ids.New(), RouteSlug: "test-route", MaxItems: len(items), MaxCostUSD: &limit,
+		Graders: []GraderConfig{{Name: "rubric", Type: GraderLLMRubric, Rubric: "polite"}}}
+	final := runner.ExecuteRun(t.Context(), run, ids.New(), agent.Revision{}, items)
+	if final.Status != "cancelled" || len(store.results) != 1 || judged != 0 {
+		t.Fatalf("status = %q after %d items and %d judge calls, want cancelled after 1 item and no judge call", final.Status, len(store.results), judged)
+	}
 }
 
 func TestRunnerBoundsAndScoring(t *testing.T) {

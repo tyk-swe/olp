@@ -251,10 +251,13 @@ func (s *API) updateSavedView(r *http.Request, p authz.Principal) (httpkit.Reply
 		if filters, err = body.Filters.NormalizeAndValidate(existing.Scope); err != nil {
 			return httpkit.Reply{}, err
 		}
-		if filters.ProjectID != nil {
-			if err := p.Project(filters.ProjectID, authz.View); err != nil {
-				return httpkit.Reply{}, err
-			}
+	}
+	// Moving a view publishes its stored filters anew, so it needs the same
+	// project access as sending them.
+	moved := vis != existing.Visibility || projectID != nil && *projectID != *existing.ProjectID
+	if filters.ProjectID != nil && (body.Filters != nil || moved) {
+		if err := p.Project(filters.ProjectID, authz.View); err != nil {
+			return httpkit.Reply{}, err
 		}
 	}
 

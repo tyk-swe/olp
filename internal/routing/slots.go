@@ -25,8 +25,8 @@ const (
 	// StaleAuthority withholds every credential version: the last authority
 	// read is too old to vouch for any of them.
 	StaleAuthority Eligibility = "stale_authority"
-	// ExternalUnavailable makes a failed or expired store resolution visible in
-	// route plans; a static credential is never substituted for a reference.
+	// ExternalUnavailable makes a failed store resolution visible in route
+	// plans; a static credential is never substituted for a reference.
 	ExternalUnavailable Eligibility = "external_secret_unavailable"
 )
 

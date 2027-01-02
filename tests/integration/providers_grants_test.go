@@ -243,6 +243,30 @@ func TestPersonalDeviceEnrollmentRetriesClientSetup(t *testing.T) {
 		t.Fatal("the refresh kept a token secret it replaced")
 	}
 
+	t.Run("re-enrollment deletes the token secrets it replaces", func(t *testing.T) {
+		var accessID, refreshID string
+		if err := pool.QueryRow(ctx, `SELECT access_secret_id::text,refresh_secret_id::text FROM olp.mcp_user_grants`).Scan(&accessID, &refreshID); err != nil {
+			t.Fatal(err)
+		}
+		again, err := store.Start(ctx, binding, &fixture.ownerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, token, _ := strings.Cut(again.EnrollmentURL, ".")
+		if _, err := store.Claim(ctx, again.EnrollmentID, token, fixture.ownerID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Authorize(ctx, again.EnrollmentID, fixture.ownerID, personal.DeviceCode, ""); err != nil {
+			t.Fatal(err)
+		}
+		if result, err := store.Poll(ctx, again.EnrollmentID, fixture.ownerID); err != nil || result.State != personal.Active {
+			t.Fatalf("re-enrollment = %+v, error = %v", result, err)
+		}
+		if secretStored(t, pool, accessID) || secretStored(t, pool, refreshID) {
+			t.Fatal("re-enrollment kept a token secret it replaced")
+		}
+	})
+
 	t.Run("expired enrollment allows secret cleanup", func(t *testing.T) {
 		ctx := t.Context()
 		handoff, err := store.Start(ctx, binding, &fixture.ownerID)
@@ -266,6 +290,28 @@ func TestPersonalDeviceEnrollmentRetriesClientSetup(t *testing.T) {
 			t.Errorf("enrollment session cleared = %t, want true (error: %v)", sessionCleared, err)
 		}
 	})
+}
+
+func TestPluginApprovalRequiresTheReviewedOrigins(t *testing.T) {
+	t.Parallel()
+	env := newProviderAPITestEnv(t, nil)
+	digest, etag := strings.Repeat("c", 64), uuid.NewString()
+	manifest := `{"name":"fixture","version":"1.0.0","origins":["https://api.example.com"],"profiles":[]}`
+	mustExec(t, env.pool, `INSERT INTO olp.plugins(digest,abi_version,manifest,module,size_bytes,etag,installed_by)
+		VALUES($1,2,$2,'\x00',1,$3,$4)`, digest, manifest, etag, env.ownerID)
+	owner := managementHTTPAs(t, env.pool, env.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		pluginsadmin.NewAPI(server, nil, plugins.NewHost(nil, env.pool), nil, grants.RetireByPlugin).Register(mux)
+	})
+	for _, body := range []string{`{}`, `{"origins":null}`, `{"origins":[]}`} {
+		refused := expectStatus(t, "approve "+body, owner.call(t, http.MethodPost, "/api/v1/plugins/"+digest+"/approve", `"`+etag+`"`, body), http.StatusUnprocessableEntity)
+		if !strings.Contains(string(refused.body), "/plugin_origins_mismatch") {
+			t.Fatalf("approve %s: unexpected error %s", body, refused.body)
+		}
+	}
+	var approved bool
+	if err := env.pool.QueryRow(t.Context(), `SELECT approved_at IS NOT NULL FROM olp.plugins WHERE digest=$1`, digest).Scan(&approved); err != nil || approved {
+		t.Fatalf("plugin approved = %t, want false (error: %v)", approved, err)
+	}
 }
 
 func TestProviderDraftCannotPinAnUninstallingPlugin(t *testing.T) {

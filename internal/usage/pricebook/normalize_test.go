@@ -142,12 +142,6 @@ func TestPriceValidationComponents(t *testing.T) {
 				{Days: []int{2, 3}, Start: "11:00", End: "13:00", Multiplier: "1"}}}
 			return p
 		}},
-		{"adjacent periods do not overlap", func() rates.Price {
-			p := basePrice()
-			p.Windows = &rates.PriceWindows{TimeZone: "UTC", Periods: []rates.PriceWindowPeriod{
-				{Days: []int{2}, Start: "13:00", End: "10:00", Multiplier: "1"}}}
-			return p
-		}},
 		{"an end that is not after its start", func() rates.Price {
 			p := basePrice()
 			p.Windows = &rates.PriceWindows{TimeZone: "UTC", Periods: []rates.PriceWindowPeriod{

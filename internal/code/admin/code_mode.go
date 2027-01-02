@@ -140,7 +140,7 @@ func (a *API) publishCodeRoute(r *http.Request, _ authz.Principal) (httpkit.Repl
 		}
 
 		out := httpkit.Detail(codeRoute{Route: route, Adapters: adapters, HasUnpublishedChanges: false}, route.ETag)
-		return out, access.Event{Action: "code_route.publish", Resource: "code_route", ID: id}, nil
+		return out, access.Event{Action: "code_route.publish", Resource: "code_route", ID: id, Project: &route.ProjectID}, nil
 	})
 }
 

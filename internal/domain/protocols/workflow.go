@@ -59,10 +59,10 @@ func addReportedTokens(total, turn *int64) (*int64, bool) {
 	}
 }
 
+// ProjectChatWorkflowUsage replaces the final turn's usage with the workflow
+// total. A nil total means some turn went unreported, so no usage is returned
+// rather than a partial one.
 func ProjectChatWorkflowUsage(body []byte, usage *wire.Usage, maxBytes int) ([]byte, error) {
-	if usage == nil {
-		return body, nil
-	}
 	fields, err := object(body)
 	if err != nil {
 		return nil, err
@@ -70,14 +70,18 @@ func ProjectChatWorkflowUsage(body []byte, usage *wire.Usage, maxBytes int) ([]b
 	if !present(fields["usage"]) {
 		return body, nil
 	}
-	return replaceChatWorkflowUsage(fields, raw(buildRenderChatUsage(usage)), maxBytes)
+	return replaceChatWorkflowUsage(fields, chatWorkflowTotal(usage), maxBytes)
+}
+
+func chatWorkflowTotal(usage *wire.Usage) json.RawMessage {
+	if usage == nil {
+		return nil
+	}
+	return raw(buildRenderChatUsage(usage))
 }
 
 func ProjectChatWorkflowStreamUsage(frames []byte, usage *wire.Usage, maxEvent, maxBytes int) ([]byte, error) {
-	if usage == nil {
-		return frames, nil
-	}
-	replacement := raw(buildRenderChatUsage(usage))
+	replacement := chatWorkflowTotal(usage)
 	decoder := sse.NewRawDecoder(bytes.NewReader(frames), maxEvent)
 	var out bytes.Buffer
 	for {
@@ -110,6 +114,10 @@ func projectChatWorkflowFrame(frame sse.RawFrame, usage json.RawMessage, maxEven
 	if !present(fields["usage"]) {
 		return frame.Bytes, nil
 	}
+	// The chunk that only reports usage has nothing left without it.
+	if usage == nil && len(arr(fields["choices"])) == 0 {
+		return nil, nil
+	}
 	body, err := replaceChatWorkflowUsage(fields, usage, maxEvent)
 	if err != nil {
 		return nil, err
@@ -121,12 +129,18 @@ func projectChatWorkflowFrame(frame sse.RawFrame, usage json.RawMessage, maxEven
 	return projected, err
 }
 
+// replaceChatWorkflowUsage removes the usage field when usage is nil.
 func replaceChatWorkflowUsage(fields Object, usage json.RawMessage, maxBytes int) ([]byte, error) {
-	replacement, err := mergeChatWorkflowUsage(fields["usage"], usage)
-	if err != nil {
-		return nil, err
+	if usage == nil {
+		delete(fields, "usage")
+	} else {
+		replacement, err := mergeChatWorkflowUsage(fields["usage"], usage)
+		if err != nil {
+			return nil, err
+		}
+		fields = overlayChatWorkflowFields(fields, Object{"usage": raw(replacement)})
 	}
-	body, err := json.Marshal(overlayChatWorkflowFields(fields, Object{"usage": raw(replacement)}))
+	body, err := json.Marshal(fields)
 	if len(body) > maxBytes {
 		return nil, wire.ErrAggregateTooLarge
 	}

@@ -203,7 +203,8 @@ export function playgroundToPromptDefinition(source: BuildPromptDefinitionInput)
 
   for (const descriptor of descriptors) {
     properties[descriptor.name] = { type: 'string' };
-    if (descriptor.required || descriptor.detected) {
+    // A placeholder the schema has not declared yet is required; a declared one keeps its setting.
+    if (descriptor.required || (descriptor.detected && !descriptor.declared)) {
       required.push(descriptor.name);
     }
   }

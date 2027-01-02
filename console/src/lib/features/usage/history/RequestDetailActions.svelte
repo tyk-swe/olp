@@ -39,6 +39,8 @@
     exportOpen = false;
     saveDatasetOpen = false;
     scoreFormOpen = false;
+    customScore = '1';
+    customWeight = '1';
     customComment = '';
     customTagsJson = '';
     feedbackError = '';

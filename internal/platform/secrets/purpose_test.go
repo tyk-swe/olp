@@ -4,15 +4,21 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 func TestDigestPurposesSeparateDomains(t *testing.T) {
 	key := NewAuthKey(bytes.Repeat([]byte{7}, 32), "install-a")
+	declared := declaredDigestPurposes(t)
 	seen := map[string]DigestPurpose{}
-	for _, purpose := range digestPurposes() {
+	for _, purpose := range declared {
 		digest := key.Digest(purpose, "token-value")
 		if again := key.Digest(purpose, "token-value"); !bytes.Equal(again, digest) {
 			t.Fatalf("%s digest is not stable across calls", purpose)
@@ -26,25 +32,22 @@ func TestDigestPurposesSeparateDomains(t *testing.T) {
 		}
 	}
 	otherInstall := NewAuthKey(bytes.Repeat([]byte{7}, 32), "install-b")
-	for _, purpose := range digestPurposes() {
+	for _, purpose := range declared {
 		if bytes.Equal(otherInstall.Digest(purpose, "token-value"), key.Digest(purpose, "token-value")) {
 			t.Fatalf("%s digest ignores the installation", purpose)
 		}
 	}
-	if len(slices.Compact(slices.Sorted(slices.Values(purposeNames())))) != len(digestPurposes())+len(SealPurposes()) {
-		t.Fatal("purpose names must be unique")
-	}
-}
-
-func purposeNames() []string {
-	names := make([]string, 0, len(digestPurposes())+len(SealPurposes()))
-	for _, purpose := range digestPurposes() {
+	var names []string
+	for _, purpose := range declared {
 		names = append(names, purpose.String())
 	}
 	for _, purpose := range SealPurposes() {
 		names = append(names, purpose.String())
 	}
-	return names
+	slices.Sort(names)
+	if len(slices.Compact(names)) != len(declared)+len(SealPurposes()) {
+		t.Fatal("purpose names must be unique")
+	}
 }
 
 func TestSealPurposesBindCiphertext(t *testing.T) {
@@ -89,7 +92,49 @@ func TestSealPurposesBindCiphertext(t *testing.T) {
 	}
 }
 
-func digestPurposes() []DigestPurpose {
-	return []DigestPurpose{CacheKeyDigest, SAMLStateDigest, SAMLCookieDigest, SAMLAssertionDigest, MFAChallengeDigest, MFARecoveryDigest, APIKeyDigest, WorkloadDigest, WorkloadAgentDigest, EndUserDigest, ManagementTokenDigest, SessionDigest, RecentAuthDigest, CSRFDigest,
-		OIDCStateDigest, OIDCCookieDigest, InvitationDigest, AdmissionDigest, MutationDigest, InstallationDigest, BatchSubmissionDigest, BatchLineDigest, ApprovalDigest, AgentPrincipalDigest, DelegationTokenDigest, DelegationConsentDigest, DelegationPairDigest, TaskCapabilityDigest, RetainedSubmissionDigest, RetainedListCursorDigest, ToolInputDigest, ToolCallDigest, MCPEnrollmentDigest}
+// declaredDigestPurposes reads every purpose out of the package source, so a
+// new one is checked without being listed here. Only this package can build a
+// DigestPurpose, which makes its files the complete set.
+func declaredDigestPurposes(t *testing.T) []DigestPurpose {
+	t.Helper()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var purposes []DigestPurpose
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			literal, ok := node.(*ast.CompositeLit)
+			if !ok {
+				return true
+			}
+			if kind, ok := literal.Type.(*ast.Ident); !ok || kind.Name != "DigestPurpose" {
+				return true
+			}
+			if len(literal.Elts) != 1 {
+				t.Fatalf("%s declares a digest purpose without a name", path)
+			}
+			value, ok := literal.Elts[0].(*ast.BasicLit)
+			if !ok {
+				t.Fatalf("%s declares a digest purpose whose name is not a string literal", path)
+			}
+			name, err := strconv.Unquote(value.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			purposes = append(purposes, DigestPurpose{name})
+			return true
+		})
+	}
+	if len(purposes) == 0 {
+		t.Fatal("found no digest purposes")
+	}
+	return purposes
 }

@@ -62,6 +62,8 @@
     {/snippet}
   </FormField>
   <div class="page-actions">
-    <Button type="submit" disabled={working || !pageState.agentID} {busy}>Start agent key enrollment</Button>
+    <Button type="submit" disabled={working || !pageState.agentID || !pageState.agentKeyID.trim()} {busy}>
+      Start agent key enrollment
+    </Button>
   </div>
 </form>

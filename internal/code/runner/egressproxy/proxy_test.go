@@ -66,12 +66,14 @@ func request(role, target string) *http.Request {
 	return r
 }
 
+// checkStatus and checkPublicTarget report with t.Error because the coalescing
+// tests call them from their own goroutines.
 func checkStatus(t *testing.T, s *Server, r *http.Request, want int) {
 	t.Helper()
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
 	if w.Code != want || want == 407 && w.Header().Get("Proxy-Authenticate") == "" {
-		t.Fatalf("%s got %d, want %d with appropriate challenge", r.Host, w.Code, want)
+		t.Errorf("%s got %d, want %d with appropriate challenge", r.Host, w.Code, want)
 	}
 }
 
@@ -94,15 +96,17 @@ func checkPublicTarget(t *testing.T, s *Server, role, addr string) {
 	r := request(role, addr)
 	g, ok := s.authenticate(t.Context(), r.Header)
 	if !ok {
-		t.Fatal("authentication failed")
+		t.Error("authentication failed")
+		return
 	}
 	target, allowed := g.destination(requestOrigin(r))
 	if !allowed || target.Address != strings.ToLower(addr) {
-		t.Fatalf("unexpected decision for %s", addr)
+		t.Errorf("unexpected decision for %s", addr)
+		return
 	}
 	for _, host := range []string{"127.0.0.1", "10.0.0.2", "169.254.169.254", "::1"} {
 		if _, err := target.Policy.Resolve(t.Context(), host); !errors.Is(err, egress.ErrUnsafeDestination) {
-			t.Fatalf("%s policy accepted %s", addr, host)
+			t.Errorf("%s policy accepted %s", addr, host)
 		}
 	}
 }

@@ -20,7 +20,12 @@
   import UnpricedBreakdown from './UnpricedBreakdown.svelte';
   import { presentEstimate } from './estimatePresentation.js';
   import { feedbackBucketTone, feedbackScoreTone, formatFeedbackScore } from './feedbackPresentation.js';
-  import { isUsageDimensionSentinel, usageFeedbackRequestsHref, usageRowRequestsHref } from './usageLinks.js';
+  import {
+    hasRequestDrilldown,
+    isUsageDimensionSentinel,
+    usageFeedbackRequestsHref,
+    usageRowRequestsHref
+  } from './usageLinks.js';
   import { formatCompact, formatCost, formatLatency, formatOutputTps, formatPercent } from '#lib/format.js';
   import type {
     UsageFeedback,
@@ -176,8 +181,9 @@
   const feedbackDistributionMax = $derived(
     Math.max(1, ...(feedback?.data?.distribution.buckets.map((bucket) => bucket.count) ?? [0]))
   );
+  const showRequestLinks = $derived(canViewRequests && hasRequestDrilldown(applied.dimension));
   const breakdownColspan = $derived(
-    6 + (showTelemetryColumns ? 3 : 0) + (showFeedbackColumns ? 2 : 0) + (canViewRequests ? 1 : 0)
+    6 + (showTelemetryColumns ? 3 : 0) + (showFeedbackColumns ? 2 : 0) + (showRequestLinks ? 1 : 0)
   );
 
   function hasNonZeroValue(value: string | null | undefined): boolean {
@@ -613,7 +619,7 @@
           ]
         : []),
       'Completeness',
-      ...(canViewRequests ? [{ label: 'Actions', num: true }] : [])
+      ...(showRequestLinks ? [{ label: 'Actions', num: true }] : [])
     ]}
   >
     {#snippet row(item, index)}
@@ -713,12 +719,11 @@
           {:else if feedbackBreakdownUnavailable}
             <span class="muted">Unavailable</span>
           {:else if rowFeedback && rowFeedback.rated_request_count > 0}
-            {#if canViewRequests}
-              <a
-                class="requests-link"
-                href={usageRowRequestsHref(applied.dimension, item.dimension, applied, { ratedOnly: true })}
-                aria-label={`View rated requests for ${item.dimension}`}
-              >
+            {@const ratedHref = canViewRequests
+              ? usageRowRequestsHref(applied.dimension, item.dimension, applied, { ratedOnly: true })
+              : null}
+            {#if ratedHref}
+              <a class="requests-link" href={ratedHref} aria-label={`View rated requests for ${item.dimension}`}>
                 {formatCompact(rowFeedback.rated_request_count)}
               </a>
             {:else}
@@ -738,15 +743,16 @@
           <StatusBadge tone="success" label="Complete" />
         {/if}
       </td>
-      {#if canViewRequests}
+      {#if showRequestLinks}
+        {@const requestsHref = usageRowRequestsHref(applied.dimension, item.dimension, applied)}
         <td class="num">
-          <a
-            class="requests-link"
-            href={usageRowRequestsHref(applied.dimension, item.dimension, applied)}
-            aria-label={`View requests for ${item.dimension}`}
-          >
-            View requests
-          </a>
+          {#if requestsHref}
+            <a class="requests-link" href={requestsHref} aria-label={`View requests for ${item.dimension}`}>
+              View requests
+            </a>
+          {:else}
+            —
+          {/if}
         </td>
       {/if}
     {/snippet}

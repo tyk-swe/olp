@@ -133,15 +133,11 @@ func response(trail kernel.MemberTrail, c *wire.Completion, in request, toolExec
 		}
 		return res
 	}
-	tools := []map[string]any{}
-	for _, call := range c.ToolCalls {
-		tools = append(tools, map[string]any{"id": call.ID, "name": call.Name, "arguments": call.Arguments})
-	}
 	res := map[string]any{
 		"id":             trail.ID,
 		"model":          trail.Route,
 		"output_text":    c.OutputText,
-		"tool_calls":     tools,
+		"tool_calls":     toolCallViews(c.ToolCalls),
 		"latency_ms":     trail.Elapsed.Milliseconds(),
 		"ttft_ms":        attemptTTFT(trail),
 		"estimated_cost": estimatedCost,
@@ -174,6 +170,14 @@ func response(trail kernel.MemberTrail, c *wire.Completion, in request, toolExec
 		}
 	}
 	return res
+}
+
+func toolCallViews(calls []wire.ToolCall) []map[string]any {
+	views := make([]map[string]any, 0, len(calls))
+	for _, call := range calls {
+		views = append(views, map[string]any{"id": call.ID, "name": call.Name, "arguments": call.Arguments})
+	}
+	return views
 }
 
 func attemptPriority(trail kernel.MemberTrail, targetID string) int {

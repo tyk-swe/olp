@@ -484,6 +484,10 @@ func (s *API) putOIDCConfiguration(r *http.Request, _ authz.Principal) (httpkit.
 		if err = secrets.DeletePurpose(r.Context(), tx, secrets.OIDCFlow); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Detail(next, next.ETag), access.Event{Action: "oidc.configuration.update", Resource: "oidc_configuration", ID: next.ID}, nil
+		reply := httpkit.Detail(next, next.ETag)
+		if old.ID == "" {
+			reply.Status = http.StatusCreated
+		}
+		return reply, access.Event{Action: "oidc.configuration.update", Resource: "oidc_configuration", ID: next.ID}, nil
 	})
 }

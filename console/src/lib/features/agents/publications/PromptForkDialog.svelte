@@ -33,6 +33,7 @@
   let targetProjectId = $state('');
   let targetCollectionId = $state('');
   let forkName = $state('');
+  let defaultName = $state('');
   let forked: Publication | null = $state(null);
   let initialized = false;
 
@@ -40,7 +41,8 @@
     if (!initialized) {
       initialized = true;
       targetProjectId = managedProjects[0]?.id ?? '';
-      forkName = `${publication.name} (fork)`;
+      defaultName = `${publication.name} (fork)`;
+      forkName = defaultName;
     }
   });
 
@@ -100,7 +102,8 @@
   title="Fork prompt"
   description={`Create an independent editable draft copy of ${publication.name} in a project you manage.`}
   busy={mutation.busy}
-  dirty={!forked && Boolean(forkName.trim())}
+  dirty={!forked &&
+    (forkName !== defaultName || targetProjectId !== (managedProjects[0]?.id ?? '') || Boolean(targetCollectionId))}
   requiredLegend
   {onClose}
 >

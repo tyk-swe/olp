@@ -76,6 +76,7 @@
     (activePreset.regions ?? []).map((region) => ({ value: region.id, label: region.label }))
   );
   const usingPreset = $derived(draft.preset !== 'custom' && draft.delivery.type !== 'stripe_meter');
+  const keepsStoredCredential = $derived(editingSink !== null && draft.destination.trim() === editingSink.destination);
   const presetLockHint = $derived(
     !editingSink && usingPreset
       ? `Locked by the ${activePreset.label} preset. Switch Vendor preset to Custom to unlock.`
@@ -165,7 +166,7 @@
       await client.invalidateQueries({ queryKey: observabilityKeys.root }, { throwOnError: true });
     };
     const feedback = {
-      serverFields: { credential: 'credential' } as const,
+      serverFields: { credential: 'credential', credential_patch: 'credential' } as const,
       key: 'save',
       acceptPrefix: 'Saved, but the list could not be refreshed.',
       fallback: current ? 'The sink could not be updated.' : 'The sink could not be created.'
@@ -317,7 +318,7 @@
                 label={field.label}
                 type={field.secret ? 'password' : 'text'}
                 autocomplete="off"
-                placeholder={editingSink ? 'Blank keeps the stored credential' : field.placeholder}
+                placeholder={keepsStoredCredential ? 'Blank keeps the stored credential' : field.placeholder}
                 hint={field.hint ?? (index === 0 ? SECRETS.writeOnlyHint : undefined)}
                 error={index === 0 ? action.fieldErrors.credential : undefined}
                 disabled={draft.clearCredential}

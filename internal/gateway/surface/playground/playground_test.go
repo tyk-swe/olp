@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
+	"github.com/tyk-swe/olp/management"
 )
 
 func TestPlaygroundValidation(t *testing.T) {
@@ -76,6 +77,35 @@ func TestPlaygroundValidation(t *testing.T) {
 				t.Fatalf("validation %v want field %q", err, tc.field)
 			}
 		})
+	}
+}
+
+func TestPlaygroundContractBoundsMaxOutputTokens(t *testing.T) {
+	t.Parallel()
+	var doc struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]json.RawMessage
+			}
+		}
+	}
+	if err := json.Unmarshal(management.Document, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var bounds struct{ Minimum, Maximum *int64 }
+	if err := json.Unmarshal(doc.Components.Schemas["PlaygroundRequest"].Properties["max_output_tokens"], &bounds); err != nil {
+		t.Fatal(err)
+	}
+	if bounds.Minimum == nil || bounds.Maximum == nil {
+		t.Fatal("the contract leaves max_output_tokens unbounded")
+	}
+	for tokens, admitted := range map[int64]bool{
+		*bounds.Minimum - 1: false, *bounds.Minimum: true, *bounds.Maximum: true, *bounds.Maximum + 1: false,
+	} {
+		in := request{Model: "route", Input: "hi", MaxOutputTokens: &tokens}
+		if err := in.validate(false); (err == nil) != admitted {
+			t.Errorf("max_output_tokens=%d: %v, want admitted=%t as the contract declares", tokens, err, admitted)
+		}
 	}
 }
 

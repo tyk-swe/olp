@@ -860,6 +860,9 @@
               }
             },
             "description": ""
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [

@@ -31,7 +31,7 @@ type Server struct {
 }
 
 func New(a *access.Server, generate func(*http.Request, kernel.Member) *kernel.MemberGeneration, log *slog.Logger) *Server {
-	runner := NewRunner(GatewayExecutor{Generate: generate}, pgRunStore{q: a.Pool}, log)
+	runner := NewRunner(GatewayExecutor{Generate: generate}, pgRunStore{pool: a.Pool}, log)
 	return &Server{access: a, runner: runner}
 }
 
@@ -716,12 +716,17 @@ func (s *Server) cancelRun(r *http.Request, p authz.Principal) (httpkit.Reply, e
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	s.runner.Cancel(run.ID)
 	if run.Status == "queued" || run.Status == "running" {
-		now := time.Now().UTC()
-		run.Status = "cancelled"
-		run.CompletedAt = &now
-		_ = UpdateEvalRunProgress(r.Context(), s.access.Pool, run)
+		if err := CancelEvalRun(r.Context(), s.access.Pool, run.ID); err != nil {
+			return httpkit.Reply{}, err
+		}
+		// A run owned by this replica stops at once. Another replica's runner
+		// sees the stored status when it next reports progress.
+		s.runner.Cancel(run.ID)
+		// The run may have finished before the cancellation was written.
+		if run, err = LoadEvalRun(r.Context(), s.access.Pool, run.ID); err != nil {
+			return httpkit.Reply{}, err
+		}
 	}
 	return httpkit.OK(run), nil
 }

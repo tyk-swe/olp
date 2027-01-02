@@ -15,7 +15,19 @@ import (
 	samlidentity "github.com/tyk-swe/olp/internal/identity/saml"
 	"github.com/tyk-swe/olp/internal/identity/scim"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/tests/harness"
 )
+
+func TestOIDCConfigurationCreationAnswersCreated(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, _ := identityOwner(t, pool)
+	client := identityHTTP(t, pool, owner)
+	const path = "/api/v1/oidc/configuration"
+	body := `{"discovery_url":"https://idp.example.org/.well-known/openid-configuration","issuer":"https://idp.example.org","client_id":"olp-console","client_secret":"s3cret"}`
+	created := expectStatus(t, "create configuration", client.call(t, http.MethodPut, path, "", body), http.StatusCreated)
+	expectStatus(t, "update configuration", client.call(t, http.MethodPut, path, created.etag, body), http.StatusOK)
+}
 
 func identityOwner(t *testing.T, pool *pgxpool.Pool) (string, string) {
 	t.Helper()

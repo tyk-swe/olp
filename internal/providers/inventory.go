@@ -70,6 +70,9 @@ func (s *Server) inventory(r *http.Request, principal authz.Principal) (httpkit.
 	if len(search) > 100 {
 		return httpkit.Reply{}, problem.Fail(400, "invalid_query", "Use at most 100 search characters.")
 	}
+	if search != "" {
+		search = httpkit.EscapeLikePattern(search)
+	}
 	surface := query.Get("surface")
 	switch surface {
 	case "", "openai", "anthropic", "gemini", "bedrock", "native":
@@ -100,7 +103,7 @@ func (s *Server) inventory(r *http.Request, principal authz.Principal) (httpkit.
 		coalesce(p.configuration->'options'->>'vendor_id','')
 		FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id
 		LEFT JOIN olp.provider_revisions r ON r.id=p.active_revision_id
-		WHERE m.id<$1 AND ($2='' OR m.upstream_model ILIKE '%'||$2||'%' OR m.display_name ILIKE '%'||$2||'%' OR p.name ILIKE '%'||$2||'%')
+		WHERE m.id<$1 AND ($2='' OR m.upstream_model ILIKE $2 OR m.display_name ILIKE $2 OR p.name ILIKE $2)
 		AND ($3::boolean IS NULL OR m.enabled=$3) AND ($4='' OR EXISTS(SELECT 1 FROM jsonb_array_elements(m.capabilities) c WHERE c->>'surface'=$4))
 		AND ($6 OR p.project_id=ANY($7::uuid[])) AND ($8::uuid[] IS NULL OR m.id=ANY($8))
 		AND ($9::uuid IS NULL OR m.provider_id=$9)

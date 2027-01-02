@@ -47,6 +47,7 @@ func TestChatStreamKeepsTheLastReportedUsage(t *testing.T) {
 	chat.Event([]byte(`{"choices":[{"index":0,"delta":{}}],"usage":{"prompt_tokens":11,"completion_tokens":1}}`))
 	chat.Event([]byte(`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":7}}`))
 	chat.Event([]byte(`{"choices":[],"usage":null}`))
+	chat.Event([]byte(`{"choices":[],"usage":{}}`))
 	assertUsage(t, chat.Event([]byte(`[DONE]`)).Usage, `{"Total":18,"Input":11,"Output":7,"Cached":null,"Reasoning":null}`)
 }
 

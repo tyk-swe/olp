@@ -80,14 +80,19 @@ func (s stateSurface) fileCall(w http.ResponseWriter, r *http.Request, use pinne
 	s.stateResourceCall(w, r, geminiStateResource{family: wire.GeminiFile, kind: resources.KindGeminiFile, prefix: "files/", noun: "file", plural: "files"}, use, op)
 }
 
+// fileNotFound retires a file the provider no longer holds.
+func (s stateSurface) fileNotFound(ctx context.Context, id string) func() *fault.Error {
+	return func() *fault.Error {
+		return s.pinned.TombstoneNotFound(ctx, id, fault.NotFoundError("not_found", "No Gemini file with this name exists for this key."), nil)
+	}
+}
+
 func (s stateSurface) getFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: http.MethodGet, Path: "files/" + url.PathEscape(res.UpstreamID),
 			AddressMessage: "The Gemini file address could not be resolved.", ReadMessage: "The Gemini file response could not be read.",
-			NotFound: func() *fault.Error {
-				return s.pinned.TombstoneNotFound(ctx, res.ID, fault.NotFoundError("not_found", "No Gemini file with this name exists for this key."), nil)
-			},
+			NotFound: s.fileNotFound(ctx, res.ID),
 		})
 		if e != nil {
 			return e
@@ -134,9 +139,7 @@ func (s stateSurface) deleteFile(w http.ResponseWriter, r *http.Request) {
 		}
 		exchange, e := s.pinned.DoPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: http.MethodDelete, Path: "files/" + url.PathEscape(res.UpstreamID), AddressMessage: "The Gemini file address could not be resolved.",
-			NotFound: func() *fault.Error {
-				return s.pinned.TombstoneNotFound(ctx, res.ID, fault.NotFoundError("not_found", "No Gemini file with this name exists for this key."), nil)
-			},
+			NotFound: s.fileNotFound(ctx, res.ID),
 		})
 		if e != nil {
 			return e
@@ -193,6 +196,7 @@ func (s stateSurface) downloadFile(w http.ResponseWriter, r *http.Request) {
 			Filename:           "gemini-file",
 			DefaultContentType: "application/octet-stream",
 			Label:              "Gemini download",
+			NotFound:           s.fileNotFound(ctx, res.ID),
 		})
 	})
 }

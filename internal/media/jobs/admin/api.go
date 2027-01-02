@@ -115,6 +115,10 @@ func (m *API) content(w http.ResponseWriter, r *http.Request, p authz.Principal)
 	if failure != nil {
 		return problem.Fail(failure.Status, failure.Code, failure.Message)
 	}
+	// The OpenAI-compatible route leaves the default to the provider; this contract requires a choice.
+	if variant == "" {
+		return problem.Fail(http.StatusBadRequest, "invalid_request", "The video content variant is required: video, thumbnail, or spritesheet.")
+	}
 	artifact, err := m.Jobs.Content(r.Context(), record, variant)
 	if errors.Is(err, jobs.ErrNoContent) {
 		return problem.Fail(http.StatusConflict, "media_content_unavailable", "The media job has no downloadable "+variant+" content.")

@@ -35,6 +35,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/surface/media"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
+	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
@@ -124,6 +125,7 @@ type storedPlan struct {
 	valkey      scripts.Commander
 	sessions    bool
 	front       func(http.Handler) http.Handler
+	guardrails  *guardrails.Registry
 }
 
 func (p storedPlan) served(mux http.Handler) http.Handler {
@@ -211,6 +213,7 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 
 	snapshot := &routing.Snapshot{
 		Generation: routing.Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: time.Now()},
+		Guardrails: plan.guardrails,
 		Providers: map[string]routing.Provider{fixture.providerID: {
 			ID: fixture.providerID, Name: "listed", Enabled: true,
 			Identity: config.Identity[string]{
@@ -273,7 +276,7 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 	mustExec(t, pool, insertFixtureRelease, snapshot.Generation.ID, stored, fixture.ownerID)
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	mediaTransport := transport.New(transport.Deps{
-		Client: policy.Client(kernel.UpstreamHeaderTimeout), Auth: connectortransport.NewAuth(policy, func(string) string { return "" }),
+		Auth:   connectortransport.NewAuth(policy, func(string) string { return "" }),
 		Egress: policy, Spool: spool, MaxResponseBytes: 1 << 20, Log: quiet,
 	})
 	jobStore := jobs.NewStore(pool)

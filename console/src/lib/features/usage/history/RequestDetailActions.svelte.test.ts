@@ -1,9 +1,9 @@
-import { getAllContexts, mount, unmount } from 'svelte';
+import { flushSync, getAllContexts, mount, unmount } from 'svelte';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { labelContentNameMismatches } from '#test/a11y.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountState } from '#test/mount.js';
+import { clickButton, findButton, mountState, mountWithState, setFieldValue } from '#test/mount.js';
 import RequestDetailActions from './RequestDetailActions.svelte';
 import type { RequestDetail } from './api.js';
 
@@ -121,6 +121,24 @@ describe('RequestDetailActions feedback controls', () => {
       expect(target.textContent).toContain('Saved score +4.5');
     });
     expect(received[2]).toEqual({ value: 4.5, weight: 0.5, source: 'console' });
+  });
+
+  it('does not carry a score and weight draft over to another request', () => {
+    serve(routes({ 'GET /api/v1/routes': () => json({ items: [] }) }), ['read', 'usage']);
+    const props = $state({ data: sampleDetail });
+    const { target } = mountWithState(RequestDetailActions, props, { attach: true });
+    const field = (name: string) => target.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+
+    clickButton(target, 'Score');
+    setFieldValue(field('feedback_value'), '8');
+    setFieldValue(field('feedback_weight'), '0.5');
+
+    props.data = { ...sampleDetail, id: '223e4567-e89b-12d3-a456-426614174000' };
+    flushSync();
+    clickButton(target, 'Score');
+
+    expect(field('feedback_value').value).toBe('1');
+    expect(field('feedback_weight').value).toBe('1');
   });
 
   it('includes replay_request_id in Open in Playground link when local payload is available and permitted', async () => {

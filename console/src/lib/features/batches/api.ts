@@ -57,12 +57,25 @@ export async function downloadBatchJobContent(
   return { blob: data as Blob, filename: match?.[1] ?? `batch-${jobId}-${stream}.jsonl` };
 }
 
-export async function retryBatchJobFailedLines(jobId: string, idempotencyKey: string): Promise<BatchJob> {
-  return unwrap(
+/** Whether OLP has yet to learn that the provider accepted this job. */
+export function batchSubmissionUnresolved(job: BatchJob): boolean {
+  return !job.upstream_id;
+}
+
+export async function retryBatchJobFailedLines(jobId: string): Promise<BatchJob> {
+  // The key of a retry whose outcome is still unknown is kept for the tab, across
+  // reloads, so a later attempt replays it instead of billing another batch.
+  const stored = `olp-batch-retry:${jobId}`;
+  const idempotencyKey = sessionStorage.getItem(stored) ?? crypto.randomUUID();
+  sessionStorage.setItem(stored, idempotencyKey);
+  const child = unwrap(
     await apiClient.POST('/api/v1/batch-jobs/{job_id}/retry', {
       params: { path: { job_id: jobId }, header: createHeaders(idempotencyKey) }
     })
   );
+  // An uncertain child is closed for good and would otherwise be replayed forever.
+  if (!batchSubmissionUnresolved(child) || child.settlement_state === 'uncertain') sessionStorage.removeItem(stored);
+  return child;
 }
 
 const root = ['batch-jobs'] as const;

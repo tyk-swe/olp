@@ -83,10 +83,7 @@ describe('export sink vendor presets', () => {
       })
     ).toEqual({
       kind: 'valid',
-      change: {
-        kind: 'replace',
-        value: { signing_secret: '1234567890abcdef', headers: { Authorization: 'Bearer abc' } }
-      }
+      change: { kind: 'patch', value: { signing_secret: '1234567890abcdef', headers: { Authorization: 'Bearer abc' } } }
     });
   });
 
